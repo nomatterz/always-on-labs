@@ -30,24 +30,32 @@ const (
 	answer   = `{"role":"assistant","content":"The image does not exist."}`
 )
 
-func TestAnswerBecomesFinding(t *testing.T) {
-	f, _ := investigate(t, 5, 5, answer)
-	if f.Text != "The image does not exist." {
-		t.Errorf("got text %q", f.Text)
+func TestSubmittedFindingIsReturned(t *testing.T) {
+	f, _ := investigate(t, 5, 5, callTool, toolCall("submit_finding", `{"root_cause":"bad image","evidence":"not found","suggested_fix":"use v1"}`))
+	if want := "Root cause: bad image\n\nEvidence: not found\n\nSuggested fix: use v1"; f.Text != want || !f.RootCause || len(f.ToolCalls) != 1 {
+		t.Errorf("got %+v, want %q with a root cause and one tool call", f, want)
 	}
 }
 
-func TestFoundRootCauseIsMarked(t *testing.T) {
-	f, _ := investigate(t, 5, 5, `{"role":"assistant","content":"Root Cause: bad image"}`)
-	if !f.RootCause {
-		t.Errorf("got %+v, want a root cause", f)
-	}
-}
-
-func TestMissingRootCauseIsNotMarked(t *testing.T) {
-	f, _ := investigate(t, 5, 5, `{"role":"assistant","content":"Root cause not found: no logs"}`)
-	if f.RootCause {
+func TestEmptyRootCauseIsNotFound(t *testing.T) {
+	f, _ := investigate(t, 5, 5, toolCall("submit_finding", `{"root_cause":"","evidence":"no logs","suggested_fix":""}`))
+	if f.Text != "Root cause not found. Evidence: no logs" || f.RootCause {
 		t.Errorf("got %+v, want no root cause", f)
+	}
+}
+
+func TestEmptyFindingIsRefused(t *testing.T) {
+	f, _ := investigate(t, 5, 5, toolCall("submit_finding", `{"root_cause":"","evidence":"","suggested_fix":""}`),
+		toolCall("submit_finding", `{"root_cause":"bad image","evidence":"","suggested_fix":""}`))
+	if f.Text != "Root cause: bad image" {
+		t.Errorf("got %+v, want the second finding", f)
+	}
+}
+
+func TestPlainAnswerIsKept(t *testing.T) {
+	f, _ := investigate(t, 5, 5, answer)
+	if f.Text != "The image does not exist." || f.RootCause {
+		t.Errorf("got %+v, want the answer without a root cause", f)
 	}
 }
 
@@ -72,6 +80,27 @@ func TestFindingIsKeptWhenModelCallsReachLimit(t *testing.T) {
 	}
 }
 
+func TestModelKnowsThatPodIsOneCopy(t *testing.T) {
+	r, _, request := newReasoner(t, 5, 5, answer)
+	rec := store.Record{Resource: store.Resource{Cluster: "a", Kind: "Pod", Name: "api-7d9f8c5b4-x2kqz"}, Group: "api-7d9f8c5b4-*"}
+	if _, err := r.Investigate(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(*request, "one copy of api-7d9f8c5b4-*") {
+		t.Errorf("model got %s, want the name of the group", *request)
+	}
+}
+
+func TestLastModelCallMustSubmit(t *testing.T) {
+	r, _, request := newReasoner(t, 5, 2, callTool, toolCall("submit_finding", `{"root_cause":"bad image","evidence":"","suggested_fix":""}`))
+	if _, err := r.Investigate(t.Context(), store.Record{Resource: store.Resource{Cluster: "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(*request, `"tool_choice":{"function":{"name":"submit_finding"}`) {
+		t.Errorf("last request was %s, want it to force submit_finding", *request)
+	}
+}
+
 func TestModelUsageIsCounted(t *testing.T) {
 	r, _, _ := newReasoner(t, 5, 5, answer)
 	if _, err := r.Investigate(t.Context(), store.Record{Resource: store.Resource{Cluster: "a"}}); err != nil {
@@ -79,6 +108,47 @@ func TestModelUsageIsCounted(t *testing.T) {
 	}
 	if got := r.usage.Today()["m"]; got.Requests != 1 || got.InputTokens != 10 || got.OutputTokens != 5 {
 		t.Errorf("got %+v, want 1 request, 10 tokens in and 5 out", got)
+	}
+}
+
+func TestRetriesAreCounted(t *testing.T) {
+	sent := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sent++
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	r, _, _ := newReasoner(t, 5, 5)
+	var err error
+	if r.model, err = newModel(t.Context(), Config{Provider: "openai", Model: "m", BaseURL: srv.URL, Usage: r.usage}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Investigate(t.Context(), store.Record{Resource: store.Resource{Cluster: "a"}}); err == nil {
+		t.Error("got no error")
+	}
+	if got := r.usage.Today()["m"].Requests; sent < 2 || got != sent {
+		t.Errorf("counted %d requests, want the %d that were sent", got, sent)
+	}
+}
+
+func TestOpenAIKeyIsNotSentUnasked(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "openai-secret")
+	for key, want := range map[string]string{"": "", "own": "Bearer own"} {
+		got := "no request"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			got = req.Header.Get("Authorization")
+			w.WriteHeader(http.StatusTeapot)
+		}))
+		m, err := newModel(t.Context(), Config{Provider: "openai", Model: "m", BaseURL: srv.URL, APIKey: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range m.GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("hi")}, false) { // fails, only the request matters
+		}
+		srv.Close()
+		if got != want {
+			t.Errorf("key %q: got Authorization %q, want %q", key, got, want)
+		}
 	}
 }
 
@@ -115,11 +185,11 @@ func TestChatModelSeesFindingAndConversation(t *testing.T) {
 
 func TestChatCannotListAllEvents(t *testing.T) {
 	r, _, request := newReasoner(t, 5, 5, answer)
-	own, err := New(t.Context(), Config{Provider: "openai", Model: "m", Own: mcp.NewServer(&mcp.Implementation{Name: "own"}, nil)})
+	configured, err := New(t.Context(), Config{Provider: "openai", Model: "m", AgentMCP: mcp.NewServer(&mcp.Implementation{Name: "own"}, nil)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.model, r.own = whole{r.model}, own.own
+	r.model, r.agentTools = whole{r.model}, configured.agentTools
 	if _, err := r.Answer(t.Context(), nil, []string{"q"}, func(string, string) {}); err != nil {
 		t.Fatal(err)
 	}
@@ -148,11 +218,11 @@ func TestChatCanAskTheAgentItself(t *testing.T) {
 		asked = true
 		return &mcp.CallToolResult{}, nil, nil
 	})
-	configured, err := New(t.Context(), Config{Provider: "openai", Model: "m", Own: server})
+	configured, err := New(t.Context(), Config{Provider: "openai", Model: "m", AgentMCP: server})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.own, r.model = configured.own, whole{r.model}
+	r.agentTools, r.model = configured.agentTools, whole{r.model}
 	if _, err := r.Answer(t.Context(), nil, []string{"q"}, func(string, string) {}); err != nil {
 		t.Fatal(err)
 	}
@@ -280,6 +350,22 @@ func TestInvestigationContinuesWithoutGitHub(t *testing.T) {
 	}
 }
 
+func TestMissingToolsDoNotUseUpToolCalls(t *testing.T) {
+	r, clusters, _ := newReasoner(t, 1, 5, callTool, answer)
+	configured, err := New(t.Context(), Config{Provider: "openai", Model: "m", GitHubMCPURL: "http://127.0.0.1:1", GitHubToken: "token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.github = configured.github
+	f, err := r.Investigate(t.Context(), store.Record{Resource: store.Resource{Cluster: "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*clusters) != 1 || f.LimitReached {
+		t.Errorf("got %d tool calls and %+v, want the one call that is allowed", len(*clusters), f)
+	}
+}
+
 // investigateWith uses the GitHub and Tempo tools of c.
 func investigateWith(t *testing.T, c Config, replies ...string) store.Finding {
 	t.Helper()
@@ -352,5 +438,5 @@ func newReasoner(t *testing.T, maxTools, maxModel int, replies ...string) (*Reas
 		t.Fatal(err)
 	}
 
-	return &Reasoner{model: m, kubernetes: tools, maxToolCalls: maxTools, maxModelCalls: maxModel, usage: &usage.Counter{}}, &clusters, &request
+	return &Reasoner{model: m, kubernetes: tools, maxToolCalls: maxTools, maxModelCalls: maxModel, maxToolResult: 16_000, usage: &usage.Counter{}}, &clusters, &request
 }

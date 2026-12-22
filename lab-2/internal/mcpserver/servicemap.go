@@ -65,11 +65,11 @@ func addServiceTools(server *mcp.Server, m *servicemap.Map) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_services",
 		Description: "Lists the services of the clusters with their direct connections, those with the most dependents first." + source,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in servicesInput) (*mcp.CallToolResult, any, error) {
 		connections, updated := m.Connections()
 		if updated.IsZero() {
-			return nil, servicesOutput{}, errNoMap
+			return nil, nil, errNoMap
 		}
 		found := []service{}
 		for _, s := range all(connections) {
@@ -85,20 +85,20 @@ func addServiceTools(server *mcp.Server, m *servicemap.Map) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_dependencies",
 		Description: "Follows the connections of one service, to what it depends on and to what depends on it." + source,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in dependenciesInput) (*mcp.CallToolResult, any, error) {
 		connections, updated := m.Connections()
 		if updated.IsZero() {
-			return nil, dependenciesOutput{}, errNoMap
+			return nil, nil, errNoMap
 		}
 		if in.Direction != "" && in.Direction != "calls" && in.Direction != "called_by" {
-			return nil, dependenciesOutput{}, fmt.Errorf("unknown direction %q", in.Direction)
+			return nil, nil, fmt.Errorf("unknown direction %q", in.Direction)
 		}
 		found := slices.DeleteFunc(all(connections), func(s servicemap.Service) bool {
 			return s.String() != in.Service || in.Cluster != "" && in.Cluster != s.Cluster
 		})
 		if len(found) != 1 {
-			return nil, dependenciesOutput{}, fmt.Errorf("%d services match %q, want one: use namespace/name from get_services, and the cluster", len(found), in.Service)
+			return nil, nil, fmt.Errorf("%d services match %q, want one: use namespace/name from get_services, and the cluster", len(found), in.Service)
 		}
 		depth := min(max(in.Depth, 1), 3)
 		out := dependenciesOutput{UpdatedAt: updated}

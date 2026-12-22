@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
@@ -43,7 +44,7 @@ func TestUnknownFilterValueIsAnError(t *testing.T) {
 func TestHealthCountsOnlyOpenIssues(t *testing.T) {
 	var got health
 	decode(t, call(t, "get_health", nil), &got)
-	if want := map[string]int{"medium": 1, "high": 1}; !maps.Equal(got.OpenIssues, want) {
+	if want := map[decision.Severity]int{decision.Medium: 1, decision.High: 1}; !maps.Equal(got.OpenIssues, want) {
 		t.Errorf("got %v, want %v", got.OpenIssues, want)
 	}
 }

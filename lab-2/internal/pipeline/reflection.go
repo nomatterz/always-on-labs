@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/tracing"
 )
@@ -23,10 +24,9 @@ const (
 type ReflectFunc func(ctx context.Context, issues []store.Issue, notes []store.Note) (store.Reflection, error)
 
 // Reflect runs the reflection loop until ctx is done. A pass starts every
-// interval while there are warnings, and earlier when something changed, but
-// then at least minGap after the last one. New issues of high severity do not
-// wait for minGap. What a pass wants investigated is queued in flagged.
-func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval, minGap time.Duration, reflect ReflectFunc, log zerolog.Logger) {
+// interval while there are warnings, and earlier for a new issue of high severity.
+// What a pass wants investigated is queued in flagged.
+func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval time.Duration, reflect ReflectFunc, log zerolog.Logger) {
 	log = log.With().Str("component", "reflection").Logger()
 	started := time.Now()
 	var done, last string // fingerprints at the last pass and at the last tick
@@ -49,7 +49,12 @@ func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval,
 			}
 			last, changedAt = now, time.Now()
 		}
-		if len(issues) == 0 || time.Since(started) < time.Minute || time.Now().Before(retryAt) {
+		if len(issues) == 0 {
+			records.ClearReflection()
+			done, knownHigh = "", nil // what comes back is new, even if it is the same
+			continue
+		}
+		if time.Since(started) < time.Minute || time.Now().Before(retryAt) {
 			continue
 		}
 		high := highSeverity(issues)
@@ -61,8 +66,6 @@ func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval,
 			trigger = "scheduled"
 		case now != done && settled && urgent:
 			trigger = "high_severity"
-		case now != done && settled && time.Since(passedAt) >= minGap:
-			trigger = "change"
 		default:
 			continue
 		}
@@ -114,7 +117,7 @@ func traceOpinions(ctx context.Context, issues []store.Issue, opinions []store.O
 func highSeverity(issues []store.Issue) []string {
 	var names []string
 	for _, i := range issues {
-		if i.Open() && i.Severity == "high" {
+		if i.Open() && i.Severity == decision.High {
 			names = append(names, i.Cluster+"/"+i.Namespace+"/"+i.Kind+"/"+i.Name)
 		}
 	}

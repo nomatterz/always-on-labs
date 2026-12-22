@@ -1,3 +1,4 @@
+---
 # VictoriaMetrics collects and stores what Beyla measures, for Grafana and for the
 # agent. It is lighter than Prometheus and answers the same queries.
 apiVersion: v1

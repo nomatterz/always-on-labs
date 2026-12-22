@@ -2,18 +2,22 @@ package reasoning
 
 import (
 	"context"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/model/gemini"
 	"google.golang.org/genai"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/voice"
 )
 
 const spokenAnswer = `{"serverContent":{"modelTurn":{"role":"model","parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AQI="}}]},"outputTranscription":{"text":"All is well."}}}`
@@ -68,17 +72,61 @@ func TestReasoningModelAnswersSpokenQuestions(t *testing.T) {
 	}
 }
 
+func TestSpokenQuestionsAreAnsweredOneByOne(t *testing.T) {
+	r := liveReasoner(t, new(string), `{"toolCall":{"functionCalls":[{"id":"1","name":"ask_agent","args":{"question":"why?"}},{"id":"2","name":"ask_agent","args":{"question":"why?"}}]}}`, spokenAnswer)
+	r.voiceMaxDuration = time.Minute
+	m := &slow{}
+	r.model = m
+	ctx, hangUp := context.WithCancel(t.Context())
+	defer hangUp()
+	microphone := make(chan []byte, 1)
+	microphone <- []byte("hello")
+	if err := r.Talk(ctx, nil, nil, 16000, microphone, func(p voice.Part) {
+		if p.Answer != "" {
+			hangUp()
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if m.overlapped.Load() || !strings.HasSuffix(m.last, "User: why?\n\nYou: because\n\nUser: why?") {
+		t.Errorf("overlapped: %t, last input %q, want the first answer before the second question", m.overlapped.Load(), m.last)
+	}
+}
+
+// slow answers "because", and notes if it is asked again meanwhile.
+type slow struct {
+	running    atomic.Int32
+	overlapped atomic.Bool
+	last       string // input
+}
+
+func (*slow) Name() string { return "m" }
+
+func (*slow) Capabilities() model.Capabilities { return model.Capabilities{} }
+
+func (s *slow) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		if s.running.Add(1) > 1 {
+			s.overlapped.Store(true)
+		}
+		time.Sleep(50 * time.Millisecond)
+		s.last = text(req.Contents[0])
+		s.running.Add(-1)
+		yield(&model.LLMResponse{Content: genai.NewContentFromText("because", genai.RoleModel), TurnComplete: true}, nil)
+	}
+}
+
 func TestLongConversationIsEnded(t *testing.T) {
 	r := liveReasoner(t, new(string), "")
 	r.voiceMaxDuration = 100 * time.Millisecond
-	if err := r.Talk(t.Context(), nil, nil, 16000, make(chan []byte), func(store.Spoken) {}); err == nil || !strings.Contains(err.Error(), "ends after") {
+	if err := r.Talk(t.Context(), nil, nil, 16000, make(chan []byte), func(voice.Part) {}); err == nil || !strings.Contains(err.Error(), "ends after") {
 		t.Errorf("got error %v", err)
 	}
 }
 
 // talk says something, hangs up after the answer, and returns what was said and what
 // the model received.
-func talk(t *testing.T, limit time.Duration, replies ...string) (said []store.Spoken, received string) {
+func talk(t *testing.T, limit time.Duration, replies ...string) (said []voice.Part, received string) {
 	t.Helper()
 	r := liveReasoner(t, &received, replies...)
 	r.voiceMaxDuration = limit
@@ -86,7 +134,7 @@ func talk(t *testing.T, limit time.Duration, replies ...string) (said []store.Sp
 	defer hangUp()
 	microphone := make(chan []byte, 1)
 	microphone <- []byte("hello")
-	err := r.Talk(ctx, &store.Record{Resource: store.Resource{Cluster: "a", Namespace: "default", Kind: "Pod", Name: "web"}}, nil, 16000, microphone, func(s store.Spoken) {
+	err := r.Talk(ctx, &store.Record{Resource: store.Resource{Cluster: "a", Namespace: "default", Kind: "Pod", Name: "web"}}, nil, 16000, microphone, func(s voice.Part) {
 		said = append(said, s)
 		if s.Answer != "" {
 			hangUp()
@@ -131,7 +179,7 @@ func liveReasoner(t *testing.T, received *string, replies ...string) *Reasoner {
 	t.Cleanup(srv.Close)
 	r, _, _ := newReasoner(t, 5, 5, answer)
 	r.model = whole{r.model}
-	voice, err := gemini.NewModel(t.Context(), "gemini-3.8-live", &genai.ClientConfig{
+	live, err := gemini.NewModel(t.Context(), "gemini-3.8-live", &genai.ClientConfig{
 		APIKey: "key", Backend: genai.BackendGeminiAPI, HTTPOptions: genai.HTTPOptions{BaseURL: strings.Replace(srv.URL, "http", "ws", 1)},
 	})
 	if err != nil {
@@ -143,10 +191,10 @@ func liveReasoner(t *testing.T, received *string, replies ...string) *Reasoner {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "payment is broken"}}}, nil, nil
 		})
 	}
-	configured, err := New(t.Context(), Config{Provider: "openai", Model: "m", Own: server})
+	configured, err := New(t.Context(), Config{Provider: "openai", Model: "m", AgentMCP: server})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.voice, r.own = voice, configured.own
+	r.voice, r.agentTools = live, configured.agentTools
 	return r
 }

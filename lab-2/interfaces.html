@@ -30,12 +30,12 @@
 
 <div class="wide"><table>
 <tr><th>Question</th><th>Who asks</th><th>Who answers</th><th>In the code</th></tr>
-<tr><td>A new warning: save it</td><td>watcher</td><td>store and queue</td><td>function parameter <code>add</code> of <code>watcher.Run</code></td></tr>
-<tr><td>How bad is this problem?</td><td>decision step</td><td>Gemini, or any chat model</td><td>interface <code>decision.Model</code></td></tr>
+<tr><td>A new warning: save it</td><td>watcher</td><td>store and queue</td><td>function type <code>watcher.AddFunc</code></td></tr>
+<tr><td>How bad is this problem?</td><td>decision step</td><td>a decision model from Gemini, or any with OpenAI's Decisions API</td><td>interface <code>decision.Model</code></td></tr>
 <tr><td>What is the overall picture?</td><td>regular review</td><td>reasoner</td><td>function type <code>pipeline.ReflectFunc</code></td></tr>
-<tr><td>What is the cause of this problem?</td><td>investigation step</td><td>reasoner</td><td>function parameter <code>investigate</code> of <code>pipeline.Investigate</code></td></tr>
-<tr><td>What is the reply to this chat message, and how far is it?</td><td>web page</td><td>reasoner</td><td>function type <code>web.Answer</code></td></tr>
-<tr><td>What is the reply to this speech?</td><td>web page</td><td>reasoner, with a Gemini Live model</td><td>function type <code>web.Talk</code></td></tr>
+<tr><td>What is the cause of this problem?</td><td>investigation step</td><td>reasoner</td><td>function type <code>pipeline.InvestigateFunc</code></td></tr>
+<tr><td>What is the reply to this chat message, and how far is it?</td><td>web page</td><td>reasoner</td><td>function type <code>web.AnswerFunc</code></td></tr>
+<tr><td>What is the reply to this speech?</td><td>web page</td><td>reasoner, with a Gemini Live model</td><td>function type <code>web.TalkFunc</code></td></tr>
 <tr><td>Which services call each other?</td><td>service map</td><td>Beyla, through VictoriaMetrics</td><td>function type <code>servicemap.Source</code></td></tr>
 </table></div>
 

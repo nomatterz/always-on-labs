@@ -67,16 +67,20 @@ var questions = map[string]question{
 func traced(ctx context.Context, model, input string) (_ context.Context, end func(answered any, tokens int, err error)) {
 	ctx, stop := tracing.Start(ctx, tracing.LLM, "decide", "", input)
 	return ctx, func(answered any, tokens int, err error) {
-		output, _ := json.Marshal(answered) // only maps of numbers or booleans
+		output, _ := json.Marshal(answered) // only maps of numbers
 		stop(string(output), err, attribute.String("llm.model_name", model), attribute.Int("llm.token_count.prompt", tokens))
 	}
 }
 
-func answers(yes map[string]bool) (Answers, error) {
+// newAnswers turns how likely each yes is into answers. It fails if the model left a question out.
+func newAnswers(likely map[string]float64) (Answers, error) {
 	for id := range questions {
-		if _, ok := yes[id]; !ok {
+		if _, ok := likely[id]; !ok {
 			return Answers{}, fmt.Errorf("model did not answer %q", id)
 		}
 	}
-	return Answers{Ongoing: yes["ongoing"], Broken: yes["broken"], Harm: yes["harm"], Critical: yes["critical"]}, nil
+	return Answers{
+		Ongoing: likely["ongoing"] >= sure, Broken: likely["broken"] >= sure, Harm: likely["harm"] >= sure,
+		Critical: likely["critical"] >= sureCritical,
+	}, nil
 }

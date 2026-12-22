@@ -16,6 +16,17 @@ func TestTokensAreSummed(t *testing.T) {
 	}
 }
 
+func TestNilCounterCountsNothing(t *testing.T) {
+	var c *Counter
+	if err := c.Request(t.Context(), "m"); err != nil {
+		t.Fatal(err)
+	}
+	c.Tokens("m", 1, 1)
+	if got := c.Today(); len(got) != 0 {
+		t.Errorf("got %v, want nothing", got)
+	}
+}
+
 func TestModelsAreCountedSeparately(t *testing.T) {
 	c := used(t, Limit{}, 1)
 	if err := c.Request(t.Context(), "other"); err != nil {

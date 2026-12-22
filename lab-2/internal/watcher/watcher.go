@@ -17,9 +17,12 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 )
 
+// AddFunc records a warning about a resource and returns the updated record.
+type AddFunc func(store.Resource, store.Warning) store.Record
+
 // Run watches one cluster until ctx is done, retrying while it is unreachable.
 // It passes new warnings to add and calls onSynced once the existing events are recorded.
-func Run(ctx context.Context, cluster string, client kubernetes.Interface, add func(store.Resource, store.Warning) store.Record, onSynced func(), log zerolog.Logger) error {
+func Run(ctx context.Context, cluster string, client kubernetes.Interface, add AddFunc, onSynced func(), log zerolog.Logger) error {
 	log = log.With().Str("component", "watcher").Str("cluster", cluster).Logger()
 	ctx = klog.NewContext(ctx, logr.FromSlogHandler(zerolog.NewSlogHandler(log)))
 

@@ -27,15 +27,11 @@ func TestKnownWarningsAreReflectedOnAgainAfterInterval(t *testing.T) {
 	expectPasses(t, 2, 4*time.Hour, nil, "", 0)
 }
 
-func TestChangeWaitsForMinGap(t *testing.T) {
-	expectPasses(t, 1, 25*time.Minute, nil, "medium", 10*time.Minute)
+func TestChangeWaitsForInterval(t *testing.T) {
+	expectPasses(t, 1, 170*time.Minute, nil, "medium", 10*time.Minute)
 }
 
-func TestChangeStartsReflectionAfterMinGap(t *testing.T) {
-	expectPasses(t, 2, 40*time.Minute, nil, "medium", 10*time.Minute)
-}
-
-func TestNewSevereIssueDoesNotWaitForMinGap(t *testing.T) {
+func TestNewSevereIssueDoesNotWaitForInterval(t *testing.T) {
 	expectPasses(t, 2, 15*time.Minute, nil, "high", 10*time.Minute)
 }
 
@@ -48,10 +44,41 @@ func TestNoWarningsNeedNoModel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		// A model call would panic.
-		go Reflect(ctx, nil, store.New(time.Hour), 3*time.Hour, 30*time.Minute, nil, zerolog.Nop())
+		go Reflect(ctx, nil, store.New(time.Hour), 3*time.Hour, nil, zerolog.Nop())
 		time.Sleep(5 * time.Minute)
 		cancel()
 		synctest.Wait()
+	})
+}
+
+func TestReflectionEndsWithTheLastIssue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		records := store.New(time.Hour)
+		calls := 0
+		ctx, cancel := context.WithCancel(t.Context())
+		go Reflect(ctx, nil, records, 90*time.Minute, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
+			calls++
+			return store.Reflection{Summary: "summary", Remember: []store.Note{{Key: "k", Text: "t"}}}, nil
+		}, zerolog.Nop())
+		warn := func() {
+			r := records.Add(pod, store.Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})
+			records.SetVerdict(r, store.Verdict{Attention: true})
+			time.Sleep(5 * time.Minute)
+		}
+		warn()
+		if h := records.Health(); h.Summary == "" {
+			t.Error("got no summary while there is an issue")
+		}
+		time.Sleep(2 * time.Hour)
+		if h := records.Health(); h.Summary != "" || len(h.Notes) != 1 {
+			t.Errorf("got %+v, want only the note", h)
+		}
+		warn() // the same problem again
+		cancel()
+		synctest.Wait()
+		if calls != 2 {
+			t.Errorf("got %d model calls, want 2", calls)
+		}
 	})
 }
 
@@ -63,7 +90,7 @@ func TestReflectionStartsInvestigation(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		flagged := NewQueue(time.Second)
 		go Investigate(ctx, flagged, records, find, zerolog.Nop())
-		go Reflect(ctx, flagged, records, 3*time.Hour, 30*time.Minute, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
+		go Reflect(ctx, flagged, records, 3*time.Hour, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
 			return store.Reflection{Summary: "summary", Opinions: []store.Opinion{{ID: 0, Investigate: true}}}, nil
 		}, zerolog.Nop())
 		time.Sleep(5 * time.Minute)
@@ -99,7 +126,7 @@ func expectPasses(t *testing.T, want int, length time.Duration, err error, sever
 		calls := 0
 		records := store.New(24 * time.Hour)
 		ctx, cancel := context.WithCancel(t.Context())
-		go Reflect(ctx, nil, records, 3*time.Hour, 30*time.Minute, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
+		go Reflect(ctx, nil, records, 3*time.Hour, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
 			calls++
 			return store.Reflection{Summary: "summary"}, err
 		}, zerolog.Nop())

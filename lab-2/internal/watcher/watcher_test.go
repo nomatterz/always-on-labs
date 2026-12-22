@@ -80,8 +80,9 @@ func (refuse) RoundTrip(*http.Request) (*http.Response, error) {
 
 func event(uid types.UID, count int32) *eventsv1.Event {
 	return &eventsv1.Event{
-		ObjectMeta:      metav1.ObjectMeta{Namespace: "default", Name: "web.1", UID: uid},
-		DeprecatedCount: count,
+		ObjectMeta:              metav1.ObjectMeta{Namespace: "default", Name: "web.1", UID: uid},
+		DeprecatedCount:         count,
+		DeprecatedLastTimestamp: metav1.Now(),
 	}
 }
 

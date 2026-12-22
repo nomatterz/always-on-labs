@@ -7,6 +7,7 @@ let issues = []; // resources with a warning within the history, or shortly befo
 let connections = []; // of the service map
 let usage = {}; // by model
 let health = {}; // the summary of all open issues
+let reflections = {}; // when the reflection loop ran
 let history = 3600; // seconds
 let knownSince = 0; // Unix time; which issues were open before is not known
 let overviewHash = "#"; // where the back link goes
@@ -27,9 +28,9 @@ const id = (r) => "#" + [r.Cluster, r.Namespace, r.Kind, r.Name].map(encodeURICo
 const lastSeen = (r) => r.Warnings.map((w) => w.LastSeen).reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b));
 const selected = () => issues.find((r) => id(r) === location.hash);
 const flagged = (r) => r.Verdict?.Attention;
-const page = () => ({ "#issues": "issues", "#chat": "chat", "#usage": "usage" })[location.hash] ?? (/^#map(\/|$)/.test(location.hash) ? "map" : "funnel");
+const page = () => ({ "#issues": "issues", "#chat": "chat", "#usage": "usage" })[location.hash] ?? (/^#map(\/|$)/.test(location.hash) ? "map" : "activity");
 const seconds = () => Date.now() / 1000;
-const minutes = (s) => (s < 3570 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h");
+const minutes = (s) => (s < 3570 ? Math.round(s / 60) + " min" : Number((s / 3600).toFixed(1)) + " h");
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 const times = (n) => (n === 1 ? "once" : n + " times");
 
@@ -62,31 +63,41 @@ function toolCalls(f) {
 
 const limitNote = "Stopped at the call limit, so this can be incomplete.";
 
-// filters are the parts of the funnel. Selecting one shows its resources.
+const urgent = (r) => flagged(r) && r.Verdict.Severity === "high"; // investigated without the reflection loop
+
+// filters are the parts of the rows. Selecting one shows its problems. Hatched parts
+// are not done yet.
 const filters = {
-  all: { name: "resources with warnings", color: "seen", test: () => true },
-  attention: { name: "need attention", color: "flagged", test: flagged },
-  investigated: { name: "investigated", color: "checked", test: (r) => flagged(r) && r.Finding },
+  all: { name: "problems", color: "seen", test: () => true },
+  attention: { name: "need attention", color: "flagged", test: (r) => flagged(r) && !r.Overruled },
+  unchecked: { name: "waiting for a check", color: "idle hatched", test: (r) => !r.Verdict },
+  dismissed: { name: "no action needed", color: "idle", test: (r) => r.Verdict && (!flagged(r) || r.Overruled) },
+  chosen: { name: "chosen to investigate", color: "checked", test: (r) => r.Chosen },
+  waiting: { name: "waiting for the next run", color: "idle hatched", test: (r) => r.Verdict && !urgent(r) && !r.Chosen && !r.Reflection && !r.Finding },
+  declined: { name: "not chosen", color: "idle", test: (r) => !urgent(r) && !r.Chosen && r.Reflection },
   found: { name: "root cause found", color: "found", test: (r) => flagged(r) && r.Finding?.RootCause },
-  dismissed: { name: "no action needed", color: "idle", test: (r) => r.Verdict && !flagged(r) },
-  unchecked: { name: "waiting for a check", color: "idle", test: (r) => !r.Verdict },
-  failed: { name: "failed, will retry", color: "bad", test: (r) => flagged(r) && !r.Finding && r.Failure },
-  queued: { name: "not investigated yet", color: "idle", test: (r) => flagged(r) && !r.Finding && !r.Failure },
   unexplained: { name: "no cause found", color: "flagged", test: (r) => flagged(r) && r.Finding && !r.Finding.RootCause },
+  failed: { name: "failed, will retry", color: "bad", test: (r) => flagged(r) && !r.Finding && r.Failure },
+  queued: { name: "waiting or running", color: "idle hatched", test: (r) => flagged(r) && !r.Finding && !r.Failure && (urgent(r) || r.Chosen) },
 };
-const outcomes = ["found", "unexplained", "failed", "queued", "unchecked", "dismissed"]; // each resource has exactly one
-const steps = [
-  { key: "all", by: "watcher", drops: ["dismissed", "unchecked"] },
-  { key: "attention", by: "both models", drops: ["failed", "queued"] },
-  { key: "investigated", by: "reasoning model", drops: ["unexplained"] },
-  { key: "found", by: "reasoning model", drops: [] },
-];
+// The parts of a row. A problem is in the first one that fits any of its resources.
+const rows = {
+  decisions: ["attention", "unchecked", "dismissed"],
+  reflections: ["chosen", "waiting", "declined"],
+  investigations: ["found", "unexplained", "failed", "queued"],
+};
+const outcomes = [...rows.investigations, "unchecked", "waiting", "declined", "dismissed"]; // what the table says about a problem
 
 // recent returns the resources with a warning within the history.
 const recent = () => issues.filter((r) => warningsSince(r, seconds() - history) > 0);
 const warningsSince = (r, oldest) =>
   Object.entries(r.Activity).reduce((sum, [from, n]) => (from >= oldest ? sum + n : sum), 0);
-const count = (key) => recent().filter(filters[key].test).length;
+// problems returns the resources with recent warnings, all copies of a pod as one, with
+// the first of parts that fits.
+const problems = (parts) => group(recent(), () => "").map((g) => {
+  const state = parts.find((key) => g.members.some(filters[key].test));
+  return { ...g, state, members: [...g.members].sort((a, b) => Boolean(filters[state]?.test(b)) - Boolean(filters[state]?.test(a))) };
+});
 const currentFilter = () => {
   const key = location.hash.replace("#show/", "");
   return Object.hasOwn(filters, key) ? key : "all";
@@ -100,27 +111,62 @@ function filterButton(key, className, ...children) {
   return button;
 }
 
-function funnel() {
-  const share = (key) => (100 * count(key)) / Math.max(1, count("all"));
-  return steps.flatMap(({ key, by, drops }, i) => {
-    const meter = el("span", "meter " + filters[key].color);
-    meter.style.width = share(key) + "%";
-    if (count("all") <= 100) meter.style.backgroundSize = 100 / count(key) + "% 100%"; // one section per resource
-    else meter.classList.add("solid");
-    meter.hidden = count(key) === 0;
-    const parts = [el("div", "step",
-      filterButton(key, "label", el("strong", "", count(key).toLocaleString()), el("span", "", filters[key].name), el("div", "muted", by)),
-      el("div", "track", meter),
-      el("div", "drops", ...drops.filter(count).map((drop) =>
-        filterButton(drop, "drop", el("strong", "", "-" + count(drop).toLocaleString()), " ", el("span", "", filters[drop].name)))))];
-    if (i < steps.length - 1) {
-      const slope = el("div", "slope");
-      const from = share(key) / 2, to = share(steps[i + 1].key) / 2;
-      slope.style.clipPath = `polygon(${50 - from}% 0, ${50 + from}% 0, ${50 + to}% 100%, ${50 - to}% 100%)`;
-      parts.push(el("div", "joint", slope));
-    }
-    return parts;
-  });
+// activityRow shows what one component did. Its bar has a segment for each part, and
+// has its own scale, because the rows count different things.
+function activityRow(who, number, unit, segments, parts, ...notes) {
+  const bar = el("div", "segments", ...segments.map(({ size, color, title }) => {
+    const segment = el("span", color);
+    segment.style.flexGrow = size;
+    segment.title = title;
+    return segment;
+  }));
+  bar.setAttribute("aria-hidden", "true"); // the parts say the same
+  return el("section", "step",
+    el("div", "", el("h2", "", who), el("strong", "number", number.toLocaleString()), " " + unit),
+    el("div", "", bar, el("p", "muted", ...notes)),
+    el("div", "parts", ...parts));
+}
+
+function activity(events) {
+  const countOf = (row) => {
+    const counts = Object.fromEntries(rows[row].map((key) => [key, 0]));
+    for (const { state } of problems(rows[row])) if (state) counts[state]++;
+    return counts;
+  };
+  const total = (counts) => Object.values(counts).reduce((a, b) => a + b, 0);
+  const parts = (counts) => Object.entries(counts).filter(([, n]) => n).map(([key, n]) =>
+    filterButton(key, "part", el("strong", "", n.toLocaleString()), " ", el("span", "", filters[key].name)));
+  const segments = (counts) => Object.entries(counts).filter(([, n]) => n).map(([key, n]) =>
+    ({ size: n, color: filters[key].color, title: `${n} ${filters[key].name}` }));
+
+  const all = problems([]).map((g) => ({ name: g.members.length > 1 ? g.members[0].Group : g.members[0].Name, resources: g.members.length,
+    size: g.members.reduce((sum, r) => sum + warningsSince(r, seconds() - history), 0) })).sort((a, b) => b.size - a.size);
+  const noisy = all.length > 50 ? [{ size: 1, color: "seen", title: "" }] // more would be too thin to see
+    : all.map(({ name, size }) => ({ size, color: "seen", title: `${name}: ${plural(size, "event")}` }));
+  const decided = countOf("decisions"), reflected = countOf("reflections"), investigated = countOf("investigations");
+  const flaggedNow = problems(["attention"]).filter((g) => g.state);
+  const severe = flaggedNow.filter((g) => g.members.some(urgent)).length;
+  const added = problems(["chosen"]).filter((g) => g.state && g.members.some((r) => r.Overruled)).length;
+  const investigations = problems(rows.investigations).filter((g) => g.state);
+  const byLoop = investigations.filter((g) => g.members.some((r) => r.Chosen)).length;
+
+  const runs = [];
+  if (reflections.Runs) runs.push("last run ", age(reflections.Last));
+  else runs.push("no run in this time");
+  if (health.failure) runs.push(" · the last try failed and will be repeated");
+  else if (reflections.Runs && Date.parse(reflections.Next) > 0) runs.push(` · next in ${minutes(Math.max(60, Date.parse(reflections.Next) / 1000 - seconds()))}`);
+  if (added) runs.push(` · ${added} chosen although the decision model said no`);
+
+  return [
+    activityRow("Watcher", events, events === 1 ? "warning event" : "warning events", noisy,
+      all.length ? [filterButton("all", "part", el("strong", "", all.length.toLocaleString()), " ", el("span", "", all.length === 1 ? "problem" : "problems"))] : [],
+      all.length ? `on ${plural(recent().length, "resource")}${all.length > 1 ? " · one segment for each problem, the noisiest first" : ""}` : "nothing to do"),
+    activityRow("Decision model", total(decided) - decided.unchecked, "checked", segments(decided), parts(decided),
+      severe ? `${severe} of high severity, investigated at once` : ""),
+    activityRow("Reflection loop", reflections.Runs, reflections.Runs === 1 ? "run" : "runs", segments(reflected), parts(reflected), ...runs),
+    activityRow("Investigations", total(investigated), total(investigated) === 1 ? "problem to investigate" : "problems to investigate", segments(investigated), parts(investigated),
+      investigations.length ? `${investigations.length - byLoop} at once · ${byLoop} chosen by the reflection loop` : ""),
+  ];
 }
 
 // why explains in one paragraph how a resource got its outcome.
@@ -134,8 +180,6 @@ function why(r) {
   return `The decision model says: ${v.Ongoing ? "still happening" : "not happening any more"}, `
     + `${v.Broken ? "resource broken" : "resource works"}, ${v.Harm ? "serious harm" : "no serious harm"}, ${v.Critical ? "affects users or other services" : "affects nothing else"}.`;
 }
-
-const outcomeOf = (r) => outcomes.find((key) => filters[key].test(r));
 
 // group puts copies of a pod with the same state together.
 function group(list, stateOf) {
@@ -221,8 +265,8 @@ function trend(groups, then) {
 }
 
 function showHealth(anyOpen) {
-  $("#health").hidden = !anyOpen && !health.summary;
-  $("#health").replaceChildren(el("p", "prose", ...prose(health.summary || "The reflection loop has not written a summary yet.")));
+  $("#health").hidden = !anyOpen && !health.summary && !health.notes?.length;
+  $("#health").replaceChildren(el("p", "prose", ...prose(health.summary || (anyOpen ? "The reflection loop has not written a summary yet." : "No open issues."))));
   if (health.summary) {
     $("#health").append(el("p", "muted", "Written by the reflection loop ", age(health.written_at), health.outdated ? ". The warnings have changed since." : "."));
   }
@@ -283,12 +327,12 @@ function showUsage() {
 function showOverview() {
   const focused = document.activeElement.dataset.key;
   const at = page();
-  for (const name of ["funnel", "issues", "map", "chat", "usage"]) $("#to-" + name).setAttribute("aria-current", at === name ? "page" : "false");
+  for (const name of ["activity", "issues", "map", "chat", "usage"]) $("#to-" + name).setAttribute("aria-current", at === name ? "page" : "false");
   $("#overview").hidden = at === "chat" || at === "usage" || at === "map";
   $("#map").hidden = at !== "map";
   $("#chat").hidden = at !== "chat";
   $("#usage").hidden = at !== "usage";
-  $("#funnel").hidden = at === "issues";
+  $("#activity").hidden = at === "issues";
   $("#trend").hidden = at !== "issues";
   if (at === "chat") return;
   call?.stop(); // never listen while the page does not show it
@@ -300,7 +344,7 @@ function showOverview() {
     const text = [r.Name, r.Namespace, r.Kind, r.Cluster, why(r), ...r.Warnings.map((w) => w.Reason)].join(" ").toLowerCase();
     return words.every((word) => text.includes(word));
   };
-  let title, rows;
+  let title, lines;
   if (at === "issues") {
     const then = Math.max(seconds() - history, knownSince);
     const groups = issueGroups(then);
@@ -308,17 +352,20 @@ function showOverview() {
     showHealth(groups.some((g) => g.state !== "quiet"));
     const found = groups.filter((g) => g.members.some(matches));
     title = plural(found.length, "issue");
-    rows = sorted(found, Object.keys(issueStates)).flatMap((g) => row(g, issueStates));
+    lines = sorted(found, Object.keys(issueStates)).flatMap((g) => row(g, issueStates));
   } else {
     const events = issues.reduce((sum, r) => sum + warningsSince(r, seconds() - history), 0);
-    $("#events").replaceChildren(el("strong", "", events.toLocaleString()), `warning event${events === 1 ? "" : "s"} in the last ${minutes(history)}`);
-    $("#funnel").replaceChildren(...funnel());
-    const list = recent().filter(filters[currentFilter()].test).filter(matches);
-    title = `${list.length.toLocaleString()} ${filters[currentFilter()].name}`;
-    rows = sorted(group(list, outcomeOf), ["unexplained", "failed", "found", "queued", "unchecked", "dismissed"]).flatMap((g) => row(g, filters));
+    $("#events").replaceChildren(`What the agent did in the last ${minutes(history)}`);
+    $("#activity").replaceChildren(...activity(events));
+    const filter = currentFilter();
+    const inRow = Object.values(rows).find((parts) => parts.includes(filter)) ?? [];
+    const shown = new Set(problems(inRow).filter((g) => filter === "all" || g.state === filter).map((g) => g.key));
+    const list = problems(outcomes).filter((g) => shown.has(g.key) && g.members.some(matches));
+    title = list.length === 1 && filter === "all" ? "1 problem" : `${list.length.toLocaleString()} ${filters[filter].name}`;
+    lines = sorted(list, ["unexplained", "failed", "found", "queued", "waiting", "unchecked", "declined", "dismissed"]).flatMap((g) => row(g, filters));
   }
   $("#table-title").textContent = title;
-  $("#table").replaceChildren(...(rows.length ? rows : [el("p", "muted", "Nothing to show.")]));
+  $("#table").replaceChildren(...(lines.length ? lines : [el("p", "muted", "Nothing to show.")]));
   updateAges();
   if (focused) [...document.querySelectorAll("#overview [data-key]")].find((n) => n.dataset.key === focused)?.focus({ preventScroll: true });
 }
@@ -405,6 +452,7 @@ function showIssue() {
     overviewHash = location.hash || "#";
     return showOverview();
   }
+  call?.stop(); // never listen while the page does not show it
   $("#back").href = overviewHash;
 
   const f = r.Finding;
@@ -412,10 +460,10 @@ function showIssue() {
   if (f) {
     finding.append(el("p", "prose", ...prose(f.Text || "No answer yet.")));
     if (f.LimitReached) finding.append(el("p", "note", limitNote));
-    if (f.Source !== r.Name) finding.append(el("p", "note", `Found on ${f.Source}, another copy of this pod with the same warnings.`));
+    if (f.Source !== r.Name) finding.append(el("p", "note", `Found on ${f.Source}, another copy or run with the same warnings.`));
   } else {
     finding.append(el("p", "muted", !r.Verdict ? "Waiting for the first check."
-      : r.Verdict.Attention ? (r.Verdict.Severity === "high" ? "Investigating." : "Waits for the reflection loop, because the severity is not high. ") + (r.Reflection ? why(r) : "")
+      : r.Verdict.Attention ? (r.Verdict.Severity === "high" ? "Investigating. " : "Waits for the reflection loop, because the severity is not high. ") + (r.Reflection ? "The reflection loop says: " + r.Reflection : "")
       : "Not investigated, because it does not need attention. " + why(r)));
   }
   if (flagged(r) && f && r.Reflection) finding.append(el("p", "note", "The reflection loop says: " + r.Reflection));
@@ -594,6 +642,7 @@ function show() {
 function load(data) {
   history = data.HistorySeconds;
   health = data.Health;
+  reflections = data.Reflections;
   usage = data.Usage;
   connections = data.Connections ?? [];
   knownSince = Date.parse(data.KnownSince) / 1000 + 900 + bucket;

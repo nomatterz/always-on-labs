@@ -71,9 +71,9 @@ To see what the agent itself does, with every prompt, tool call and token count,
 
 The **map** draws which service calls which, with call rates, failures and open issues. Select a service to see its connections and issues.
 
-The page has two panes for warnings. The **funnel** shows what happened in the last hour: how many resources had warnings, needed attention, were investigated and got a root cause. Select a step, or what dropped out beside it such as "no cause found", to list those resources with the reason. Copies of the same pod share one line. **Issues** shows whether the clusters are getting better or worse: what is open now, what is new, what went quiet, and a chart of open issues over the same hour. An issue is open while its last warning is less than about 15 minutes old, because ongoing problems repeat theirs about every 5 minutes.
+The page has two panes for warnings. **Activity** shows what the agent did in the last hour, with a row for each component: how many warning events the watcher caught and how many problems they are about, what the decision model said, when the reflection loop ran and what it chose, and how the investigations ended. Select a part, such as "no cause found", to list those problems with the reason. All copies of the same pod count as one problem, also those that were replaced since. **Issues** shows whether the clusters are getting better or worse: what is open now, what is new, what went quiet, and a chart of open issues over the same hour. An issue is open while its last warning is less than about 15 minutes old, because ongoing problems repeat theirs about every 5 minutes.
 
-Problems of **high severity are investigated at once**: ongoing ones of a node, in a critical namespace (`--critical-namespaces`, default `kube-system`), of at least 5 pods in one namespace (`--blast-radius`), or those that the decision model expects to affect users or other services, for which it gets the place of the service on the service map. The questions and rules are in [internal/decision](internal/decision). Everything else waits for the **reflection loop**, in which the reasoning model thinks about all warnings together, including those that the decision model dismissed. It decides which ones to investigate (at most 5 per pass, `--reflection-max-investigations`), says why the others can wait, writes the summary at the top of the issues pane, and remembers what helps in later passes. A pass runs every 3 hours (`--reflection-interval`), or when something changed, but then at least 30 minutes after the last one (`--reflection-min-gap`). A new issue of high severity does not wait for that. A pass takes one model request, or a few if it uses tools.
+Problems of **high severity are investigated at once**: ongoing ones of a node, in a critical namespace (`--critical-namespaces`, default `kube-system`), of at least 5 pods in one namespace (`--blast-radius`), or those that the decision model expects to affect users or other services, for which it gets the place of the service on the service map. The questions and rules are in [internal/decision](internal/decision). Everything else waits for the **reflection loop**, in which the reasoning model thinks about all warnings together, including those that the decision model dismissed. It decides which ones to investigate (at most 5 per pass, `--reflection-max-investigations`), says why the others can wait, writes the summary at the top of the issues pane, and remembers what helps in later passes. A pass runs every 30 minutes while there is something to think about (`--reflection-interval`). A new issue of high severity does not wait for that. A pass takes one model request, or a few if it uses tools.
 
 The period is one hour because Kubernetes keeps events that long by default. To change it, add `--history=6h` or similar to `args` in [deploy/agent.yaml](deploy/agent.yaml). The page has no login and only answers on localhost. `make logs` follows the logs.
 
@@ -137,17 +137,25 @@ Add them to the `clusters` kubeconfig in [deploy/agent.yaml](deploy/agent.yaml),
 
 ## Use another model provider
 
-Both models can use any OpenAI-compatible endpoint, such as LiteLLM or a local Ollama. The model must support tool calls:
+The reasoning model can use any OpenAI-compatible endpoint, such as LiteLLM or a local Ollama. The model must support tool calls:
 
 ```bash
-make run ARGS="--llm-provider openai --llm-model qwen3 --decision-api chat --decision-model qwen3 --llm-base-url http://localhost:11434/v1/"
+make run ARGS="--llm-provider openai --llm-model qwen3 --llm-base-url http://localhost:11434/v1/"
 ```
 
-`--llm-api-key-env` names the env var that holds the key. For the agent in the cluster, add the same flags to `args` in [deploy/agent.yaml](deploy/agent.yaml).
+The decision model must be a system one model, which returns probabilities instead of text, at an endpoint with OpenAI's Decisions API. A chat model cannot take its place:
+
+```bash
+make run ARGS="--decision-provider openai --decision-model gpt-6-luna --decision-base-url https://api.openai.com/v1/ --decision-api-key-env OPENAI_API_KEY"
+```
+
+`--llm-api-key-env` and `--decision-api-key-env` name the env vars that hold the keys, which can be in `.env`. Without them, these endpoints get no key. For the agent in the cluster, add the same flags to `args` in [deploy/agent.yaml](deploy/agent.yaml).
 
 ## Limit the cost
 
-Each investigation, reflection and chat question stops at `--reasoning-max-tool-calls` (default 10) and `--reasoning-max-model-calls` (default 8).
+Each investigation, reflection and chat question stops at `--reasoning-max-tool-calls` (default 10) and `--reasoning-max-model-calls` (default 8). The last model call can only give the answer. Searches of a saved tool result do not count, up to as many as there can be tool calls.
+
+Of a tool result over `--reasoning-max-tool-result` bytes (default 16000), the model gets the start, and [searches the rest](../docs/adr/0019-large-tool-results.md) if it needs it.
 
 ## Settings
 

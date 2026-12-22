@@ -22,6 +22,24 @@ func TestOverruledRecordStaysFlagged(t *testing.T) {
 	}
 }
 
+func TestChosenRecordSaysSo(t *testing.T) {
+	s, r := dismissed()
+	s.SetReflection(s.ToReflect(), Reflection{Opinions: []Opinion{{ID: 0, Investigate: true}}})
+	s.SetFinding(s.Get(r.Resource), Finding{Text: "cause"})
+	if got := s.Get(r.Resource); !got.Chosen || !got.Overruled {
+		t.Errorf("got chosen %t and overruled %t after the investigation", got.Chosen, got.Overruled)
+	}
+}
+
+func TestNextReflectionIsAfterInterval(t *testing.T) {
+	s, _ := dismissed()
+	s.ReflectionInterval = time.Minute
+	s.SetReflection(s.ToReflect(), Reflection{})
+	if got := s.Reflections(); got.Runs != 1 || got.Next.Sub(got.Last) != time.Minute {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestOpinionOnUnknownResourceIsIgnored(t *testing.T) {
 	s, r := dismissed()
 	s.SetReflection(s.ToReflect(), Reflection{Opinions: []Opinion{{ID: 7, Investigate: true}}})
@@ -93,4 +111,17 @@ func dismissed() (*Store, Record) {
 	r := s.Add(Resource{Kind: "Node", Name: "node"}, Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})
 	s.SetVerdict(r, Verdict{})
 	return s, r
+}
+
+func TestRepeatedOpinionTakesOneInvestigation(t *testing.T) {
+	s := New(time.Hour)
+	s.MaxInvestigations = 2
+	for _, name := range []string{"a", "b"} {
+		r := s.Add(Resource{Kind: "Node", Name: name}, Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})
+		s.SetVerdict(r, Verdict{Attention: true})
+	}
+	chosen := s.SetReflection(s.ToReflect(), Reflection{Opinions: []Opinion{{ID: 0, Investigate: true}, {ID: 0, Investigate: true}, {ID: 1, Investigate: true}}})
+	if len(chosen) != 2 || chosen[0] == chosen[1] {
+		t.Errorf("got %v, want both nodes", chosen)
+	}
 }

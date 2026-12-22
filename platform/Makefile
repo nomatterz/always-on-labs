@@ -15,7 +15,7 @@ tools: ## Install kind, kubectl, Helm, Docker CLI and colima (Homebrew)
 
 up: ## Start Docker (colima) if needed and create the cluster
 	docker info >/dev/null 2>&1 || colima start --cpu 6 --memory 12
-	docker run --rm --privileged alpine sysctl -q -w fs.inotify.max_user_instances=1024 # several nodes need more than the default
+	docker run --rm --privileged alpine:3.22 sysctl -q -w fs.inotify.max_user_instances=1024 # several nodes need more than the default
 	kind get clusters | grep -qx $(CLUSTER) || kind create cluster --name $(CLUSTER) --config kind.yaml --wait 2m
 	$(MAKE) cache REGISTRY=docker.io URL=https://registry-1.docker.io
 	$(MAKE) cache REGISTRY=ghcr.io URL=https://ghcr.io
@@ -39,7 +39,7 @@ gateway: ## Deploy agentgateway
 deploy: ## Deploy metrics-server, Beyla, VictoriaMetrics, Tempo, Grafana and Phoenix
 	$(HELM) metrics-server metrics-server --version 3.14.0 --repo https://kubernetes-sigs.github.io/metrics-server/ -n kube-system \
 		--set 'args={--kubelet-insecure-tls}' --set resources.requests.cpu=50m --set resources.requests.memory=64Mi # kind signs the certificates of its nodes itself
-	$(KUBECTL) apply -f monitoring/beyla.yaml -f monitoring/
+	sed 's/kind-lab/kind-$(CLUSTER)/' monitoring/*.yaml | $(KUBECTL) apply -f - # beyla.yaml is first and has the namespace
 	$(KUBECTL) -n monitoring rollout status daemonset/beyla --timeout 5m
 	$(KUBECTL) -n monitoring wait deployment --all --for condition=Available --timeout 5m
 
