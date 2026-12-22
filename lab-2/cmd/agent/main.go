@@ -105,7 +105,7 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 	}
 	records := store.New(c.history)
 	records.Rules = decision.Rules{CriticalNamespaces: splitList(c.criticalNamespaces), FailingPods: c.blastRadius}
-	records.Map, records.MaxInvestigations = serviceMap, c.maxInvestigations
+	records.Map, records.MaxInvestigations, records.ReflectionInterval = serviceMap, c.maxInvestigations, c.reflectionInterval
 
 	llm := c.reasoning
 	llm.AgentMCP = mcpserver.New(records, llm.Usage, serviceMap)

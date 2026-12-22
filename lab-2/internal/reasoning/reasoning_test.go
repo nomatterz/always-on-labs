@@ -80,6 +80,27 @@ func TestFindingIsKeptWhenModelCallsReachLimit(t *testing.T) {
 	}
 }
 
+func TestModelKnowsThatPodIsOneCopy(t *testing.T) {
+	r, _, request := newReasoner(t, 5, 5, answer)
+	rec := store.Record{Resource: store.Resource{Cluster: "a", Kind: "Pod", Name: "api-7d9f8c5b4-x2kqz"}, Group: "api-7d9f8c5b4-*"}
+	if _, err := r.Investigate(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(*request, "one copy of api-7d9f8c5b4-*") {
+		t.Errorf("model got %s, want the name of the group", *request)
+	}
+}
+
+func TestLastModelCallMustSubmit(t *testing.T) {
+	r, _, request := newReasoner(t, 5, 2, callTool, toolCall("submit_finding", `{"root_cause":"bad image","evidence":"","suggested_fix":""}`))
+	if _, err := r.Investigate(t.Context(), store.Record{Resource: store.Resource{Cluster: "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(*request, `"tool_choice":{"function":{"name":"submit_finding"}`) {
+		t.Errorf("last request was %s, want it to force submit_finding", *request)
+	}
+}
+
 func TestModelUsageIsCounted(t *testing.T) {
 	r, _, _ := newReasoner(t, 5, 5, answer)
 	if _, err := r.Investigate(t.Context(), store.Record{Resource: store.Resource{Cluster: "a"}}); err != nil {
@@ -417,5 +438,5 @@ func newReasoner(t *testing.T, maxTools, maxModel int, replies ...string) (*Reas
 		t.Fatal(err)
 	}
 
-	return &Reasoner{model: m, kubernetes: tools, maxToolCalls: maxTools, maxModelCalls: maxModel, usage: &usage.Counter{}}, &clusters, &request
+	return &Reasoner{model: m, kubernetes: tools, maxToolCalls: maxTools, maxModelCalls: maxModel, maxToolResult: 16_000, usage: &usage.Counter{}}, &clusters, &request
 }

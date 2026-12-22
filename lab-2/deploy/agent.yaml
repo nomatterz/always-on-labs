@@ -113,9 +113,12 @@ spec:
             capabilities: {drop: [ALL]}
           volumeMounts:
             - {name: clusters, mountPath: /etc/clusters}
+            - {name: tmp, mountPath: /tmp} # large tool results, while an investigation runs
       volumes:
         - name: clusters
           configMap: {name: clusters}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
 ---
 apiVersion: v1
 kind: Service

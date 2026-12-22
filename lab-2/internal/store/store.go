@@ -88,6 +88,8 @@ type Record struct {
 	Activity   map[int64]int // warnings per 5 minutes within the history, by Unix time
 	Verdict    *Verdict      // nil until decided
 	Reflection string        // what the reflection loop says about it while it is not investigated
+	Chosen     bool          // the reflection loop wanted it investigated, now or before
+	Overruled  bool          // and the decision model had dismissed it
 	Finding    *Finding      // nil until investigated
 	Failure    string        // why the last investigation failed, empty if it did not
 
@@ -95,7 +97,6 @@ type Record struct {
 
 	Service *servicemap.Facts `json:",omitempty"` // its place among the services, set by Get and NextToInvestigate, nil if unknown
 
-	overruled                                         bool // the reflection loop found a dismissed record worth attention
 	chosen                                            bool // the reflection loop wants it investigated
 	decidedCount, decidedReasons, investigatedReasons int
 }
@@ -143,11 +144,13 @@ type Store struct {
 	Rules   decision.Rules
 	Map     *servicemap.Map // can be nil
 
-	MaxInvestigations int // that one reflection can start
+	MaxInvestigations  int           // that one reflection can start
+	ReflectionInterval time.Duration // for Reflections
 
 	mu      sync.Mutex
 	records map[Resource]Record
 	health  Health
+	passes  []time.Time // of the reflection loop within the history
 }
 
 // margin is kept on top of the history, because it takes up to 20 minutes of
@@ -254,7 +257,7 @@ func (s *Store) SetVerdict(decided Record, v Verdict) []Resource {
 	if !ok {
 		return nil // dropped in the meantime
 	}
-	v.Attention = v.Attention || r.overruled
+	v.Attention = v.Attention || r.Overruled
 	// Failure rates lag, so a second opinion on the same problem can look better than it is.
 	v.Critical = v.Critical || r.Verdict != nil && r.Verdict.Critical && r.failing()
 	r.Verdict, r.decidedCount, r.decidedReasons = &v, decided.Count, len(decided.Warnings)
@@ -355,8 +358,18 @@ func (s *Store) SetFailure(group Resource, err error) {
 	}
 }
 
+// lastSeen returns the time of the latest warning, or the zero time.
+func (r Record) lastSeen() (last time.Time) {
+	for _, w := range r.Warnings {
+		if w.LastSeen.After(last) {
+			last = w.LastSeen
+		}
+	}
+	return last
+}
+
 // NextToInvestigate returns the record of group with the most reasons that
-// needs a finding. Flagged records that another copy's recent finding covers get
+// needs a finding, and of several the one with the latest warning, as the others can be gone. Flagged records that another copy's recent finding covers get
 // that finding instead, at once and whatever their severity.
 func (s *Store) NextToInvestigate(group Resource) (next Record, ok bool) {
 	s.mu.Lock()
@@ -368,7 +381,7 @@ func (s *Store) NextToInvestigate(group Resource) (next Record, ok bool) {
 		if f := s.sharedFinding(r); f != nil {
 			r.Finding, r.Failure, r.investigatedReasons, r.chosen = f, "", len(r.Warnings), false
 			s.records[res] = r
-		} else if r.needsFinding() && len(r.Warnings) > len(next.Warnings) {
+		} else if r.needsFinding() && cmp.Or(cmp.Compare(len(r.Warnings), len(next.Warnings)), r.lastSeen().Compare(next.lastSeen())) > 0 {
 			next, ok = r, true
 		}
 	}
@@ -376,10 +389,10 @@ func (s *Store) NextToInvestigate(group Resource) (next Record, ok bool) {
 }
 
 // sharedFinding returns a finding from the last hour on another copy of r that
-// had all the reasons of r, or nil. s.mu must be held.
+// had all the reasons of r, or nil. A finding without text helps nobody. s.mu must be held.
 func (s *Store) sharedFinding(r Record) *Finding {
 	for res, other := range s.records {
-		if other.Finding == nil || time.Since(other.Finding.At) > time.Hour || res.Group() != r.Resource.Group() {
+		if other.Finding == nil || other.Finding.Text == "" || time.Since(other.Finding.At) > time.Hour || res.Group() != r.Resource.Group() {
 			continue
 		}
 		investigated := other.Warnings[:other.investigatedReasons]

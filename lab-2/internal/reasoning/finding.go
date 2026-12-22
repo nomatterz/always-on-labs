@@ -34,6 +34,9 @@ func (r *Reasoner) Investigate(ctx context.Context, rec store.Record) (store.Fin
 	if err != nil {
 		return store.Finding{}, err
 	}
+	if rec.Group != "" && rec.Group != rec.Name {
+		input += "\nThis is one copy of " + rec.Group + ", and may have been replaced since."
+	}
 	var got finding
 	submit, err := submitTool("submit_finding", "Submits the finding and ends the investigation.", func(f finding) string {
 		if f.text() == "" {

@@ -17,7 +17,7 @@ The decision model gets narrow questions, all in one request per record: is the 
 
 Only Warning events enter the pipeline ([ADR 2](0002-event-trigger.md)).
 
-Copies of the same pod share a finding, so 40 failing replicas cost one investigation and not 40. The agent investigates the copy with the most warning reasons. The finding is reused for an hour, for copies that have no other reasons, and names the pod that was investigated.
+Copies of the same pod share a finding, so 40 failing replicas cost one investigation and not 40. The agent investigates the copy with the most warning reasons, and of several the one that warned last. Kubernetes reports most problems on pods, but the reasoning model is told to look at what made the pod, such as its Deployment: that is where the cause and the fix usually are, and it still exists when the pod was replaced. The finding is reused for an hour, for copies that have no other reasons, and names the pod that was investigated.
 
 The model ends an investigation with `submit_finding`, which has three fields: the root cause, the evidence and a suggested fix. An empty root cause means that none was found, so code does not have to look for words in a text. If the model answers in plain text instead, or reaches a limit, its text is kept and counts as no cause found. Chat answers are plain text, because only people read them.
 
@@ -55,6 +55,8 @@ The reasoning model has two limits, applied to each investigation, reflection an
 
 - `--reasoning-max-tool-calls`: MCP tool calls;
 - `--reasoning-max-model-calls`: requests to the model.
+
+Searches of saved results ([ADR 19](0019-large-tool-results.md)) do not count towards either.
 
 ## Consequences
 

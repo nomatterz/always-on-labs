@@ -157,6 +157,28 @@ func TestOldFindingIsNotShared(t *testing.T) {
 	expectInvestigation(t, true, 2*time.Hour, "api-7d9f8c5b4-x2kqz", "BackOff")
 }
 
+func TestLatestCopyIsInvestigated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(time.Hour)
+		var last Resource
+		for _, id := range []string{"bbbbb", "ccccc", "ddddd", "fffff"} {
+			last = flag(s, "api-7d9f8c5b4-"+id, "BackOff")
+			time.Sleep(time.Minute)
+		}
+		if got, _ := s.NextToInvestigate(last.Group()); got.Name != last.Name {
+			t.Errorf("got %s, want %s", got.Name, last.Name)
+		}
+	})
+}
+
+func TestEmptyFindingIsNotShared(t *testing.T) {
+	s := New(time.Hour)
+	s.SetFinding(s.Get(flag(s, "api-7d9f8c5b4-bbbbb", "BackOff")), Finding{LimitReached: true})
+	if _, ok := s.NextToInvestigate(flag(s, "api-7d9f8c5b4-x2kqz", "BackOff").Group()); !ok {
+		t.Error("the copy is not investigated")
+	}
+}
+
 func TestFailureIsStoredOnAllCopies(t *testing.T) {
 	s := New(time.Hour)
 	first, second := flag(s, "db-0", "BackOff"), flag(s, "db-1", "BackOff")

@@ -76,6 +76,7 @@ func (c *config) addFlags(flags *flag.FlagSet) {
 	flags.StringVar(&c.llmKeyEnv, "llm-api-key-env", "", "`name` of the env var holding the API key of the reasoning model (default GEMINI_API_KEY for --llm-provider=gemini; for openai, no key is sent if empty)")
 	flags.IntVar(&c.reasoning.MaxToolCalls, "reasoning-max-tool-calls", 10, "tool calls per investigation, reflection or chat question")
 	flags.IntVar(&c.reasoning.MaxModelCalls, "reasoning-max-model-calls", 8, "model calls per investigation, reflection or chat question")
+	flags.IntVar(&c.reasoning.MaxToolResult, "reasoning-max-tool-result", 16_000, "`bytes` of a tool result that the model gets at once; of a larger one it gets the start, and can search the rest")
 	flags.StringVar(&c.reasoning.VoiceModel, "voice-model", "gemini-3.8-live", "Gemini Live model `name` for spoken conversations, with the key in GEMINI_API_KEY; there is no voice if empty")
 	flags.DurationVar(&c.reasoning.VoiceMaxDuration, "voice-max-duration", 10*time.Minute, "longest spoken conversation, at most 15m, which is what Gemini allows")
 	c.limits = usage.Limits{ // our own caution, not the quota of the provider
@@ -117,6 +118,9 @@ func (c *config) validate() error {
 	}
 	if c.reasoning.MaxToolCalls < 1 || c.reasoning.MaxModelCalls < 1 {
 		return errors.New("--reasoning-max-tool-calls and --reasoning-max-model-calls must be at least 1")
+	}
+	if c.reasoning.MaxToolResult < 4000 { // else a preview is hardly smaller
+		return errors.New("--reasoning-max-tool-result must be at least 4000")
 	}
 	if c.reasoning.VoiceMaxDuration <= 0 || c.reasoning.VoiceMaxDuration > 15*time.Minute {
 		return errors.New("--voice-max-duration must be more than 0 and at most 15m")

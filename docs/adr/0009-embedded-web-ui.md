@@ -11,7 +11,7 @@ We need to see what the agent found and ask it questions, in every lab, without 
 
 The agent serves one small page with:
 
-- a funnel pane for the last hour (`--history`): how many events were caught, and a funnel of resources with warnings, needing attention, investigated, and with a root cause. Beside each step is what dropped out there. Each part filters the table below it;
+- an activity pane for the last hour (`--history`), with a row for each component: watcher, decision model, reflection loop and investigations. Each has a number, and a bar of its own scale that shows the outcomes. It is not a funnel, because the rows count different things (events, problems, runs), severe problems skip the reflection loop, and the loop can bring dismissed ones back. Below the events, all copies of a pod count as one problem. Each part filters the table below it;
 - a table with search: resource, cluster, outcome with its reason, and last seen. Copies of the same pod share one line, so that 100 resources stay readable;
 - an issues pane: how many issues are open now compared to an hour ago, a chart of open issues over that time, and which are new, open or went quiet. An issue is a flagged resource, or all flagged copies of a pod, and is open while its last warning is less than about 15 minutes old;
 - the summary and the notes from the reflection loop in the issues pane ([ADR 6](0006-two-stage-model-pipeline.md));

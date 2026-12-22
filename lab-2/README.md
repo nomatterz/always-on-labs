@@ -71,7 +71,7 @@ To see what the agent itself does, with every prompt, tool call and token count,
 
 The **map** draws which service calls which, with call rates, failures and open issues. Select a service to see its connections and issues.
 
-The page has two panes for warnings. The **funnel** shows what happened in the last hour: how many resources had warnings, needed attention, were investigated and got a root cause. Select a step, or what dropped out beside it such as "no cause found", to list those resources with the reason. Copies of the same pod share one line. **Issues** shows whether the clusters are getting better or worse: what is open now, what is new, what went quiet, and a chart of open issues over the same hour. An issue is open while its last warning is less than about 15 minutes old, because ongoing problems repeat theirs about every 5 minutes.
+The page has two panes for warnings. **Activity** shows what the agent did in the last hour, with a row for each component: how many warning events the watcher caught and how many problems they are about, what the decision model said, when the reflection loop ran and what it chose, and how the investigations ended. Select a part, such as "no cause found", to list those problems with the reason. All copies of the same pod count as one problem, also those that were replaced since. **Issues** shows whether the clusters are getting better or worse: what is open now, what is new, what went quiet, and a chart of open issues over the same hour. An issue is open while its last warning is less than about 15 minutes old, because ongoing problems repeat theirs about every 5 minutes.
 
 Problems of **high severity are investigated at once**: ongoing ones of a node, in a critical namespace (`--critical-namespaces`, default `kube-system`), of at least 5 pods in one namespace (`--blast-radius`), or those that the decision model expects to affect users or other services, for which it gets the place of the service on the service map. The questions and rules are in [internal/decision](internal/decision). Everything else waits for the **reflection loop**, in which the reasoning model thinks about all warnings together, including those that the decision model dismissed. It decides which ones to investigate (at most 5 per pass, `--reflection-max-investigations`), says why the others can wait, writes the summary at the top of the issues pane, and remembers what helps in later passes. A pass runs every 30 minutes while there is something to think about (`--reflection-interval`). A new issue of high severity does not wait for that. A pass takes one model request, or a few if it uses tools.
 
@@ -153,7 +153,9 @@ make run ARGS="--decision-provider openai --decision-model gpt-6-luna --decision
 
 ## Limit the cost
 
-Each investigation, reflection and chat question stops at `--reasoning-max-tool-calls` (default 10) and `--reasoning-max-model-calls` (default 8).
+Each investigation, reflection and chat question stops at `--reasoning-max-tool-calls` (default 10) and `--reasoning-max-model-calls` (default 8). The last model call can only give the answer. Searches of a saved tool result do not count, up to as many as there can be tool calls.
+
+Of a tool result over `--reasoning-max-tool-result` bytes (default 16000), the model gets the start, and [searches the rest](../docs/adr/0019-large-tool-results.md) if it needs it.
 
 ## Settings
 

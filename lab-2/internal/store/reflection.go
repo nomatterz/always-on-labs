@@ -74,6 +74,7 @@ func (s *Store) SetReflection(issues []Issue, result Reflection) []Resource {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.health = Health{Summary: result.Summary, At: time.Now(), about: Fingerprint(issues), Notes: updateNotes(s.health.Notes, result)}
+	s.passes = append(s.recentPasses(), time.Now())
 	var chosen []Resource
 	for _, o := range result.Opinions {
 		if o.ID < 0 || o.ID >= len(issues) || !issues[o.ID].Waiting {
@@ -90,8 +91,8 @@ func (s *Store) SetReflection(issues []Issue, result Reflection) []Resource {
 			r.Reflection = o.Reason
 			if investigate {
 				v := *r.Verdict // records already handed out must not change
-				r.overruled = r.overruled || !v.Attention
-				v.Attention, r.chosen = true, true
+				r.Overruled = r.Overruled || !v.Attention
+				v.Attention, r.chosen, r.Chosen = true, true, true
 				r.Verdict = &v
 			}
 			s.records[res] = r
@@ -101,6 +102,33 @@ func (s *Store) SetReflection(issues []Issue, result Reflection) []Resource {
 		}
 	}
 	return chosen
+}
+
+// Reflections says when the reflection loop ran.
+type Reflections struct {
+	Runs       int       // within the history
+	Last, Next time.Time // zero if there was none, or if there is nothing to reflect on
+}
+
+// Reflections returns when the reflection loop ran.
+func (s *Store) Reflections() Reflections {
+	waiting := len(s.ToReflect()) > 0
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	passes := s.recentPasses()
+	r := Reflections{Runs: len(passes)}
+	if len(passes) > 0 {
+		r.Last = passes[len(passes)-1]
+		if waiting {
+			r.Next = r.Last.Add(s.ReflectionInterval)
+		}
+	}
+	return r
+}
+
+// recentPasses returns the passes within the history. s.mu must be held.
+func (s *Store) recentPasses() []time.Time {
+	return slices.DeleteFunc(slices.Clone(s.passes), func(t time.Time) bool { return time.Since(t) > s.History })
 }
 
 func updateNotes(old []Note, result Reflection) []Note {

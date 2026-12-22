@@ -152,8 +152,9 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 			Issues         []issue
 			Connections    []servicemap.Connection // empty without a service map
 			Health         store.Health
+			Reflections    store.Reflections
 			Usage          map[string]usage.Model
-		}{records.History.Seconds(), knownSince, issues, connections, records.Health(), counter.Today()})
+		}{records.History.Seconds(), knownSince, issues, connections, records.Health(), records.Reflections(), counter.Today()})
 	})
 	mux.HandleFunc("POST /api/chat", func(w http.ResponseWriter, req *http.Request) {
 		var in chatRequest
