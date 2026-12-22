@@ -15,6 +15,7 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/voice"
 )
 
 const question = `{"Resource":{"Cluster":"a","Namespace":"default","Kind":"Pod","Name":"web"},"Chat":["why?"]}`
@@ -96,6 +97,28 @@ func TestVoiceAboutUnknownIssueShowsError(t *testing.T) {
 	}
 }
 
+func TestVoiceErrorNamesTheIssueInTheLog(t *testing.T) {
+	lines := make(logLines, 1)
+	conn := dialWithLog(t, zerolog.New(lines))
+	_ = conn.Write(t.Context(), websocket.MessageText, []byte(`{"Rate":16000,"Resource":{"Cluster":"a","Name":"other"}}`))
+	select {
+	case got := <-lines:
+		if !strings.Contains(got, `"cluster":"a"`) || !strings.Contains(got, `"name":"other"`) {
+			t.Errorf("got %s, want the cluster and name of the issue", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("nothing was logged")
+	}
+}
+
+// logLines gets each line of a log.
+type logLines chan string
+
+func (l logLines) Write(line []byte) (int, error) {
+	l <- string(line)
+	return len(line), nil
+}
+
 func TestOtherSitesCannotTalk(t *testing.T) {
 	req := request("GET", "/api/voice", "")
 	for name, value := range map[string]string{"Origin": "https://evil.example", "Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="} {
@@ -107,11 +130,16 @@ func TestOtherSitesCannotTalk(t *testing.T) {
 // dial connects to an agent that repeats what it hears.
 func dial(t *testing.T) *websocket.Conn {
 	t.Helper()
-	talk := func(_ context.Context, _ *store.Record, _ []string, _ int, microphone <-chan []byte, say func(store.Spoken)) error {
-		say(store.Spoken{Audio: append([]byte("echo "), <-microphone...)})
+	return dialWithLog(t, zerolog.Nop())
+}
+
+func dialWithLog(t *testing.T, log zerolog.Logger) *websocket.Conn {
+	t.Helper()
+	talk := func(_ context.Context, _ *store.Record, _ []string, _ int, microphone <-chan []byte, say func(voice.Part)) error {
+		say(voice.Part{Audio: append([]byte("echo "), <-microphone...)})
 		return nil
 	}
-	srv := httptest.NewServer(Handler(store.New(time.Hour), &usage.Counter{}, nil, talk, zerolog.Nop()))
+	srv := httptest.NewServer(Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, talk, log))
 	t.Cleanup(srv.Close)
 	conn, _, err := websocket.Dial(t.Context(), srv.URL+"/api/voice", nil)
 	if err != nil {
@@ -125,12 +153,12 @@ func expect(t *testing.T, req *http.Request, status int, body string) {
 	t.Helper()
 	records := store.New(time.Hour)
 	ctx, cancel := context.WithCancel(t.Context())
-	records.Map = servicemap.New(func(context.Context) ([]servicemap.Connection, error) {
+	serviceMap := servicemap.New(func(context.Context) ([]servicemap.Connection, error) {
 		cancel() // read once
 		return []servicemap.Connection{{Client: servicemap.Service{Cluster: "a", Namespace: "default", Name: "web"}, Server: servicemap.Service{Cluster: "a", Namespace: "default", Name: "db"}}}, nil
 	}, nil)
-	records.Map.Run(ctx, zerolog.Nop())
-	records.Add(store.Resource{Cluster: "a", Namespace: "default", Kind: "Pod", Name: "web"}, store.Warning{Reason: "BackOff", Count: 1})
+	serviceMap.Run(ctx, zerolog.Nop())
+	records.Add(store.Resource{Cluster: "a", Namespace: "default", Kind: "Pod", Name: "web"}, store.Warning{Reason: "BackOff", Count: 1, LastSeen: time.Now()})
 	answer := func(_ context.Context, about *store.Record, chat []string, progress func(text, toolCall string)) (store.Finding, error) {
 		if chat[0] == "fail" {
 			return store.Finding{}, errors.New("model is down")
@@ -142,7 +170,7 @@ func expect(t *testing.T, req *http.Request, status int, body string) {
 		return store.Finding{Text: "answer to " + chat[0]}, nil
 	}
 	w := httptest.NewRecorder()
-	Handler(records, &usage.Counter{}, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
+	Handler(records, &usage.Counter{}, serviceMap, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
 	if w.Code != status || !strings.Contains(w.Body.String(), body) {
 		t.Errorf("got %d %s, want %d with %q", w.Code, w.Body, status, body)
 	}

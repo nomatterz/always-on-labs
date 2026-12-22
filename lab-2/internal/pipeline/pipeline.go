@@ -33,6 +33,9 @@ func NewQueue(minDelay time.Duration) Queue {
 // groups of the flagged ones in flagged, where Investigate picks the urgent ones. It runs until ctx is done.
 func Decide(ctx context.Context, queue, flagged Queue, records *store.Store, model decision.Model, log zerolog.Logger) {
 	run(ctx, queue, "decision", log, func(ctx context.Context, res store.Resource, log zerolog.Logger) error {
+		for _, group := range records.Rate(res) {
+			queueGroup(flagged, group)
+		}
 		r := records.Get(res)
 		if r.NeedsVerdict() {
 			ctx, cancel := context.WithTimeout(ctx, 90*time.Second) // enough to wait for our limit per minute
@@ -60,8 +63,8 @@ func Decide(ctx context.Context, queue, flagged Queue, records *store.Store, mod
 			if latest := records.Get(res).Verdict; latest != nil { // else the record was dropped in the meantime
 				v = *latest
 			}
-			end(strings.TrimSpace("severity "+v.Severity+" "+v.Because), nil)
-			log.Info().Bool("attention", v.Attention).Bool("critical", v.Critical).Bool("on_map", r.Service != nil).Str("severity", v.Severity).Str("because", v.Because).Int("count", r.Count).Msg("verdict")
+			end(strings.TrimSpace("severity "+string(v.Severity)+" "+v.Because), nil)
+			log.Info().Bool("attention", v.Attention).Bool("critical", v.Critical).Bool("on_map", r.Service != nil).Str("severity", string(v.Severity)).Str("because", v.Because).Int("count", r.Count).Msg("verdict")
 		}
 		if v := records.Get(res).Verdict; v != nil && v.Attention {
 			queueGroup(flagged, res.Group()) // at least to share the finding of another copy
@@ -76,9 +79,12 @@ func queueGroup(flagged Queue, group store.Resource) {
 	}
 }
 
+// InvestigateFunc looks for the cause of the warnings in a record.
+type InvestigateFunc func(context.Context, store.Record) (store.Finding, error)
+
 // Investigate has queued groups investigated until ctx is done. One finding
 // covers all copies of a pod with the same warnings.
-func Investigate(ctx context.Context, flagged Queue, records *store.Store, investigate func(context.Context, store.Record) (store.Finding, error), log zerolog.Logger) {
+func Investigate(ctx context.Context, flagged Queue, records *store.Store, investigate InvestigateFunc, log zerolog.Logger) {
 	run(ctx, flagged, "reasoning", log, func(ctx context.Context, group store.Resource, log zerolog.Logger) error {
 		for {
 			r, ok := records.NextToInvestigate(group)

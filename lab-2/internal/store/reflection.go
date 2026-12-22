@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -14,7 +13,8 @@ const (
 	maxNotes    = 20
 )
 
-// Reflection is what the reasoning model concludes from all warnings together.
+// Reflection is what the reasoning model concludes from all warnings together. It submits
+// this as JSON, so the tags here and below are part of its prompt.
 type Reflection struct {
 	Summary  string    `json:"health_summary"`
 	Opinions []Opinion `json:"opinions"`
@@ -24,7 +24,7 @@ type Reflection struct {
 
 // Opinion says what to do about a resource that was not investigated.
 type Opinion struct {
-	ID          int    `json:"id" jsonschema:"id of the resource in the input"`
+	ID          int    `json:"id" jsonschema:"id of the resource in the input"` // its index among the issues
 	Reason      string `json:"reason" jsonschema:"one sentence"`
 	Investigate bool   `json:"investigate"`
 }
@@ -57,6 +57,7 @@ func Fingerprint(issues []Issue) string {
 	return strings.Join(lines, "\n")
 }
 
+// Health returns the result of the last reflection, and whether it is outdated.
 func (s *Store) Health() Health {
 	now := Fingerprint(s.ToReflect())
 	s.mu.Lock()
@@ -80,7 +81,8 @@ func (s *Store) SetReflection(issues []Issue, result Reflection) []Resource {
 		}
 		i := issues[o.ID]
 		group := Resource{i.Cluster, i.Namespace, i.Kind, i.Name}.Group()
-		investigate := o.Investigate && len(chosen) < s.MaxInvestigations
+		known := slices.Contains(chosen, group) // the model can repeat itself
+		investigate := o.Investigate && (known || len(chosen) < s.MaxInvestigations)
 		for res, r := range s.records {
 			if res.Group() != group || r.Verdict == nil || r.Verdict.Attention != i.Attention || !r.uninvestigated() {
 				continue
@@ -94,7 +96,7 @@ func (s *Store) SetReflection(issues []Issue, result Reflection) []Resource {
 			}
 			s.records[res] = r
 		}
-		if investigate {
+		if investigate && !known {
 			chosen = append(chosen, group)
 		}
 	}
@@ -114,10 +116,18 @@ func updateNotes(old []Note, result Reflection) []Note {
 		}
 	}
 	list := []Note{}
-	for _, key := range slices.SortedFunc(maps.Keys(notes), cmp.Compare[string]) {
+	for _, key := range slices.Sorted(maps.Keys(notes)) {
 		list = append(list, Note{key, notes[key]})
 	}
 	return list
+}
+
+// ClearReflection forgets the last reflection but keeps the notes, for when there is
+// nothing left that it could be about.
+func (s *Store) ClearReflection() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.health = Health{Notes: s.health.Notes}
 }
 
 // SetReflectionFailure stores why the last reflection failed.

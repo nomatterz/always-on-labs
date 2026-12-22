@@ -1,3 +1,4 @@
+---
 # Beyla sees the traffic of the applications with eBPF, without changing them.
 # It needs a privileged pod with access to all processes on each node.
 apiVersion: v1

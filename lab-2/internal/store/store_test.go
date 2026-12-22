@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
 )
 
 var (
@@ -15,16 +17,16 @@ var (
 
 func TestRepeatsAreSummed(t *testing.T) {
 	s := New(time.Hour)
-	s.Add(pod, Warning{Reason: "BackOff", Count: 2})
-	if got := s.Add(pod, Warning{Reason: "BackOff", Count: 3}).Warnings[0].Count; got != 5 {
+	s.Add(pod, Warning{Reason: "BackOff", Count: 2, LastSeen: now})
+	if got := s.Add(pod, Warning{Reason: "BackOff", Count: 3, LastSeen: now}).Warnings[0].Count; got != 5 {
 		t.Errorf("got count %d, want 5", got)
 	}
 }
 
 func TestRecordCountCoversAllReasons(t *testing.T) {
 	s := New(time.Hour)
-	s.Add(pod, Warning{Reason: "BackOff", Count: 2})
-	if got := s.Add(pod, Warning{Reason: "Failed", Count: 3}).Count; got != 5 {
+	s.Add(pod, Warning{Reason: "BackOff", Count: 2, LastSeen: now})
+	if got := s.Add(pod, Warning{Reason: "Failed", Count: 3, LastSeen: now}).Count; got != 5 {
 		t.Errorf("got count %d, want 5", got)
 	}
 }
@@ -39,46 +41,46 @@ func TestLatestNoteWinsWhenOutOfOrder(t *testing.T) {
 
 func TestClustersAreCountedSeparately(t *testing.T) {
 	s := New(time.Hour)
-	s.Add(pod, Warning{Count: 2})
+	s.Add(pod, Warning{Count: 2, LastSeen: now})
 	other := pod
 	other.Cluster = "b"
-	if got := s.Add(other, Warning{Count: 1}).Count; got != 1 {
+	if got := s.Add(other, Warning{Count: 1, LastSeen: now}).Count; got != 1 {
 		t.Errorf("got count %d, want 1", got)
 	}
 }
 
 func TestReturnedRecordDoesNotChange(t *testing.T) {
 	s := New(time.Hour)
-	r := s.Add(pod, Warning{Count: 1})
-	s.Add(pod, Warning{Count: 1})
+	r := s.Add(pod, Warning{Count: 1, LastSeen: now})
+	s.Add(pod, Warning{Count: 1, LastSeen: now})
 	if got := r.Warnings[0].Count; got != 1 {
 		t.Errorf("got count %d, want 1", got)
 	}
 }
 
 func TestNewRecordNeedsVerdict(t *testing.T) {
-	expectNeedsVerdict(t, true, New(time.Hour).Add(pod, Warning{Count: 1}))
+	expectNeedsVerdict(t, true, New(time.Hour).Add(pod, Warning{Count: 1, LastSeen: now}))
 }
 
 func TestFewRepeatsNeedNoNewVerdict(t *testing.T) {
 	s := decided(10)
-	expectNeedsVerdict(t, false, s.Add(pod, Warning{Reason: "BackOff", Count: 9}))
+	expectNeedsVerdict(t, false, s.Add(pod, Warning{Reason: "BackOff", Count: 9, LastSeen: now}))
 }
 
 func TestDoubledCountNeedsNewVerdict(t *testing.T) {
 	s := decided(10)
-	expectNeedsVerdict(t, true, s.Add(pod, Warning{Reason: "BackOff", Count: 10}))
+	expectNeedsVerdict(t, true, s.Add(pod, Warning{Reason: "BackOff", Count: 10, LastSeen: now}))
 }
 
 func TestNewReasonNeedsNewVerdict(t *testing.T) {
 	s := decided(10)
-	expectNeedsVerdict(t, true, s.Add(pod, Warning{Reason: "OOMKilling", Count: 1}))
+	expectNeedsVerdict(t, true, s.Add(pod, Warning{Reason: "OOMKilling", Count: 1, LastSeen: now}))
 }
 
 // decided returns a store with a verdict on count BackOff warnings.
 func decided(count int) *Store {
 	s := New(time.Hour)
-	s.SetVerdict(s.Add(pod, Warning{Reason: "BackOff", Count: count}), Verdict{})
+	s.SetVerdict(s.Add(pod, Warning{Reason: "BackOff", Count: count, LastSeen: now}), Verdict{})
 	return s
 }
 
@@ -100,13 +102,13 @@ func TestFlaggedRecordNeedsFinding(t *testing.T) {
 func TestRepeatsNeedNoNewFinding(t *testing.T) {
 	s := flagged()
 	s.SetFinding(s.Get(pod), Finding{})
-	expectNeedsFinding(t, false, s.Add(pod, Warning{Reason: "BackOff", Count: 100}))
+	expectNeedsFinding(t, false, s.Add(pod, Warning{Reason: "BackOff", Count: 100, LastSeen: now}))
 }
 
 func TestNewReasonNeedsNewFinding(t *testing.T) {
 	s := flagged()
 	s.SetFinding(s.Get(pod), Finding{})
-	expectNeedsFinding(t, true, s.Add(pod, Warning{Reason: "OOMKilling", Count: 1}))
+	expectNeedsFinding(t, true, s.Add(pod, Warning{Reason: "OOMKilling", Count: 1, LastSeen: now}))
 }
 
 // flagged returns a store whose record is worth attention, in a critical namespace.
@@ -119,7 +121,7 @@ func flagged() *Store {
 
 func expectNeedsFinding(t *testing.T, want bool, r Record) {
 	t.Helper()
-	if got := r.NeedsFinding(); got != want {
+	if got := r.needsFinding(); got != want {
 		t.Errorf("got %t, want %t", got, want)
 	}
 }
@@ -134,6 +136,21 @@ func TestOtherReasonIsInvestigated(t *testing.T) {
 
 func TestOtherReleaseIsInvestigated(t *testing.T) {
 	expectInvestigation(t, true, 0, "api-66d5c7f9b8-x2kqz", "BackOff")
+}
+
+func TestGroupNames(t *testing.T) {
+	for _, c := range []struct{ kind, name, want string }{
+		{"Pod", "backup-29384756-x7k2p", "backup-*"}, // CronJob
+		{"Job", "backup-29384756", "backup-*"},
+		{"Job", "migrate-2", "migrate-2"},
+		{"Pod", "web-7d9f8c6b5-x7k2p", "web-7d9f8c6b5-*"}, // another release is another group
+		{"Pod", "kafka-0", "kafka-*"},
+		{"Node", "node-12345678", "node-12345678"},
+	} {
+		if got := (Resource{Kind: c.kind, Name: c.name}).Group().Name; got != c.want {
+			t.Errorf("%s %s: got group %q, want %q", c.kind, c.name, got, c.want)
+		}
+	}
 }
 
 func TestOldFindingIsNotShared(t *testing.T) {
@@ -184,9 +201,20 @@ func TestQuietRecordIsDropped(t *testing.T) {
 		s := New(time.Hour)
 		flag(s, "old", "BackOff")
 		time.Sleep(2 * time.Hour)
-		flag(s, "new", "BackOff")
-		if got := s.List(); len(got) != 1 {
-			t.Errorf("got %d records, want only the new one", len(got))
+		if got := s.List(); len(got) != 0 { // without any other warning
+			t.Errorf("got %d records, want none", len(got))
+		}
+	})
+}
+
+func TestProblemThatReturnsAfterHistoryIsNew(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(time.Hour)
+		s.SetVerdict(s.Add(pod, Warning{Reason: "BackOff", Count: 20, LastSeen: time.Now()}), Verdict{Attention: true})
+		time.Sleep(2 * time.Hour)
+		r := s.Add(pod, Warning{Reason: "BackOff", Count: 1, LastSeen: time.Now()})
+		if r.Count != 1 || r.Verdict != nil || !r.NeedsVerdict() {
+			t.Errorf("got %+v, want a new record", r)
 		}
 	})
 }
@@ -229,7 +257,7 @@ func TestRisingBlastRadiusReturnsOtherWorkloads(t *testing.T) {
 
 // expectSeverity checks the severity of the first of n resources that got the
 // same verdict.
-func expectSeverity(t *testing.T, want, kind, namespace string, n int, v Verdict) {
+func expectSeverity(t *testing.T, want decision.Severity, kind, namespace string, n int, v Verdict) {
 	t.Helper()
 	s := New(time.Hour)
 	s.Rules.CriticalNamespaces = []string{"kube-system"}

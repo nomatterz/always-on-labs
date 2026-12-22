@@ -1,3 +1,4 @@
+---
 # Tempo stores the traces from Beyla. Its MCP server lets agents search them.
 apiVersion: v1
 kind: ConfigMap

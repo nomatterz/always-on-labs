@@ -27,17 +27,24 @@ func (res Resource) String() string {
 }
 
 // replica matches the end of a pod name that differs between copies of a pod: the
-// number from a StatefulSet, or the five characters that Kubernetes generates.
-var replica = regexp.MustCompile(`-(\d+|[bcdfghjklmnpqrstvwxz2456789]{5})$`)
+// number from a StatefulSet, or the five characters that Kubernetes generates. For a
+// CronJob, the time of the run comes before them, and is also at the end of the name of its Job.
+var (
+	replica = regexp.MustCompile(`(-\d{8,})?-(\d+|[bcdfghjklmnpqrstvwxz2456789]{5})$`)
+	cronRun = regexp.MustCompile(`-\d{8,}$`)
+)
 
-// Group returns res with a name that all copies of the same pod share. Other
-// kinds are a group of their own.
+// Group returns res with a name that all copies of the same pod share, and all runs
+// of the same CronJob. Other kinds are a group of their own.
 //
 // shortcut: guessed from the name, as the agent only reads events; use owner
 // references once it may read pods.
 func (res Resource) Group() Resource {
-	if res.Kind == "Pod" {
+	switch res.Kind {
+	case "Pod":
 		res.Name = replica.ReplaceAllString(res.Name, "-*")
+	case "Job":
+		res.Name = cronRun.ReplaceAllString(res.Name, "-*")
 	}
 	return res
 }
@@ -51,9 +58,9 @@ type Warning struct {
 
 // Verdict is the decision model's opinion of a record.
 type Verdict struct {
-	Attention bool   // worth investigating
-	Severity  string // set by the store, see rate
-	Because   string // why the severity is high
+	Attention bool              // worth investigating
+	Severity  decision.Severity // set by the store, see rate
+	Because   string            // why the severity is high
 
 	Ongoing, Broken, Harm bool // the answers behind Attention
 	Critical              bool // the answer that can make the severity high
@@ -72,21 +79,10 @@ type Finding struct {
 	At     time.Time
 }
 
-// Spoken is a part of a spoken conversation, with only some of the fields set.
-type Spoken struct {
-	Audio    []byte `json:"-"`          // to play: 16-bit PCM, 24000 samples a second
-	Question string `json:",omitempty"` // what the user said, a few words at a time
-	Answer   string `json:",omitempty"` // what the model says, a few words at a time
-	ToolCall string `json:",omitempty"`
-
-	Interrupted bool `json:",omitempty"` // the user started to talk, so stop playing
-	Done        bool `json:",omitempty"` // the model has finished its answer, or one step on the way to it
-}
-
 // Record holds all that is known about one resource.
 type Record struct {
 	Resource
-	Group      string    // name shared by all copies of the pod
+	Group      string    // name shared by all copies of the pod or runs of the CronJob
 	Warnings   []Warning // one per reason
 	Count      int
 	Activity   map[int64]int // warnings per 5 minutes within the history, by Unix time
@@ -110,10 +106,10 @@ func (r Record) NeedsVerdict() bool {
 	return r.Count > 0 && r.Count >= 2*r.decidedCount || len(r.Warnings) > r.decidedReasons
 }
 
-// NeedsFinding reports whether to investigate the record now: it has a reason
+// needsFinding reports whether to investigate the record now: it has a reason
 // that was not investigated yet, and is severe or chosen by the reflection loop.
-func (r Record) NeedsFinding() bool {
-	return r.uninvestigated() && r.Verdict != nil && r.Verdict.Attention && (r.Verdict.Severity == "high" || r.chosen)
+func (r Record) needsFinding() bool {
+	return r.uninvestigated() && r.Verdict != nil && r.Verdict.Attention && (r.Verdict.Severity == decision.High || r.chosen)
 }
 
 func (r Record) uninvestigated() bool { return len(r.Warnings) > r.investigatedReasons }
@@ -138,7 +134,7 @@ func (r Record) Summary() (string, error) {
 	return string(data), err
 }
 
-// Store is safe for concurrent use.
+// Store keeps the records and the result of the last reflection. It is safe for concurrent use.
 //
 // shortcut: in memory and lost on restart; x-ray replaces it in lab 4.
 type Store struct {
@@ -168,13 +164,8 @@ func (s *Store) Add(res Resource, w Warning) Record {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	oldest := time.Now().Add(-s.History - margin)
-	r, known := s.records[res]
-	if !known {
-		maps.DeleteFunc(s.records, func(_ Resource, old Record) bool {
-			return !slices.ContainsFunc(old.Warnings, func(w Warning) bool { return w.LastSeen.After(oldest) })
-		})
-	}
+	oldest := s.dropExpired()
+	r := s.records[res]
 	r.Resource, r.Group = res, res.Group().Name
 	r.Activity = addActivity(r.Activity, w, oldest)
 	r.Count += w.Count
@@ -195,6 +186,16 @@ func (s *Store) Add(res Resource, w Warning) Record {
 	}
 	s.records[res] = r
 	return r
+}
+
+// dropExpired forgets the records without a warning since oldest, which it returns.
+// s.mu must be held.
+func (s *Store) dropExpired() (oldest time.Time) {
+	oldest = time.Now().Add(-s.History - margin)
+	maps.DeleteFunc(s.records, func(_ Resource, r Record) bool {
+		return !slices.ContainsFunc(r.Warnings, func(w Warning) bool { return w.LastSeen.After(oldest) })
+	})
+	return oldest
 }
 
 // addActivity returns a copy of activity with w added, from oldest on. Kubernetes only gives the
@@ -221,10 +222,11 @@ func addActivity(activity map[int64]int, w Warning, oldest time.Time) map[int64]
 func (s *Store) Get(res Resource) Record {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.onMap(s.records[res])
+	return s.withService(s.records[res])
 }
 
-func (s *Store) onMap(r Record) Record {
+// withService returns r with its place on the service map.
+func (s *Store) withService(r Record) Record {
 	if s.Map != nil {
 		r.Service = s.Map.About(r.Cluster, r.Namespace, r.Name)
 	}
@@ -235,6 +237,7 @@ func (s *Store) onMap(r Record) Record {
 func (s *Store) List() []Record {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.dropExpired()
 	return slices.SortedFunc(maps.Values(s.records), func(a, b Record) int {
 		return cmp.Or(cmp.Compare(a.Cluster, b.Cluster), cmp.Compare(a.Namespace, b.Namespace),
 			cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
@@ -284,8 +287,16 @@ func (s *Store) Assume(res Resource) []Resource {
 	return s.rate(res.Cluster, res.Namespace)
 }
 
+// Rate applies the rules again to all records in the namespace of res, because a problem
+// can start again after it was quiet. It returns the groups to investigate now.
+func (s *Store) Rate(res Resource) []Resource {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rate(res.Cluster, res.Namespace)
+}
+
 // rate sets the severity of all records in a namespace. It returns the groups to
-// investigate now.
+// investigate now. s.mu must be held.
 func (s *Store) rate(cluster, namespace string) []Resource {
 	var records []Record
 	failing := 0
@@ -306,7 +317,7 @@ func (s *Store) rate(cluster, namespace string) []Resource {
 		})
 		r.Verdict = &v
 		s.records[r.Resource] = r
-		if r.NeedsFinding() {
+		if r.needsFinding() {
 			urgent[r.Resource.Group()] = true
 		}
 	}
@@ -336,9 +347,11 @@ func (s *Store) SetFinding(investigated Record, f Finding) {
 func (s *Store) SetFailure(group Resource, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, r := range s.needFinding(group) {
-		r.Failure = err.Error()
-		s.records[r.Resource] = r
+	for res, r := range s.records {
+		if res.Group() == group && r.needsFinding() {
+			r.Failure = err.Error()
+			s.records[res] = r
+		}
 	}
 }
 
@@ -355,25 +368,15 @@ func (s *Store) NextToInvestigate(group Resource) (next Record, ok bool) {
 		if f := s.sharedFinding(r); f != nil {
 			r.Finding, r.Failure, r.investigatedReasons, r.chosen = f, "", len(r.Warnings), false
 			s.records[res] = r
-		} else if r.NeedsFinding() && len(r.Warnings) > len(next.Warnings) {
+		} else if r.needsFinding() && len(r.Warnings) > len(next.Warnings) {
 			next, ok = r, true
 		}
 	}
-	return s.onMap(next), ok
-}
-
-func (s *Store) needFinding(group Resource) []Record {
-	var records []Record
-	for res, r := range s.records {
-		if res.Group() == group && r.NeedsFinding() {
-			records = append(records, r)
-		}
-	}
-	return records
+	return s.withService(next), ok
 }
 
 // sharedFinding returns a finding from the last hour on another copy of r that
-// had all the reasons of r, or nil.
+// had all the reasons of r, or nil. s.mu must be held.
 func (s *Store) sharedFinding(r Record) *Finding {
 	for res, other := range s.records {
 		if other.Finding == nil || time.Since(other.Finding.At) > time.Hour || res.Group() != r.Resource.Group() {

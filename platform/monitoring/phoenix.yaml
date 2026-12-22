@@ -1,3 +1,4 @@
+---
 # Phoenix shows what the agent does: its model calls, tool calls and tokens.
 # Its login is off, and prompts can contain pod logs, so use it like this only locally.
 apiVersion: v1

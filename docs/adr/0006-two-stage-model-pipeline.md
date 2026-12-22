@@ -19,6 +19,8 @@ Only Warning events enter the pipeline ([ADR 2](0002-event-trigger.md)).
 
 Copies of the same pod share a finding, so 40 failing replicas cost one investigation and not 40. The agent investigates the copy with the most warning reasons. The finding is reused for an hour, for copies that have no other reasons, and names the pod that was investigated.
 
+The model ends an investigation with `submit_finding`, which has three fields: the root cause, the evidence and a suggested fix. An empty root cause means that none was found, so code does not have to look for words in a text. If the model answers in plain text instead, or reaches a limit, its text is kept and counts as no cause found. Chat answers are plain text, because only people read them.
+
 ### Severity
 
 Fixed rules and the answer of the decision model set the severity:
@@ -37,13 +39,15 @@ The questions, the rules and how they combine are all in the package `decision`,
 
 It follows the course's [build guide](https://github.com/triageagent-dev/alwayson/blob/main/skills/build-always-on-agent/SKILL.md). In each pass the reasoning model gets all open issues and all dismissed records together, each with its place on the service map. It has the read-only tools and must finish with `submit_reflection`, which contains:
 
-- a health summary, which must name the issues of high severity and not claim that all is well while there are any;
+- a health summary, which must name the issues of high severity;
 - an opinion on every record that was not investigated, including dismissed ones: a reason, and whether to investigate it, at most 5 per pass (`--reflection-max-investigations`);
 - at most three notes to remember, and notes to forget. The next pass gets them.
 
-Code checks the submission. If the summary is wrong or opinions are missing, it goes back to the model once. If a severe issue is still missing from the summary, code adds it.
+Code checks the submission. If the summary is empty or opinions are missing, it goes back to the model once. If a severe issue is missing from the summary, code adds it. Code does not judge the text beyond that: which issues are open and how severe they are comes from the rules, not from the summary.
 
-A pass runs a minute after the start, then every 3 hours while there are warnings (`--reflection-interval`), and when something changed and settled for 45 seconds, but at least 30 minutes after the last pass (`--reflection-min-gap`). A new issue of high severity skips that gap. A request for each event instead would cost hundreds a day for a single failing pod.
+When nothing is open or waiting any more, the summary is dropped, and the notes stay.
+
+A pass runs a minute after the start, then every 30 minutes while there are open issues or warnings that were not investigated (`--reflection-interval`). A new issue of high severity does not wait for that, only until the warnings have settled for 45 seconds. A request for each event instead would cost hundreds a day for a single failing pod.
 
 Different from the guide: notes and the prompt are not in x-ray before lab 4, so notes are lost on restart; there are no messages, risks, temporary rules or issue actions.
 
@@ -57,7 +61,7 @@ The reasoning model has two limits, applied to each investigation, reflection an
 - Cheap calls filter the noise, and expensive ones are spent on real problems.
 - A wrong "not worth attention" verdict hides a problem only until the next pass of the reflection loop.
 - Repeats update an existing record. It is classified again only when it gets a new reason or its count has doubled since the last verdict, so a noisy resource costs few calls. A record is investigated again only when it gets a new reason, and then under the same rules.
-- Copies are recognised by the pod name without its generated ending, because an Event does not name the owner. A pod whose own name ends that way can be grouped wrongly, and two copies can fail for different reasons with the same warning. The chat can look at any single copy.
+- Copies are recognised by the pod name without its generated ending, because an Event does not name the owner. Runs of a CronJob count as copies too: the time of the run is left out of the names of its Jobs and pods. A changed CronJob keeps its name, so it can get the finding from before the change for up to an hour. A pod whose own name ends that way can be grouped wrongly, and two copies can fail for different reasons with the same warning. The chat can look at any single copy.
 - The limits bound the cost of one investigation, but low ones can end it before the cause is found. The issue then says that a limit was reached, and keeps what was found.
 - Event text and tool output are untrusted input to the models; read-only tools ([ADR 8](0008-read-only-mcp-tools.md)) limit the damage.
 - A problem of medium severity, such as one pod that cannot start, can wait up to 30 minutes for its investigation, or longer while more are waiting than one pass can start.

@@ -16,7 +16,7 @@ func TestModelCannotLowerFixedRules(t *testing.T) {
 	expect(t, "high", Problem{Kind: "Node", Attention: true, Failing: true, Critical: false})
 }
 
-func expect(t *testing.T, want string, p Problem) {
+func expect(t *testing.T, want Severity, p Problem) {
 	t.Helper()
 	if got, _ := rules.Rate(p); got != want {
 		t.Errorf("got %s, want %s", got, want)

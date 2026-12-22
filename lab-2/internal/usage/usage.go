@@ -94,6 +94,9 @@ func (c *Counter) Tokens(name string, input, output int) {
 
 // Today returns the usage by model since midnight UTC.
 func (c *Counter) Today() map[string]Model {
+	if c == nil {
+		return nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	today := map[string]Model{}

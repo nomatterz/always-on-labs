@@ -1,6 +1,6 @@
 // Package reasoning investigates records with a reasoning model and read-only
-// Kubernetes, GitHub and Tempo tools. It is the only package that knows ADK and MCP: to replace
-// them, rewrite this package and keep New, Investigate, Answer, Talk and Reflect.
+// Kubernetes, GitHub and Tempo tools. It is the only package that knows ADK: to replace
+// it, rewrite this package and keep New, Investigate, Answer, Talk and Reflect.
 package reasoning
 
 import (
@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/openai/openai-go/v3/option"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/auth"
@@ -30,6 +32,7 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
 )
 
+// Config says which models and tools a Reasoner uses, and how much.
 type Config struct {
 	Provider string // gemini or openai, which is any OpenAI-compatible endpoint
 	Model    string
@@ -43,7 +46,7 @@ type Config struct {
 
 	// For the chat, which is about all clusters.
 	Clusters []string
-	Own      *mcp.Server // what the agent knows
+	AgentMCP *mcp.Server // what the agent itself knows; can be nil
 
 	VoiceModel       string // a Gemini Live model; without it or its key there is no voice
 	VoiceAPIKey      string
@@ -59,7 +62,7 @@ type Config struct {
 type Reasoner struct {
 	model                       model.LLM
 	kubernetes                  tool.Toolset
-	github, tempo, own          tool.Toolset // can be nil
+	github, tempo, agentTools   tool.Toolset // can be nil
 	clusters                    []string
 	maxToolCalls, maxModelCalls int
 	usage                       *usage.Counter
@@ -67,6 +70,20 @@ type Reasoner struct {
 	voiceMaxDuration            time.Duration
 }
 
+// ADK files sessions under these. We have only one app and one user.
+const (
+	appName = "triage"
+	userID  = "agent"
+)
+
+// The names of all tools but those of Kubernetes start with one of these and "_".
+const (
+	githubPrefix = "github"
+	tempoPrefix  = "tempo"
+	agentPrefix  = "agent"
+)
+
+// New returns a Reasoner. It connects to the MCP servers only when their tools are needed.
 func New(ctx context.Context, c Config) (*Reasoner, error) {
 	m, err := newModel(ctx, c)
 	if err != nil {
@@ -76,15 +93,23 @@ func New(ctx context.Context, c Config) (*Reasoner, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Reasoner{model: m, kubernetes: kubernetes, maxToolCalls: c.MaxToolCalls, maxModelCalls: c.MaxModelCalls, usage: c.Usage, clusters: c.Clusters, voiceMaxDuration: c.VoiceMaxDuration}
+	r := &Reasoner{
+		model:            m,
+		kubernetes:       kubernetes,
+		clusters:         c.Clusters,
+		maxToolCalls:     c.MaxToolCalls,
+		maxModelCalls:    c.MaxModelCalls,
+		usage:            c.Usage,
+		voiceMaxDuration: c.VoiceMaxDuration,
+	}
 	if c.VoiceModel != "" && c.VoiceAPIKey != "" {
 		r.voice, err = gemini.NewModel(ctx, c.VoiceModel, &genai.ClientConfig{APIKey: c.VoiceAPIKey, Backend: genai.BackendGeminiAPI})
 		if err != nil {
 			return nil, err
 		}
 	}
-	if c.Own != nil {
-		r.own, err = mcptoolset.New(mcptoolset.Config{Transport: inProcess{c.Own}, ToolNamePrefix: "agent"})
+	if c.AgentMCP != nil {
+		r.agentTools, err = mcptoolset.New(mcptoolset.Config{Transport: inProcess{c.AgentMCP}, ToolNamePrefix: agentPrefix})
 		if err != nil {
 			return nil, err
 		}
@@ -93,7 +118,7 @@ func New(ctx context.Context, c Config) (*Reasoner, error) {
 		r.github, err = mcptoolset.New(mcptoolset.Config{
 			Endpoint:       c.GitHubMCPURL,
 			Auth:           auth.StaticToken(c.GitHubToken),
-			ToolNamePrefix: "github",
+			ToolNamePrefix: githubPrefix,
 		})
 		if err != nil {
 			return nil, err
@@ -103,7 +128,7 @@ func New(ctx context.Context, c Config) (*Reasoner, error) {
 		tempo, err := mcptoolset.New(mcptoolset.Config{
 			// Tempo accepts the extra stream for messages from the server but never answers, which blocks forever.
 			Transport:      &mcp.StreamableClientTransport{Endpoint: c.TempoMCPURL, DisableStandaloneSSE: true},
-			ToolNamePrefix: "tempo",
+			ToolNamePrefix: tempoPrefix,
 		})
 		if err != nil {
 			return nil, err
@@ -122,10 +147,25 @@ func newModel(ctx context.Context, c Config) (model.LLM, error) {
 		return gemini.NewModel(ctx, c.Model, &genai.ClientConfig{APIKey: c.APIKey, Backend: genai.BackendGeminiAPI})
 	case "openai":
 		return openaimodel.NewModel(ctx, c.Model, &openaimodel.ClientConfig{
-			APIKey: c.APIKey, BaseURL: c.BaseURL, API: openaimodel.APIChatCompletions,
+			BaseURL: c.BaseURL, API: openaimodel.APIChatCompletions,
+			// Not as APIKey: if that is empty, ADK sends OPENAI_API_KEY, whatever the endpoint.
+			Options: []option.RequestOption{option.WithAPIKey(c.APIKey), option.WithMiddleware(countRetries(c.Usage, c.Model))},
 		})
 	default:
 		return nil, fmt.Errorf("unknown LLM provider %q", c.Provider)
+	}
+}
+
+// countRetries counts the requests that the OpenAI client repeats by itself. The first
+// one is counted before the client is called.
+func countRetries(counter *usage.Counter, model string) option.Middleware {
+	return func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+		if req.Header.Get("X-Stainless-Retry-Count") != "0" {
+			if err := counter.Request(req.Context(), model); err != nil {
+				return nil, err
+			}
+		}
+		return next(req)
 	}
 }
 
@@ -142,9 +182,10 @@ const investigatePrompt = `The input summarizes the Warning events of one Kubern
 The tools are read-only and already point at the right cluster.
 ` + toolRules + `Use the tools to find the root cause of the warnings.
 If an image cannot be pulled, check whether its version was released, and name one that was. Prefer the version that the rest of the same product runs in this cluster, then the closest stable release, and say why you chose it.
-Answer in plain text, at most 120 words: the root cause, the evidence you saw, and a suggested fix.
-Start with "Root cause:" if you found it, or with "Root cause not found:" if you did not.
-If the resource is healthy now, say so. If you are not sure, say what is missing.`
+Finish by calling submit_finding exactly once, in plain text and at most 120 words in all:
+- root_cause: only what the evidence shows. Leave it empty if you did not find it.
+- evidence: what you saw. If the resource is healthy now, say so. If you are not sure, say what is missing.
+- suggested_fix: what the engineer should do.`
 
 const chatPrompt = `You help an engineer to understand problems in the Kubernetes clusters that an always-on agent watches. Answer the last question of the conversation.
 If the input has a resource, the engineer is looking at it: "this" and "it" usually mean that one. Its "Service" is its place among the services, measured from real traffic.
@@ -152,17 +193,6 @@ The tools are read-only. Those that start with agent_ return what the agent alre
 Warnings and causes are from the past. Look at the current state before you say that something is failing. If a resource is not found any more, say first that it was deleted or replaced, and whether what replaced it works.
 ` + toolRules + `You cannot change anything in the cluster; if asked to, explain how the engineer can.
 Answer in Markdown, at most 150 words: short paragraphs, lists where they help, names and commands as code, no tables. Start with the answer.`
-
-// Investigate looks for the cause of the warnings in r.
-func (r *Reasoner) Investigate(ctx context.Context, rec store.Record) (store.Finding, error) {
-	input, err := rec.Summary()
-	if err != nil {
-		return store.Finding{}, err
-	}
-	f, err := r.ask(ctx, task{name: "investigate", session: rec.Resource.String(), clusters: []string{rec.Cluster}, instruction: investigatePrompt, input: input})
-	f.RootCause = strings.HasPrefix(strings.ToLower(f.Text), "root cause:")
-	return f, err
-}
 
 // Answer replies to the last message of a chat. The messages alternate between the
 // user and the model. rec is what the user is looking at, or nil. progress gets the
@@ -181,9 +211,10 @@ func (r *Reasoner) Answer(ctx context.Context, rec *store.Record, messages []str
 		session = rec.Resource.String()
 	}
 	input += dialog(messages)
-	return r.ask(ctx, task{name: "chat", session: session, clusters: r.clusters, instruction: chatPrompt, input: input, own: r.own, progress: progress})
+	return r.ask(ctx, task{name: "chat", session: session, clusters: r.clusters, instruction: chatPrompt, input: input, agentTools: r.agentTools, progress: progress})
 }
 
+// dialog writes out a chat in which the user speaks first.
 func dialog(messages []string) (s string) {
 	for i, m := range messages {
 		s += "\n\n" + [...]string{"User: ", "You: "}[i%2] + m
@@ -197,25 +228,27 @@ type task struct {
 	clusters           []string
 	instruction, input string
 
-	// If set, the task is done once submitted returns what the model submitted.
-	submit    tool.Tool
-	submitted func() string
+	// If set, the task is done once submitted returns what the model submitted. An answer
+	// in plain text is taken too, unless mustSubmit is set.
+	submit     tool.Tool
+	submitted  func() string
+	mustSubmit bool
+	noTempo    bool
 
 	// If set, as for Answer.
-	own      tool.Toolset
-	progress func(text, toolCall string)
+	agentTools tool.Toolset
+	progress   func(text, toolCall string)
 }
 
 // ask runs the model with tools that only see the clusters of t, until it has an answer.
 func (r *Reasoner) ask(ctx context.Context, t task) (f store.Finding, err error) {
 	ctx, end := tracing.Start(ctx, tracing.Agent, t.name, t.session, t.input)
 	defer func() { end(f.Text, err) }()
-	var mu sync.Mutex
-	a, err := r.newAgent(t, &f, &mu)
+	a, err := r.newAgent(t, &f)
 	if err != nil {
 		return store.Finding{}, err
 	}
-	run, err := runner.NewInMemory("triage", a)
+	run, err := runner.NewInMemory(appName, a)
 	if err != nil {
 		return store.Finding{}, err
 	}
@@ -226,12 +259,12 @@ func (r *Reasoner) ask(ctx context.Context, t task) (f store.Finding, err error)
 	}
 	var draft string
 	msg := genai.NewContentFromText(t.input, genai.RoleUser)
-	for event, err := range run.Run(ctx, "agent", t.session, msg, config) {
+	for event, err := range run.Run(ctx, userID, t.session, msg, config) {
 		if errors.Is(err, agent.ErrLLMCallsLimitExceeded) {
 			f.LimitReached = true
 			break
 		}
-		if apiErr := (genai.APIError{}); errors.As(err, &apiErr) { // its full text is a page long
+		if apiErr, ok := errors.AsType[genai.APIError](err); ok { // its full text is a page long
 			message, _, _ := strings.Cut(apiErr.Message, "\n")
 			return store.Finding{}, fmt.Errorf("model error %d: %s", apiErr.Code, strings.TrimSpace(message))
 		}
@@ -250,12 +283,13 @@ func (r *Reasoner) ask(ctx context.Context, t task) (f store.Finding, err error)
 			f.Text = s
 		}
 		if t.submit != nil {
-			if f.Text = t.submitted(); f.Text != "" {
+			if s := t.submitted(); s != "" {
+				f.Text = s
 				return f, nil
 			}
 		}
 	}
-	if t.submit != nil {
+	if t.mustSubmit {
 		return store.Finding{}, errors.New("model stopped without submitting a result")
 	}
 	if f.Text == "" && !f.LimitReached {
@@ -264,43 +298,34 @@ func (r *Reasoner) ask(ctx context.Context, t task) (f store.Finding, err error)
 	return f, nil
 }
 
-// newAgent returns an agent for t that notes its tool calls in f. mu guards
-// f, because the model can call tools in parallel.
-func (r *Reasoner) newAgent(t task, f *store.Finding, mu *sync.Mutex) (agent.Agent, error) {
+// newAgent returns an agent for t that notes its tool calls in f.
+func (r *Reasoner) newAgent(t task, f *store.Finding) (agent.Agent, error) {
+	calls := &toolCalls{task: t, limit: r.maxToolCalls, finding: f}
 	toolsets := []tool.Toolset{r.kubernetes}
 	var tools []tool.Tool
 	if t.submit != nil {
 		tools = append(tools, t.submit)
 	}
-	if t.own != nil {
+	if t.agentTools != nil {
 		// These list the whole cluster: tens of thousands of tokens, sent again at each step,
 		// and old events that look current. Our own tools know what is over.
 		toolsets[0] = tool.FilterToolset(r.kubernetes, func(_ agent.ReadonlyContext, listed tool.Tool) bool {
 			return listed.Name() != "events_list" && listed.Name() != "pods_list"
 		})
-		toolsets = append(toolsets, t.own)
-	}
-	addOptional := func(name string, tools tool.Toolset) {
-		toolsets = append(toolsets, optional{tools, func(err error) {
-			mu.Lock()
-			defer mu.Unlock()
-			if note := name + " tools are not available: " + err.Error(); !slices.Contains(f.ToolCalls, note) {
-				f.ToolCalls = append(f.ToolCalls, note)
-			}
-		}})
+		toolsets = append(toolsets, t.agentTools)
 	}
 	if r.github != nil {
-		addOptional("GitHub", r.github)
+		toolsets = append(toolsets, optional{r.github, calls.unavailable("GitHub")})
 	}
-	if r.tempo != nil && t.submit == nil { // the reflection loop has the failure rates of the service map
-		addOptional("Tempo", r.tempo)
+	if r.tempo != nil && !t.noTempo {
+		toolsets = append(toolsets, optional{r.tempo, calls.unavailable("Tempo")})
 	}
 	return llmagent.New(llmagent.Config{
-		Name:        "investigator",
-		Model:       r.model,
-		Instruction: t.instruction,
-		Tools:       tools,
-		Toolsets:    toolsets,
+		Name:                "investigator",
+		Model:               r.model,
+		InstructionProvider: literal(t.instruction),
+		Tools:               tools,
+		Toolsets:            toolsets,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
 			func(ctx agent.Context, _ *model.LLMRequest) (*model.LLMResponse, error) {
 				return nil, r.usage.Request(ctx, r.model.Name())
@@ -314,38 +339,70 @@ func (r *Reasoner) newAgent(t task, f *store.Finding, mu *sync.Mutex) (agent.Age
 				return nil, nil
 			},
 		},
-		BeforeToolCallbacks: []llmagent.BeforeToolCallback{
-			func(_ agent.Context, called tool.Tool, args map[string]any) (map[string]any, error) {
-				mu.Lock()
-				defer mu.Unlock()
-				if t.submit != nil && called.Name() == t.submit.Name() {
-					return nil, nil
-				}
-				if len(f.ToolCalls) >= r.maxToolCalls {
-					f.LimitReached = true
-					return map[string]any{"error": "Tool call limit reached. Answer now with what you know."}, nil
-				}
-				prefix, _, _ := strings.Cut(called.Name(), "_")
-				if !slices.Contains([]string{"github", "tempo", "agent"}, prefix) {
-					name, _ := args["context"].(string)
-					if len(t.clusters) == 1 {
-						args["context"] = t.clusters[0]
-					} else if !slices.Contains(t.clusters, name) { // the model must not reach other clusters
-						return map[string]any{"error": "Set context to one of: " + strings.Join(t.clusters, ", ")}, nil
-					}
-				}
-				call, err := json.Marshal(args)
-				if err != nil {
-					return nil, err
-				}
-				f.ToolCalls = append(f.ToolCalls, called.Name()+" "+string(call))
-				if t.progress != nil {
-					t.progress("", f.ToolCalls[len(f.ToolCalls)-1])
-				}
-				return nil, nil
-			},
-		},
+		BeforeToolCallbacks: []llmagent.BeforeToolCallback{calls.before},
 	})
+}
+
+// literal returns an instruction as it is. In a plain Instruction, ADK replaces {name}
+// with values of the session, and our prompts contain queries with braces.
+func literal(instruction string) llmagent.InstructionProvider {
+	return func(agent.ReadonlyContext) (string, error) { return instruction, nil }
+}
+
+// toolCalls keeps the tool calls of a task within its limit and its clusters, and
+// notes them in finding.
+type toolCalls struct {
+	task  task
+	limit int
+
+	mu      sync.Mutex // the model can call tools in parallel
+	made    int
+	finding *store.Finding
+}
+
+// before is an llmagent.BeforeToolCallback. What it returns, if anything, replaces the
+// result of the tool.
+func (c *toolCalls) before(_ agent.Context, called tool.Tool, args map[string]any) (map[string]any, error) {
+	if c.task.submit != nil && called.Name() == c.task.submit.Name() {
+		return nil, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.made >= c.limit {
+		c.finding.LimitReached = true
+		return map[string]any{"error": "Tool call limit reached. Answer now with what you know."}, nil
+	}
+	prefix, _, _ := strings.Cut(called.Name(), "_")
+	if !slices.Contains([]string{githubPrefix, tempoPrefix, agentPrefix}, prefix) {
+		name, _ := args["context"].(string)
+		if len(c.task.clusters) == 1 {
+			args["context"] = c.task.clusters[0]
+		} else if !slices.Contains(c.task.clusters, name) { // the model must not reach other clusters
+			return map[string]any{"error": "Set context to one of: " + strings.Join(c.task.clusters, ", ")}, nil
+		}
+	}
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return nil, err
+	}
+	call := called.Name() + " " + string(encoded)
+	c.made++
+	c.finding.ToolCalls = append(c.finding.ToolCalls, call)
+	if c.task.progress != nil {
+		c.task.progress("", call)
+	}
+	return nil, nil
+}
+
+// unavailable returns a function that notes, once, why the tools of a server are missing.
+func (c *toolCalls) unavailable(server string) func(error) {
+	return func(err error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if note := server + " tools are not available: " + err.Error(); !slices.Contains(c.finding.ToolCalls, note) {
+			c.finding.ToolCalls = append(c.finding.ToolCalls, note)
+		}
+	}
 }
 
 func (r *Reasoner) countTokens(m model.LLM, u *genai.GenerateContentResponseUsageMetadata) {

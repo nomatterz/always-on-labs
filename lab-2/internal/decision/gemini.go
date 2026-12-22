@@ -18,7 +18,8 @@ type Gemini struct {
 	usage  *usage.Counter
 }
 
-func NewGemini(ctx context.Context, apiKey, model string, usage *usage.Counter) (*Gemini, error) {
+// NewGemini returns a model that counts its requests in counter, which can be nil.
+func NewGemini(ctx context.Context, apiKey, model string, counter *usage.Counter) (*Gemini, error) {
 	if apiKey == "" {
 		return nil, errors.New("GEMINI_API_KEY is not set")
 	}
@@ -27,9 +28,13 @@ func NewGemini(ctx context.Context, apiKey, model string, usage *usage.Counter) 
 		Backend:     genai.BackendGeminiAPI,
 		HTTPOptions: genai.HTTPOptions{APIVersion: "v1beta"},
 	})
-	return &Gemini{client, model, usage}, err
+	if err != nil {
+		return nil, err
+	}
+	return &Gemini{client: client, model: model, usage: counter}, nil
 }
 
+// Decide implements Model.
 func (g *Gemini) Decide(ctx context.Context, input string) (_ Answers, err error) {
 	likely := map[string]float64{} // how likely a yes is
 	tokens := 0
@@ -57,15 +62,10 @@ func (g *Gemini) Decide(ctx context.Context, input string) (_ Answers, err error
 		tokens = int(*u.TotalInputTokens)
 		g.usage.Tokens(g.model, tokens, int(*u.TotalTokens)-tokens)
 	}
-	yes := map[string]bool{}
 	for id, a := range resp.CreateDecisionResponse.GetAnswers() {
 		if a.NoulAnswer != nil {
 			likely[id] = a.NoulAnswer.Noul
-			yes[id] = likely[id] >= sure
-			if id == "critical" {
-				yes[id] = likely[id] >= sureCritical
-			}
 		}
 	}
-	return answers(yes)
+	return newAnswers(likely)
 }

@@ -29,7 +29,7 @@ const selected = () => issues.find((r) => id(r) === location.hash);
 const flagged = (r) => r.Verdict?.Attention;
 const page = () => ({ "#issues": "issues", "#chat": "chat", "#usage": "usage" })[location.hash] ?? (/^#map(\/|$)/.test(location.hash) ? "map" : "funnel");
 const seconds = () => Date.now() / 1000;
-const minutes = (s) => (s < 3570 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h");
+const minutes = (s) => (s < 3570 ? Math.round(s / 60) + " min" : Number((s / 3600).toFixed(1)) + " h");
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 const times = (n) => (n === 1 ? "once" : n + " times");
 
@@ -221,8 +221,8 @@ function trend(groups, then) {
 }
 
 function showHealth(anyOpen) {
-  $("#health").hidden = !anyOpen && !health.summary;
-  $("#health").replaceChildren(el("p", "prose", ...prose(health.summary || "The reflection loop has not written a summary yet.")));
+  $("#health").hidden = !anyOpen && !health.summary && !health.notes?.length;
+  $("#health").replaceChildren(el("p", "prose", ...prose(health.summary || (anyOpen ? "The reflection loop has not written a summary yet." : "No open issues."))));
   if (health.summary) {
     $("#health").append(el("p", "muted", "Written by the reflection loop ", age(health.written_at), health.outdated ? ". The warnings have changed since." : "."));
   }
@@ -405,6 +405,7 @@ function showIssue() {
     overviewHash = location.hash || "#";
     return showOverview();
   }
+  call?.stop(); // never listen while the page does not show it
   $("#back").href = overviewHash;
 
   const f = r.Finding;
@@ -412,10 +413,10 @@ function showIssue() {
   if (f) {
     finding.append(el("p", "prose", ...prose(f.Text || "No answer yet.")));
     if (f.LimitReached) finding.append(el("p", "note", limitNote));
-    if (f.Source !== r.Name) finding.append(el("p", "note", `Found on ${f.Source}, another copy of this pod with the same warnings.`));
+    if (f.Source !== r.Name) finding.append(el("p", "note", `Found on ${f.Source}, another copy or run with the same warnings.`));
   } else {
     finding.append(el("p", "muted", !r.Verdict ? "Waiting for the first check."
-      : r.Verdict.Attention ? (r.Verdict.Severity === "high" ? "Investigating." : "Waits for the reflection loop, because the severity is not high. ") + (r.Reflection ? why(r) : "")
+      : r.Verdict.Attention ? (r.Verdict.Severity === "high" ? "Investigating. " : "Waits for the reflection loop, because the severity is not high. ") + (r.Reflection ? "The reflection loop says: " + r.Reflection : "")
       : "Not investigated, because it does not need attention. " + why(r)));
   }
   if (flagged(r) && f && r.Reflection) finding.append(el("p", "note", "The reflection loop says: " + r.Reflection));

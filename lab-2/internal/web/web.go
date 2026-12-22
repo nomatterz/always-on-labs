@@ -20,20 +20,21 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/voice"
 )
 
 //go:embed static
 var static embed.FS
 
-// Answer replies to the last message of a chat. The messages alternate between the
+// AnswerFunc replies to the last message of a chat. The messages alternate between the
 // user and the model. about is what the user is looking at, or nil. progress gets the
 // text so far whenever it grows, and each tool call.
-type Answer func(ctx context.Context, about *store.Record, chat []string, progress func(text, toolCall string)) (store.Finding, error)
+type AnswerFunc func(ctx context.Context, about *store.Record, chat []string, progress func(text, toolCall string)) (store.Finding, error)
 
-// Talk holds a spoken conversation until ctx ends or the microphone is closed. about
-// and chat are as for Answer. The microphone gives 16-bit PCM audio with rate samples a
+// TalkFunc holds a spoken conversation until ctx ends or the microphone is closed. about
+// and chat are as for AnswerFunc. The microphone gives 16-bit PCM audio with rate samples a
 // second. say gets each part of what the user and the model say.
-type Talk func(ctx context.Context, about *store.Record, chat []string, rate int, microphone <-chan []byte, say func(store.Spoken)) error
+type TalkFunc func(ctx context.Context, about *store.Record, chat []string, rate int, microphone <-chan []byte, say func(voice.Part)) error
 
 // issue is a record with the service on the map that it belongs to, or nil.
 type issue struct {
@@ -67,13 +68,26 @@ func (c chatRequest) about(records *store.Store) (*store.Record, bool) {
 	return &r, r.Count > 0
 }
 
-// voice connects the browser with talk. The first message is a chatRequest, the others
-// are audio.
-func voice(ctx context.Context, conn *websocket.Conn, records *store.Store, talk Talk) error {
+// withResource returns log with what the user is looking at, if anything.
+func (c chatRequest) withResource(log zerolog.Logger) zerolog.Logger {
+	if c.Resource == nil {
+		return log
+	}
+	return log.With().Str("cluster", c.Resource.Cluster).Str("namespace", c.Resource.Namespace).
+		Str("kind", c.Resource.Kind).Str("name", c.Resource.Name).Logger()
+}
+
+// readVoiceRequest reads the first message of a spoken conversation. The others are audio.
+func readVoiceRequest(ctx context.Context, conn *websocket.Conn) (chatRequest, error) {
 	var in chatRequest
 	if err := wsjson.Read(ctx, conn, &in); err != nil || in.Rate < 8000 || in.Rate > 192000 {
-		return errors.New("invalid voice request")
+		return in, errors.New("invalid voice request")
 	}
+	return in, nil
+}
+
+// converse connects the browser with talk.
+func converse(ctx context.Context, conn *websocket.Conn, in chatRequest, records *store.Store, talk TalkFunc) error {
 	about, ok := in.about(records)
 	if !ok {
 		return errors.New(gone)
@@ -95,7 +109,7 @@ func voice(ctx context.Context, conn *websocket.Conn, records *store.Store, talk
 			}
 		}
 	}()
-	return talk(ctx, about, in.Chat, in.Rate, microphone, func(part store.Spoken) {
+	return talk(ctx, about, in.Chat, in.Rate, microphone, func(part voice.Part) {
 		// A failed write also ends the reads above, and with them the conversation.
 		if part.Audio != nil {
 			_ = conn.Write(ctx, websocket.MessageBinary, part.Audio)
@@ -105,9 +119,9 @@ func voice(ctx context.Context, conn *websocket.Conn, records *store.Store, talk
 	})
 }
 
-// Handler serves the page and its API. It has no login, so it only answers
+// Handler serves the page and its API. serviceMap can be nil. It has no login, so it only answers
 // requests made to localhost or a name below it, such as triage.localhost.
-func Handler(records *store.Store, counter *usage.Counter, answer Answer, talk Talk, log zerolog.Logger) http.Handler {
+func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
 	log = log.With().Str("component", "web").Logger()
 	files, err := fs.Sub(static, "static")
 	if err != nil {
@@ -126,10 +140,10 @@ func Handler(records *store.Store, counter *usage.Counter, answer Answer, talk T
 		for _, r := range records.List() {
 			issues = append(issues, issue{Record: r})
 		}
-		if records.Map != nil {
-			connections, _ = records.Map.Connections()
+		if serviceMap != nil {
+			connections, _ = serviceMap.Connections()
 			for i, r := range issues {
-				issues[i].On = records.Map.Find(r.Cluster, r.Namespace, r.Name)
+				issues[i].On = serviceMap.Find(r.Cluster, r.Namespace, r.Name)
 			}
 		}
 		writeJSON(w, struct {
@@ -152,6 +166,7 @@ func Handler(records *store.Store, counter *usage.Counter, answer Answer, talk T
 			http.Error(w, gone, http.StatusNotFound)
 			return
 		}
+		log := in.withResource(log)
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		var mu sync.Mutex // tools can be called in parallel
 		send := func(p chatPart) {
@@ -178,7 +193,12 @@ func Handler(records *store.Store, counter *usage.Counter, answer Answer, talk T
 		}
 		defer conn.CloseNow()
 		conn.SetReadLimit(256 << 10)
-		if err := voice(req.Context(), conn, records, talk); err != nil {
+		in, err := readVoiceRequest(req.Context(), conn)
+		if err == nil {
+			err = converse(req.Context(), conn, in, records, talk)
+		}
+		if err != nil {
+			log := in.withResource(log)
 			log.Warn().Err(err).Msg("voice failed")
 			_ = wsjson.Write(req.Context(), conn, chatPart{Error: "Voice stopped: " + err.Error()}) // fails only if the browser is gone
 		}

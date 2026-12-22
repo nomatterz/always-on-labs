@@ -157,6 +157,30 @@ func TestFindingClearsEarlierFailure(t *testing.T) {
 	}
 }
 
+func TestSevereProblemThatResumesIsInvestigated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		records, queue, flagged := store.New(time.Hour), NewQueue(time.Second), NewQueue(time.Second)
+		records.Rules.CriticalNamespaces = []string{pod.Namespace}
+		ctx, cancel := context.WithCancel(t.Context())
+		go Decide(ctx, queue, flagged, records, modelFunc(flag), zerolog.Nop())
+		go Investigate(ctx, flagged, records, find, zerolog.Nop())
+		warn := func(count int, ago time.Duration) store.Record {
+			records.Add(pod, store.Warning{Reason: "BackOff", Count: count, LastSeen: time.Now().Add(-ago)})
+			queue.Add(pod)
+			time.Sleep(time.Minute)
+			return records.Get(pod)
+		}
+		if r := warn(20, 16*time.Minute); r.Verdict.Severity != decision.Medium || r.Finding != nil {
+			t.Errorf("got %+v while quiet, want medium and no finding", r.Verdict)
+		}
+		if r := warn(1, 0); r.Verdict.Severity != decision.High || r.Finding == nil {
+			t.Errorf("got %+v and finding %v, want high and a finding", r.Verdict, r.Finding)
+		}
+		cancel()
+		synctest.Wait()
+	})
+}
+
 func TestStuckWorkIsAbandoned(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		_, err := within(t.Context(), time.Minute, func(context.Context) (int, error) {

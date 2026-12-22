@@ -1,3 +1,4 @@
+---
 # Grafana draws the metrics and traces. Everyone who can reach it may look, but not
 # edit.
 apiVersion: v1

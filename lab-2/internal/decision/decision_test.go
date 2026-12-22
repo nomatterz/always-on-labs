@@ -4,11 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
+	"strings"
 	"testing"
-
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
 )
 
 func TestOngoingFaultIsFlagged(t *testing.T) {
@@ -37,8 +34,14 @@ func TestCriticalNeedsMoreCertainty(t *testing.T) {
 	}
 }
 
-func TestChatModelGivesSameVerdict(t *testing.T) {
-	expectAttention(t, true, chat(t, `{"ongoing":true,"broken":true,"harm":false,"critical":false}`))
+func TestOpenAIGivesSameVerdict(t *testing.T) {
+	got, err := openAI(t, predicate("harm", 0.1), predicate("critical", 0.56), predicate("broken", 0.9), predicate("ongoing", 0.9)).Decide(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Answers{Ongoing: true, Broken: true}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
 }
 
 func TestAnswersAreNotMixedUp(t *testing.T) {
@@ -52,11 +55,11 @@ func TestAnswersAreNotMixedUp(t *testing.T) {
 }
 
 func TestRejectsMissingAnswer(t *testing.T) {
-	expectError(t, chat(t, `{"ongoing":true}`))
+	expectError(t, openAI(t, predicate("ongoing", 0.9)))
 }
 
-func TestRejectsAnswerThatIsNotJSON(t *testing.T) {
-	expectError(t, chat(t, `It looks bad.`))
+func TestRejectsRefusal(t *testing.T) {
+	expectError(t, openAI(t, predicate("ongoing", 0.9), predicate("broken", 0.9), predicate("harm", 0.1), `{"type":"refusal","name":"critical"}`))
 }
 
 // gemini returns a model whose API always gives these probabilities.
@@ -84,11 +87,14 @@ func geminiAnswers(t *testing.T, ongoing, broken, harm, critical float64) Model 
 	return g
 }
 
-// chat returns a model that always replies with content.
-func chat(t *testing.T, content string) Model {
+// openAI returns a model whose API always gives these answers.
+func openAI(t *testing.T, answers ...string) Model {
 	t.Helper()
-	url := serve(t, `{"choices":[{"message":{"role":"assistant","content":`+strconv.Quote(content)+`}}]}`)
-	return NewChat(openai.NewClient(option.WithBaseURL(url), option.WithAPIKey("key")), "model", nil)
+	return NewOpenAI(serve(t, `{"answers":[`+strings.Join(answers, ",")+`]}`), "key", "model", nil)
+}
+
+func predicate(name string, probability float64) string {
+	return fmt.Sprintf(`{"type":"predicate","name":%q,"probability":%g}`, name, probability)
 }
 
 func serve(t *testing.T, body string) string {

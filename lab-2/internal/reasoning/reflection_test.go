@@ -24,16 +24,10 @@ func TestReflectionMustBeSubmitted(t *testing.T) {
 	}
 }
 
-func TestFalseAllClearIsCorrectedByModel(t *testing.T) {
-	got, _ := reflect(t, severe, submit("The cluster is healthy."), submit("node-1 is down."))
-	if got.Summary != "node-1 is down." {
-		t.Errorf("got %q", got.Summary)
-	}
-}
-
-func TestRepeatedFalseAllClearIsReplaced(t *testing.T) {
-	got, _ := reflect(t, severe, submit("The cluster is healthy."), submit("All clear."))
-	if got.Summary != "High severity: node-1." {
+func TestSummaryIsKeptAsWritten(t *testing.T) {
+	const summary = "Calls to node-1 fail with no healthy upstream."
+	got, _ := reflect(t, severe, submit(summary)) // without asking the model again
+	if got.Summary != summary {
 		t.Errorf("got %q", got.Summary)
 	}
 }
@@ -76,6 +70,14 @@ func TestReflectionToolCannotReachOtherCluster(t *testing.T) {
 }
 
 var severe = []store.Issue{{Cluster: "a", Name: "node-1", Severity: "high", Attention: true, State: "open"}}
+
+func TestNotesAreReadFromSubmitTool(t *testing.T) {
+	got, _ := reflect(t, []store.Issue{{Cluster: "a"}},
+		toolCall("submit_reflection", `{"health_summary":"s","opinions":[],"remember":[{"key":"k","text":"t"}],"forget":["old"]}`))
+	if len(got.Remember) != 1 || got.Remember[0] != (store.Note{Key: "k", Text: "t"}) || len(got.Forget) != 1 || got.Forget[0] != "old" {
+		t.Errorf("got %+v, want one note and one to forget", got)
+	}
+}
 
 // reflect runs one pass. It also returns the cluster of each tool call.
 func reflect(t *testing.T, issues []store.Issue, replies ...string) (store.Reflection, []string) {
