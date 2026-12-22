@@ -1,0 +1,210 @@
+# Grafana draws the metrics and traces. Everyone who can reach it may look, but not
+# edit.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana
+  namespace: monitoring
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: VictoriaMetrics
+        uid: metrics
+        type: prometheus # it speaks the same language
+        url: http://victoriametrics:8428
+        isDefault: true
+      - name: Tempo
+        uid: traces
+        type: tempo
+        url: http://tempo:3200
+        jsonData:
+          serviceMap: {datasourceUid: metrics}
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: files
+        options: {path: /dashboards}
+  services.json: |
+    {
+      "uid": "services",
+      "title": "Services",
+      "timezone": "browser",
+      "refresh": "30s",
+      "time": {
+        "from": "now-30m",
+        "to": "now"
+      },
+      "schemaVersion": 41,
+      "panels": [
+        {
+          "id": 1,
+          "type": "nodeGraph",
+          "title": "Who calls whom",
+          "datasource": {
+            "type": "tempo",
+            "uid": "traces"
+          },
+          "gridPos": {
+            "h": 14,
+            "w": 24,
+            "x": 0,
+            "y": 0
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "serviceMap",
+              "serviceMapQuery": "{server!~\"otel-collector|shop\"}",
+              "datasource": {
+                "type": "tempo",
+                "uid": "traces"
+              }
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "Requests",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "metrics"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 14
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (client, server) (rate(traces_service_graph_request_total[2m]))",
+              "legendFormat": "{{client}} → {{server}}"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "Failed requests",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "metrics"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 14
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (client, server) (rate(traces_service_graph_request_failed_total[2m]))",
+              "legendFormat": "{{client}} → {{server}}"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "Failed connections",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "metrics"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 14
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "cps",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (k8s_src_owner_name, k8s_dst_owner_name) (rate(beyla_stat_tcp_failed_connections_total{k8s_src_namespace!=\"\"}[2m]))",
+              "legendFormat": "{{k8s_src_owner_name}} → {{k8s_dst_owner_name}}"
+            }
+          ]
+        }
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: {app: grafana}
+  template:
+    metadata:
+      labels: {app: grafana}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        fsGroup: 472
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.4.0
+          env:
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}
+            - {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}
+            - {name: GF_AUTH_BASIC_ENABLED, value: "false"} # else admin/admin works
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /dashboards/services.json}
+          ports:
+            - {name: http, containerPort: 3000}
+          readinessProbe:
+            initialDelaySeconds: 20
+            httpGet: {path: /api/health, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 150Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml}
+            - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml}
+            - {name: config, mountPath: /dashboards/services.json, subPath: services.json}
+      volumes:
+        - name: config
+          configMap: {name: grafana}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  selector: {app: grafana}
+  ports:
+    - {port: 3000, targetPort: http}

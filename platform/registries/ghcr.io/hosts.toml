@@ -1,0 +1,4 @@
+server = "https://ghcr.io"
+
+[host."http://cache-ghcr.io:5000"]
+  capabilities = ["pull", "resolve"]

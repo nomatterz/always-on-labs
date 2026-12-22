@@ -1,0 +1,103 @@
+package store
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
+)
+
+// openFor is how long an issue counts as open after a warning. Ongoing problems
+// repeat theirs about every 5 minutes.
+const openFor = 15 * time.Minute
+
+// Issue is a resource with warnings, or all copies of a pod with the same verdict.
+type Issue struct {
+	Cluster   string    `json:"cluster"`
+	Namespace string    `json:"namespace"`
+	Kind      string    `json:"kind"`
+	Name      string    `json:"name" jsonschema:"ends in -* if it stands for the copies of a pod"`
+	Severity  string    `json:"severity"`
+	Because   string    `json:"because,omitempty" jsonschema:"why the severity is high"`
+	State     string    `json:"state" jsonschema:"open, or quiet if there was no warning lately, which does not prove a fix"`
+	Resources []string  `json:"resources" jsonschema:"names of the affected resources"`
+	Warnings  int       `json:"warnings" jsonschema:"number of warning events"`
+	Reasons   []string  `json:"reasons"`
+	Notes     []string  `json:"notes" jsonschema:"the latest message for each reason"`
+	LastSeen  time.Time `json:"last_seen"`
+	Finding   string    `json:"finding,omitempty" jsonschema:"result of the investigation, empty if there is none yet"`
+	RootCause bool      `json:"root_cause_found"`
+	Attention bool      `json:"needs_attention"`
+	Waiting   bool      `json:"waiting" jsonschema:"has warnings that were not investigated"`
+
+	Service *servicemap.Facts `json:"service,omitempty" jsonschema:"its place among the services, measured from real traffic"`
+}
+
+// Open reports whether the issue needs attention and is still going on.
+func (i Issue) Open() bool { return i.Attention && i.State == "open" }
+
+// Issues returns the resources that need attention, the most severe and then the
+// newest first.
+func (s *Store) Issues() []Issue {
+	return slices.DeleteFunc(s.groups(), func(i Issue) bool { return !i.Attention })
+}
+
+// ToReflect returns the open issues and everything that was not investigated,
+// even if it went quiet or the decision model dismissed it.
+func (s *Store) ToReflect() []Issue {
+	return slices.DeleteFunc(s.groups(), func(i Issue) bool { return !i.Open() && !i.Waiting })
+}
+
+func (s *Store) groups() []Issue {
+	type key struct {
+		Resource
+		attention bool
+	}
+	groups := map[key]Issue{}
+	for _, r := range s.List() {
+		if r.Verdict == nil {
+			continue
+		}
+		k := key{r.Resource.Group(), r.Verdict.Attention}
+		i, ok := groups[k]
+		if !ok {
+			i = Issue{Cluster: r.Cluster, Namespace: r.Namespace, Kind: r.Kind, Name: r.Name, Severity: r.Verdict.Severity, Because: r.Verdict.Because, Attention: r.Verdict.Attention, Service: s.onMap(r).Service}
+		} else {
+			i.Name = r.Group
+		}
+		if slices.Index(decision.Levels, r.Verdict.Severity) > slices.Index(decision.Levels, i.Severity) {
+			i.Severity, i.Because = r.Verdict.Severity, r.Verdict.Because
+		}
+		i.Resources = append(i.Resources, r.Name)
+		i.Warnings += r.Count
+		i.Waiting = i.Waiting || r.uninvestigated()
+		for _, w := range r.Warnings {
+			if !slices.Contains(i.Reasons, w.Reason) {
+				i.Reasons = append(i.Reasons, w.Reason)
+				i.Notes = append(i.Notes, w.Note)
+			}
+			if w.LastSeen.After(i.LastSeen) {
+				i.LastSeen = w.LastSeen
+			}
+		}
+		if r.Finding != nil {
+			i.Finding, i.RootCause = r.Finding.Text, r.Finding.RootCause
+		}
+		groups[k] = i
+	}
+	list := []Issue{}
+	for _, i := range groups {
+		i.State = "quiet"
+		if time.Since(i.LastSeen) < openFor {
+			i.State = "open"
+		}
+		list = append(list, i)
+	}
+	slices.SortFunc(list, func(a, b Issue) int {
+		return cmp.Or(slices.Index(decision.Levels, b.Severity)-slices.Index(decision.Levels, a.Severity),
+			b.LastSeen.Compare(a.LastSeen), cmp.Compare(a.Name, b.Name))
+	})
+	return list
+}

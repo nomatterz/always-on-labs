@@ -1,0 +1,112 @@
+# Beyla sees the traffic of the applications with eBPF, without changing them.
+# It needs a privileged pod with access to all processes on each node.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: beyla
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: beyla
+rules:
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods", "services", "nodes"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: beyla
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: beyla
+subjects:
+  - kind: ServiceAccount
+    name: beyla
+    namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: beyla
+  namespace: monitoring
+data:
+  config.yaml: |
+    discovery:
+      exclude_otel_instrumented_services: false # the shop reports about itself too, but nothing stores that
+      instrument:
+        - k8s_namespace: shop
+        - k8s_namespace: triage
+    attributes:
+      kubernetes:
+        enable: true
+        # Name services after their Deployment or similar, not after labels, so that
+        # they match the pods in Kubernetes events.
+        service_name_template: '{{ $name := .Meta.Name }}{{ if .Meta.Pod }}{{ range .Meta.Pod.Owners }}{{ $name = .Name }}{{ end }}{{ end }}{{ $name }}'
+    metrics:
+      features:
+        - application_red # requests, errors and duration
+        - application_service_graph
+        - application_service_graph_connection_info # who calls whom
+        - network
+        - stats_tcp_failed_connections
+    prometheus_export:
+      port: 8999
+    otel_traces_export:
+      endpoint: http://tempo.monitoring:4318/v1/traces
+      protocol: http/protobuf
+    ebpf:
+      context_propagation: all # links the requests between services into one trace
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: beyla
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: {app: beyla}
+  template:
+    metadata:
+      labels: {app: beyla}
+    spec:
+      serviceAccountName: beyla
+      hostPID: true
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      tolerations: [{operator: Exists}] # the control plane too
+      containers:
+        - name: beyla
+          image: grafana/beyla:3.46.0
+          env:
+            - {name: BEYLA_CONFIG_PATH, value: /config/config.yaml}
+            - {name: OTEL_EBPF_KUBE_CLUSTER_NAME, value: kind-lab} # as the agent calls it
+          ports:
+            - {name: metrics, containerPort: 8999}
+          securityContext:
+            privileged: true
+          resources:
+            requests: {cpu: 50m, memory: 200Mi}
+            limits: {memory: 800Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+            - {name: cgroup, mountPath: /sys/fs/cgroup}
+            - {name: tracing, mountPath: /sys/kernel/tracing}
+      volumes:
+        - name: cgroup
+          hostPath: {path: /sys/fs/cgroup}
+        - name: tracing
+          hostPath: {path: /sys/kernel/tracing}
+        - name: config
+          configMap: {name: beyla}

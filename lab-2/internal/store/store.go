@@ -1,0 +1,390 @@
+// Package store keeps one record per Kubernetes resource that has warnings.
+package store
+
+import (
+	"cmp"
+	"encoding/json"
+	"maps"
+	"regexp"
+	"slices"
+	"sync"
+	"time"
+
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
+)
+
+// Resource identifies a Kubernetes object across clusters.
+type Resource struct {
+	Cluster, Namespace, Kind, Name string
+}
+
+// String returns the full name of res.
+func (res Resource) String() string {
+	return res.Cluster + "/" + res.Namespace + "/" + res.Kind + "/" + res.Name
+}
+
+// replica matches the end of a pod name that differs between copies of a pod: the
+// number from a StatefulSet, or the five characters that Kubernetes generates.
+var replica = regexp.MustCompile(`-(\d+|[bcdfghjklmnpqrstvwxz2456789]{5})$`)
+
+// Group returns res with a name that all copies of the same pod share. Other
+// kinds are a group of their own.
+//
+// shortcut: guessed from the name, as the agent only reads events; use owner
+// references once it may read pods.
+func (res Resource) Group() Resource {
+	if res.Kind == "Pod" {
+		res.Name = replica.ReplaceAllString(res.Name, "-*")
+	}
+	return res
+}
+
+// Warning sums the events of one resource that share a reason. Note is from the latest one.
+type Warning struct {
+	Reason, Note        string
+	Count               int
+	FirstSeen, LastSeen time.Time
+}
+
+// Verdict is the decision model's opinion of a record.
+type Verdict struct {
+	Attention bool   // worth investigating
+	Severity  string // set by the store, see rate
+	Because   string // why the severity is high
+
+	Ongoing, Broken, Harm bool // the answers behind Attention
+	Critical              bool // the answer that can make the severity high
+
+	Assumed bool // the decision model has not answered yet, see Assume
+}
+
+// Finding is the result of an investigation by the reasoning model.
+type Finding struct {
+	Text         string
+	RootCause    bool // the investigation found one
+	ToolCalls    []string
+	LimitReached bool // stopped early, so Text can be incomplete or empty
+
+	Source string // name of the resource that was investigated, maybe another copy of the pod
+	At     time.Time
+}
+
+// Spoken is a part of a spoken conversation, with only some of the fields set.
+type Spoken struct {
+	Audio    []byte `json:"-"`          // to play: 16-bit PCM, 24000 samples a second
+	Question string `json:",omitempty"` // what the user said, a few words at a time
+	Answer   string `json:",omitempty"` // what the model says, a few words at a time
+	ToolCall string `json:",omitempty"`
+
+	Interrupted bool `json:",omitempty"` // the user started to talk, so stop playing
+	Done        bool `json:",omitempty"` // the model has finished its answer, or one step on the way to it
+}
+
+// Record holds all that is known about one resource.
+type Record struct {
+	Resource
+	Group      string    // name shared by all copies of the pod
+	Warnings   []Warning // one per reason
+	Count      int
+	Activity   map[int64]int // warnings per 5 minutes within the history, by Unix time
+	Verdict    *Verdict      // nil until decided
+	Reflection string        // what the reflection loop says about it while it is not investigated
+	Finding    *Finding      // nil until investigated
+	Failure    string        // why the last investigation failed, empty if it did not
+
+	Trace trace.SpanContext `json:"-"` // its first step, which all later ones continue
+
+	Service *servicemap.Facts `json:",omitempty"` // its place among the services, set by Get and NextToInvestigate, nil if unknown
+
+	overruled                                         bool // the reflection loop found a dismissed record worth attention
+	chosen                                            bool // the reflection loop wants it investigated
+	decidedCount, decidedReasons, investigatedReasons int
+}
+
+// NeedsVerdict reports whether the record is new, has a new reason or has
+// doubled its count since the last verdict. Other repeats cost no model call.
+func (r Record) NeedsVerdict() bool {
+	return r.Count > 0 && r.Count >= 2*r.decidedCount || len(r.Warnings) > r.decidedReasons
+}
+
+// NeedsFinding reports whether to investigate the record now: it has a reason
+// that was not investigated yet, and is severe or chosen by the reflection loop.
+func (r Record) NeedsFinding() bool {
+	return r.uninvestigated() && r.Verdict != nil && r.Verdict.Attention && (r.Verdict.Severity == "high" || r.chosen)
+}
+
+func (r Record) uninvestigated() bool { return len(r.Warnings) > r.investigatedReasons }
+
+// Summary describes the record to a model, with ages because models are poor at date arithmetic.
+func (r Record) Summary() (string, error) {
+	type warning struct {
+		Reason, Note string
+		Count        int
+		LastSeen     string
+	}
+	in := struct {
+		Resource
+		Count    int
+		Warnings []warning
+		Service  *servicemap.Facts `json:",omitempty"`
+	}{Resource: r.Resource, Count: r.Count, Service: r.Service}
+	for _, w := range r.Warnings {
+		in.Warnings = append(in.Warnings, warning{w.Reason, w.Note, w.Count, time.Since(w.LastSeen).Round(time.Second).String() + " ago"})
+	}
+	data, err := json.Marshal(in)
+	return string(data), err
+}
+
+// Store is safe for concurrent use.
+//
+// shortcut: in memory and lost on restart; x-ray replaces it in lab 4.
+type Store struct {
+	// Read-only once in use.
+	History time.Duration
+	Rules   decision.Rules
+	Map     *servicemap.Map // can be nil
+
+	MaxInvestigations int // that one reflection can start
+
+	mu      sync.Mutex
+	records map[Resource]Record
+	health  Health
+}
+
+// margin is kept on top of the history, because it takes up to 20 minutes of
+// warnings to tell which issues were open when the history starts.
+const margin = 20 * time.Minute
+
+// New returns a store that drops a record once it had no warning for history.
+func New(history time.Duration) *Store {
+	return &Store{History: history, Rules: decision.Rules{FailingPods: 5}, MaxInvestigations: 5, records: make(map[Resource]Record)}
+}
+
+// Add merges w into the record of res and returns the result.
+func (s *Store) Add(res Resource, w Warning) Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	oldest := time.Now().Add(-s.History - margin)
+	r, known := s.records[res]
+	if !known {
+		maps.DeleteFunc(s.records, func(_ Resource, old Record) bool {
+			return !slices.ContainsFunc(old.Warnings, func(w Warning) bool { return w.LastSeen.After(oldest) })
+		})
+	}
+	r.Resource, r.Group = res, res.Group().Name
+	r.Activity = addActivity(r.Activity, w, oldest)
+	r.Count += w.Count
+	r.Warnings = slices.Clone(r.Warnings) // records already handed out must not change
+	i := slices.IndexFunc(r.Warnings, func(old Warning) bool { return old.Reason == w.Reason })
+	if i < 0 {
+		r.Warnings = append(r.Warnings, w)
+	} else {
+		old := r.Warnings[i]
+		if w.LastSeen.Before(old.LastSeen) { // the initial list is not ordered by time
+			w.Note, w.LastSeen = old.Note, old.LastSeen
+		}
+		if old.FirstSeen.Before(w.FirstSeen) {
+			w.FirstSeen = old.FirstSeen
+		}
+		w.Count += old.Count
+		r.Warnings[i] = w
+	}
+	s.records[res] = r
+	return r
+}
+
+// addActivity returns a copy of activity with w added, from oldest on. Kubernetes only gives the
+// first and last time of repeats, so they are spread evenly between those.
+func addActivity(activity map[int64]int, w Warning, oldest time.Time) map[int64]int {
+	sum := map[int64]int{}
+	for at, count := range activity {
+		if at >= oldest.Unix() {
+			sum[at] = count
+		}
+	}
+	step := max(0, w.LastSeen.Sub(w.FirstSeen)) / time.Duration(max(1, w.Count))
+	for i := range w.Count {
+		at := w.LastSeen.Add(-step * time.Duration(i))
+		if at.Before(oldest) {
+			break
+		}
+		sum[at.Truncate(5*time.Minute).Unix()]++
+	}
+	return sum
+}
+
+// Get returns the record of res.
+func (s *Store) Get(res Resource) Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.onMap(s.records[res])
+}
+
+func (s *Store) onMap(r Record) Record {
+	if s.Map != nil {
+		r.Service = s.Map.About(r.Cluster, r.Namespace, r.Name)
+	}
+	return r
+}
+
+// List returns all records in a stable order.
+func (s *Store) List() []Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.SortedFunc(maps.Values(s.records), func(a, b Record) int {
+		return cmp.Or(cmp.Compare(a.Cluster, b.Cluster), cmp.Compare(a.Namespace, b.Namespace),
+			cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
+	})
+}
+
+// SetVerdict stores the verdict on decided, which may since have been updated.
+// It returns the groups in the same namespace to investigate now, because one
+// more failing pod can raise the severity of the others.
+func (s *Store) SetVerdict(decided Record, v Verdict) []Resource {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.records[decided.Resource]
+	if !ok {
+		return nil // dropped in the meantime
+	}
+	v.Attention = v.Attention || r.overruled
+	// Failure rates lag, so a second opinion on the same problem can look better than it is.
+	v.Critical = v.Critical || r.Verdict != nil && r.Verdict.Critical && r.failing()
+	r.Verdict, r.decidedCount, r.decidedReasons = &v, decided.Count, len(decided.Warnings)
+	s.records[decided.Resource] = r
+	return s.rate(decided.Cluster, decided.Namespace)
+}
+
+// SetTrace remembers the first step taken for res, unless there is one already.
+func (s *Store) SetTrace(res Resource, first trace.SpanContext) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.records[res]; ok && !r.Trace.IsValid() {
+		r.Trace = first
+		s.records[res] = r
+	}
+}
+
+// Assume treats res as an ongoing problem until the decision model answers, so
+// that the fixed rules and the reflection loop work without it. It returns the
+// groups to investigate now, and does nothing if there is a verdict already.
+func (s *Store) Assume(res Resource) []Resource {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.records[res]
+	if !ok || r.Verdict != nil {
+		return nil
+	}
+	r.Verdict = &Verdict{Attention: true, Ongoing: true, Assumed: true}
+	s.records[res] = r
+	return s.rate(res.Cluster, res.Namespace)
+}
+
+// rate sets the severity of all records in a namespace. It returns the groups to
+// investigate now.
+func (s *Store) rate(cluster, namespace string) []Resource {
+	var records []Record
+	failing := 0
+	for _, r := range s.records {
+		if r.Cluster != cluster || r.Namespace != namespace || r.Verdict == nil {
+			continue
+		}
+		records = append(records, r)
+		if r.Kind == "Pod" && r.failing() {
+			failing++
+		}
+	}
+	urgent := map[Resource]bool{}
+	for _, r := range records {
+		v := *r.Verdict // records already handed out must not change
+		v.Severity, v.Because = s.Rules.Rate(decision.Problem{
+			Kind: r.Kind, Namespace: namespace, Attention: v.Attention, Failing: r.failing(), Critical: v.Critical, FailingPods: failing,
+		})
+		r.Verdict = &v
+		s.records[r.Resource] = r
+		if r.NeedsFinding() {
+			urgent[r.Resource.Group()] = true
+		}
+	}
+	return slices.Collect(maps.Keys(urgent))
+}
+
+// failing reports whether the record has a problem that is still going on.
+func (r Record) failing() bool {
+	return r.Verdict.Attention && r.Verdict.Ongoing &&
+		slices.ContainsFunc(r.Warnings, func(w Warning) bool { return time.Since(w.LastSeen) < openFor })
+}
+
+// SetFinding stores the finding on investigated, which may since have been updated.
+func (s *Store) SetFinding(investigated Record, f Finding) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f.Source, f.At = investigated.Name, time.Now()
+	r, ok := s.records[investigated.Resource]
+	if !ok {
+		return // dropped in the meantime
+	}
+	r.Finding, r.Failure, r.investigatedReasons, r.chosen = &f, "", len(investigated.Warnings), false
+	s.records[investigated.Resource] = r
+}
+
+// SetFailure stores why the investigation of group failed.
+func (s *Store) SetFailure(group Resource, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.needFinding(group) {
+		r.Failure = err.Error()
+		s.records[r.Resource] = r
+	}
+}
+
+// NextToInvestigate returns the record of group with the most reasons that
+// needs a finding. Flagged records that another copy's recent finding covers get
+// that finding instead, at once and whatever their severity.
+func (s *Store) NextToInvestigate(group Resource) (next Record, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for res, r := range s.records {
+		if res.Group() != group || r.Verdict == nil || !r.Verdict.Attention || !r.uninvestigated() {
+			continue
+		}
+		if f := s.sharedFinding(r); f != nil {
+			r.Finding, r.Failure, r.investigatedReasons, r.chosen = f, "", len(r.Warnings), false
+			s.records[res] = r
+		} else if r.NeedsFinding() && len(r.Warnings) > len(next.Warnings) {
+			next, ok = r, true
+		}
+	}
+	return s.onMap(next), ok
+}
+
+func (s *Store) needFinding(group Resource) []Record {
+	var records []Record
+	for res, r := range s.records {
+		if res.Group() == group && r.NeedsFinding() {
+			records = append(records, r)
+		}
+	}
+	return records
+}
+
+// sharedFinding returns a finding from the last hour on another copy of r that
+// had all the reasons of r, or nil.
+func (s *Store) sharedFinding(r Record) *Finding {
+	for res, other := range s.records {
+		if other.Finding == nil || time.Since(other.Finding.At) > time.Hour || res.Group() != r.Resource.Group() {
+			continue
+		}
+		investigated := other.Warnings[:other.investigatedReasons]
+		if !slices.ContainsFunc(r.Warnings, func(w Warning) bool {
+			return !slices.ContainsFunc(investigated, func(i Warning) bool { return i.Reason == w.Reason })
+		}) {
+			return other.Finding
+		}
+	}
+	return nil
+}

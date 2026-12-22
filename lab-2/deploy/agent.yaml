@@ -1,0 +1,155 @@
+---
+# The triage agent. Its account only reads events; the models' tools use the
+# account of kubernetes-mcp instead.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: triage
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: triage-agent
+  namespace: triage
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: triage-agent-events
+rules:
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: triage-agent-events
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: triage-agent-events
+subjects:
+  - kind: ServiceAccount
+    name: triage-agent
+    namespace: triage
+---
+# The clusters to watch, for both the agent and kubernetes-mcp. This cluster
+# uses each pod's own token. For more clusters, move this to a Secret and add them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clusters
+  namespace: triage
+data:
+  kubeconfig: |
+    apiVersion: v1
+    kind: Config
+    current-context: kind-lab
+    contexts:
+      - name: kind-lab
+        context: {cluster: kind-lab, user: pod}
+    clusters:
+      - name: kind-lab
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: pod
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: triage-agent
+  namespace: triage
+spec:
+  replicas: 1 # a second one would repeat the work and the model cost
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: triage-agent}
+  template:
+    metadata:
+      labels: {app: triage-agent}
+    spec:
+      serviceAccountName: triage-agent
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agent
+          image: triage-agent:dev
+          imagePullPolicy: Never # loaded into kind by make deploy
+          args:
+            - --kubeconfig=/etc/clusters/kubeconfig
+            - --k8s-mcp-url=http://kubernetes-mcp:8080/mcp
+            - --github-mcp-url=http://github-mcp:8082/
+            - --tempo-mcp-url=http://tempo.monitoring:3200/api/mcp
+            - --http-addr=:8090
+            - --metrics-url=http://victoriametrics.monitoring:8428
+            - --ignore-services=shop/otel-collector # throws away what it gets, so nothing depends on it
+          env: # traces of the agent itself, with prompts and answers
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://phoenix.monitoring:6006"}
+            - {name: OTEL_SERVICE_NAME, value: triage-agent}
+            - {name: OTEL_RESOURCE_ATTRIBUTES, value: openinference.project.name=triage-agent}
+            - {name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT, value: SPAN_ONLY}
+          envFrom:
+            - secretRef: {name: triage-agent} # made from .env by make deploy
+          ports:
+            - {name: http, containerPort: 8090}
+          livenessProbe:
+            initialDelaySeconds: 5
+            httpGet: {path: /healthz, port: http}
+          readinessProbe:
+            initialDelaySeconds: 5 # a failed probe is a Warning, which the agent would triage
+            httpGet: {path: /readyz, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: clusters, mountPath: /etc/clusters}
+      volumes:
+        - name: clusters
+          configMap: {name: clusters}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: triage-agent
+  namespace: triage
+spec:
+  selector: {app: triage-agent}
+  ports:
+    - {port: 8090, targetPort: http}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: triage-agent
+  namespace: triage
+spec:
+  parentRefs: [{name: web, namespace: agentgateway-system}]
+  hostnames: [triage.localhost]
+  rules:
+    - backendRefs: [{name: triage-agent, port: 8090}]
+---
+# The web page has no login, so only the gateway reaches it. That one listens
+# only on the Mac, but other pods could still go through it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: triage-agent
+  namespace: triage
+spec:
+  podSelector:
+    matchLabels: {app: triage-agent}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: agentgateway-system}

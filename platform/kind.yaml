@@ -1,0 +1,18 @@
+# Workers, so that a node can fail without taking the agent's control plane down.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+# Download images through the caches of `make up`, which outlive the cluster.
+# Without them, or for other registries, the nodes download directly.
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+nodes:
+  - role: control-plane
+    extraMounts: [{hostPath: registries, containerPath: /etc/containerd/certs.d, readOnly: true}]
+    extraPortMappings:
+      - {listenAddress: 127.0.0.1, hostPort: 80, containerPort: 30080} # the gateway, only for this Mac
+  - role: worker
+    extraMounts: [{hostPath: registries, containerPath: /etc/containerd/certs.d, readOnly: true}]
+  - role: worker
+    extraMounts: [{hostPath: registries, containerPath: /etc/containerd/certs.d, readOnly: true}]

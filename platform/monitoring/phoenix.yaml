@@ -1,0 +1,70 @@
+# Phoenix shows what the agent does: its model calls, tool calls and tokens.
+# Its login is off, and prompts can contain pod logs, so use it like this only locally.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: phoenix
+  namespace: monitoring
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 2Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: phoenix
+  namespace: monitoring
+spec:
+  strategy: {type: Recreate} # its database allows only one at a time
+  selector:
+    matchLabels: {app: phoenix}
+  template:
+    metadata:
+      labels: {app: phoenix}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false # else PHOENIX_PORT is set to an address
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+      containers:
+        - name: phoenix
+          image: arizephoenix/phoenix:version-23.2.0-nonroot
+          env:
+            - {name: PHOENIX_WORKING_DIR, value: /data}
+            - {name: PHOENIX_ENABLE_AUTH, value: "false"} # else it wants a login and an API key
+            - {name: PHOENIX_DEFAULT_RETENTION_POLICY_DAYS, value: "14"}
+            - {name: PHOENIX_TELEMETRY_ENABLED, value: "false"}
+            - {name: PHOENIX_ALLOW_EXTERNAL_RESOURCES, value: "false"}
+            - {name: PHOENIX_DISABLE_AGENT_ASSISTANT, value: "true"}
+          ports:
+            - {name: http, containerPort: 6006} # the page, and traces at /v1/traces
+          startupProbe:
+            initialDelaySeconds: 20 # a failed probe is a Warning, which the agent would triage
+            failureThreshold: 30
+            httpGet: {path: /healthz, port: http}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 400Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: phoenix}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: phoenix
+  namespace: monitoring
+spec:
+  selector: {app: phoenix}
+  ports:
+    - {port: 6006, targetPort: http}
