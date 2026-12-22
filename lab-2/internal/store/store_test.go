@@ -1,0 +1,255 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+var (
+	now = time.Now()
+	pod = Resource{Cluster: "a", Namespace: "default", Kind: "Pod", Name: "web"}
+)
+
+func TestRepeatsAreSummed(t *testing.T) {
+	s := New(time.Hour)
+	s.Add(pod, Warning{Reason: "BackOff", Count: 2})
+	if got := s.Add(pod, Warning{Reason: "BackOff", Count: 3}).Warnings[0].Count; got != 5 {
+		t.Errorf("got count %d, want 5", got)
+	}
+}
+
+func TestRecordCountCoversAllReasons(t *testing.T) {
+	s := New(time.Hour)
+	s.Add(pod, Warning{Reason: "BackOff", Count: 2})
+	if got := s.Add(pod, Warning{Reason: "Failed", Count: 3}).Count; got != 5 {
+		t.Errorf("got count %d, want 5", got)
+	}
+}
+
+func TestLatestNoteWinsWhenOutOfOrder(t *testing.T) {
+	s := New(time.Hour)
+	s.Add(pod, Warning{Note: "newer", LastSeen: now})
+	if got := s.Add(pod, Warning{Note: "older", LastSeen: now.Add(-time.Minute)}).Warnings[0].Note; got != "newer" {
+		t.Errorf("got note %q, want newer", got)
+	}
+}
+
+func TestClustersAreCountedSeparately(t *testing.T) {
+	s := New(time.Hour)
+	s.Add(pod, Warning{Count: 2})
+	other := pod
+	other.Cluster = "b"
+	if got := s.Add(other, Warning{Count: 1}).Count; got != 1 {
+		t.Errorf("got count %d, want 1", got)
+	}
+}
+
+func TestReturnedRecordDoesNotChange(t *testing.T) {
+	s := New(time.Hour)
+	r := s.Add(pod, Warning{Count: 1})
+	s.Add(pod, Warning{Count: 1})
+	if got := r.Warnings[0].Count; got != 1 {
+		t.Errorf("got count %d, want 1", got)
+	}
+}
+
+func TestNewRecordNeedsVerdict(t *testing.T) {
+	expectNeedsVerdict(t, true, New(time.Hour).Add(pod, Warning{Count: 1}))
+}
+
+func TestFewRepeatsNeedNoNewVerdict(t *testing.T) {
+	s := decided(10)
+	expectNeedsVerdict(t, false, s.Add(pod, Warning{Reason: "BackOff", Count: 9}))
+}
+
+func TestDoubledCountNeedsNewVerdict(t *testing.T) {
+	s := decided(10)
+	expectNeedsVerdict(t, true, s.Add(pod, Warning{Reason: "BackOff", Count: 10}))
+}
+
+func TestNewReasonNeedsNewVerdict(t *testing.T) {
+	s := decided(10)
+	expectNeedsVerdict(t, true, s.Add(pod, Warning{Reason: "OOMKilling", Count: 1}))
+}
+
+// decided returns a store with a verdict on count BackOff warnings.
+func decided(count int) *Store {
+	s := New(time.Hour)
+	s.SetVerdict(s.Add(pod, Warning{Reason: "BackOff", Count: count}), Verdict{})
+	return s
+}
+
+func expectNeedsVerdict(t *testing.T, want bool, r Record) {
+	t.Helper()
+	if got := r.NeedsVerdict(); got != want {
+		t.Errorf("got %t, want %t", got, want)
+	}
+}
+
+func TestUnflaggedRecordNeedsNoFinding(t *testing.T) {
+	expectNeedsFinding(t, false, decided(1).Get(pod))
+}
+
+func TestFlaggedRecordNeedsFinding(t *testing.T) {
+	expectNeedsFinding(t, true, flagged().Get(pod))
+}
+
+func TestRepeatsNeedNoNewFinding(t *testing.T) {
+	s := flagged()
+	s.SetFinding(s.Get(pod), Finding{})
+	expectNeedsFinding(t, false, s.Add(pod, Warning{Reason: "BackOff", Count: 100}))
+}
+
+func TestNewReasonNeedsNewFinding(t *testing.T) {
+	s := flagged()
+	s.SetFinding(s.Get(pod), Finding{})
+	expectNeedsFinding(t, true, s.Add(pod, Warning{Reason: "OOMKilling", Count: 1}))
+}
+
+// flagged returns a store whose record is worth attention, in a critical namespace.
+func flagged() *Store {
+	s := New(time.Hour)
+	s.Rules.CriticalNamespaces = []string{pod.Namespace}
+	s.SetVerdict(s.Add(pod, Warning{Reason: "BackOff", Count: 1, LastSeen: now}), Verdict{Attention: true, Ongoing: true})
+	return s
+}
+
+func expectNeedsFinding(t *testing.T, want bool, r Record) {
+	t.Helper()
+	if got := r.NeedsFinding(); got != want {
+		t.Errorf("got %t, want %t", got, want)
+	}
+}
+
+func TestCopyOfPodSharesFinding(t *testing.T) {
+	expectInvestigation(t, false, 0, "api-7d9f8c5b4-x2kqz", "BackOff")
+}
+
+func TestOtherReasonIsInvestigated(t *testing.T) {
+	expectInvestigation(t, true, 0, "api-7d9f8c5b4-x2kqz", "OOMKilling")
+}
+
+func TestOtherReleaseIsInvestigated(t *testing.T) {
+	expectInvestigation(t, true, 0, "api-66d5c7f9b8-x2kqz", "BackOff")
+}
+
+func TestOldFindingIsNotShared(t *testing.T) {
+	expectInvestigation(t, true, 2*time.Hour, "api-7d9f8c5b4-x2kqz", "BackOff")
+}
+
+func TestFailureIsStoredOnAllCopies(t *testing.T) {
+	s := New(time.Hour)
+	first, second := flag(s, "db-0", "BackOff"), flag(s, "db-1", "BackOff")
+	s.SetFailure(first.Group(), errors.New("model is down"))
+	if s.Get(first).Failure == "" || s.Get(second).Failure == "" {
+		t.Errorf("got failures %q and %q", s.Get(first).Failure, s.Get(second).Failure)
+	}
+}
+
+// expectInvestigation checks whether a pod needs its own investigation, some
+// time after api-7d9f8c5b4-bbbbb got a finding for BackOff.
+func expectInvestigation(t *testing.T, want bool, later time.Duration, name, reason string) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(24 * time.Hour)
+		s.SetFinding(s.Get(flag(s, "api-7d9f8c5b4-bbbbb", "BackOff")), Finding{Text: "cause"})
+		time.Sleep(later)
+		if _, got := s.NextToInvestigate(flag(s, name, reason).Group()); got != want {
+			t.Errorf("got %t, want %t", got, want)
+		}
+	})
+}
+
+// flag adds a pod that is worth attention, in a critical namespace.
+func flag(s *Store, name, reason string) Resource {
+	s.Rules.CriticalNamespaces = []string{"default"}
+	res := Resource{Cluster: "a", Namespace: "default", Kind: "Pod", Name: name}
+	s.SetVerdict(s.Add(res, Warning{Reason: reason, Count: 1, LastSeen: time.Now()}), Verdict{Attention: true, Ongoing: true})
+	return res
+}
+
+func TestRepeatsAreSpreadOverTime(t *testing.T) {
+	s := New(time.Hour)
+	r := s.Add(pod, Warning{Reason: "BackOff", Count: 6, FirstSeen: now.Add(-time.Hour), LastSeen: now})
+	if len(r.Activity) != 6 {
+		t.Errorf("got %v, want 6 different times", r.Activity)
+	}
+}
+
+func TestQuietRecordIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(time.Hour)
+		flag(s, "old", "BackOff")
+		time.Sleep(2 * time.Hour)
+		flag(s, "new", "BackOff")
+		if got := s.List(); len(got) != 1 {
+			t.Errorf("got %d records, want only the new one", len(got))
+		}
+	})
+}
+
+func TestOngoingNodeProblemIsHigh(t *testing.T) {
+	expectSeverity(t, "high", "Node", "", 1, Verdict{Attention: true, Ongoing: true})
+}
+
+func TestProblemInCriticalNamespaceIsHigh(t *testing.T) {
+	expectSeverity(t, "high", "Pod", "kube-system", 1, Verdict{Attention: true, Ongoing: true})
+}
+
+func TestManyFailingPodsAreHigh(t *testing.T) {
+	expectSeverity(t, "high", "Pod", "shop", 5, Verdict{Attention: true, Ongoing: true})
+}
+
+func TestFewFailingPodsAreMedium(t *testing.T) {
+	expectSeverity(t, "medium", "Pod", "shop", 4, Verdict{Attention: true, Ongoing: true})
+}
+
+func TestManyPodsThatRecoveredAreMedium(t *testing.T) {
+	expectSeverity(t, "medium", "Pod", "shop", 5, Verdict{Attention: true, Harm: true})
+}
+
+func TestDismissedRecordIsLow(t *testing.T) {
+	expectSeverity(t, "low", "Pod", "kube-system", 1, Verdict{Ongoing: true})
+}
+
+func TestRisingBlastRadiusReturnsOtherWorkloads(t *testing.T) {
+	s := New(time.Hour)
+	var urgent []Resource
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		r := s.Add(Resource{Kind: "Pod", Namespace: "shop", Name: name}, Warning{Reason: "Failed", Count: 1, LastSeen: time.Now()})
+		urgent = s.SetVerdict(r, Verdict{Attention: true, Ongoing: true})
+	}
+	if len(urgent) != 5 {
+		t.Errorf("got %v, want all 5 pods", urgent)
+	}
+}
+
+// expectSeverity checks the severity of the first of n resources that got the
+// same verdict.
+func expectSeverity(t *testing.T, want, kind, namespace string, n int, v Verdict) {
+	t.Helper()
+	s := New(time.Hour)
+	s.Rules.CriticalNamespaces = []string{"kube-system"}
+	res := Resource{Kind: kind, Namespace: namespace}
+	for i := range n {
+		res.Name = fmt.Sprint("web-", i)
+		s.SetVerdict(s.Add(res, Warning{Reason: "Failed", Count: 1, LastSeen: time.Now()}), v)
+	}
+	res.Name = "web-0"
+	if got := s.Get(res).Verdict.Severity; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestCriticalProblemStaysHighWhileItLasts(t *testing.T) {
+	s := New(time.Hour)
+	r := s.Add(pod, Warning{Reason: "Failed", Count: 1, LastSeen: time.Now()})
+	s.SetVerdict(r, Verdict{Attention: true, Ongoing: true, Critical: true})
+	s.SetVerdict(r, Verdict{Attention: true, Ongoing: true})
+	if got := s.Get(pod).Verdict.Severity; got != "high" {
+		t.Errorf("got %s, want high", got)
+	}
+}

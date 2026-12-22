@@ -1,0 +1,108 @@
+# VictoriaMetrics collects and stores what Beyla measures, for Grafana and for the
+# agent. It is lighter than Prometheus and answers the same queries.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: victoriametrics
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: victoriametrics
+  namespace: monitoring
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: victoriametrics
+  namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: victoriametrics
+subjects:
+  - kind: ServiceAccount
+    name: victoriametrics
+    namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: victoriametrics
+  namespace: monitoring
+data:
+  scrape.yaml: |
+    global:
+      scrape_interval: 15s
+    scrape_configs:
+      - job_name: beyla
+        honor_labels: true # keep the instances that Beyla reports
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: {names: [monitoring]}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app, __meta_kubernetes_pod_container_port_name]
+            regex: beyla;metrics
+            action: keep
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoriametrics
+  namespace: monitoring
+spec:
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: victoriametrics}
+  template:
+    metadata:
+      labels: {app: victoriametrics}
+    spec:
+      serviceAccountName: victoriametrics
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+      containers:
+        - name: victoriametrics
+          image: victoriametrics/victoria-metrics:v1.159.0
+          args:
+            - --promscrape.config=/config/scrape.yaml
+            - --storageDataPath=/data
+            - --retentionPeriod=2d
+            - --memory.allowedPercent=50
+          ports:
+            - {name: http, containerPort: 8428}
+          readinessProbe:
+            initialDelaySeconds: 10
+            httpGet: {path: /health, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 100Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: config
+          configMap: {name: victoriametrics}
+        - name: data
+          emptyDir: {} # lost with the pod, which is fine for a test cluster
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoriametrics
+  namespace: monitoring
+spec:
+  selector: {app: victoriametrics}
+  ports:
+    - {port: 8428, targetPort: http}

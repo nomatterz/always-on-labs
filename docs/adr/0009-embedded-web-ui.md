@@ -1,0 +1,31 @@
+# 9. One small web page embedded in the binary
+
+- Status: Proposed
+- Date: 2026-12-22
+
+## Context
+
+We need to see what the agent found and ask it questions, in every lab, without a separate frontend project.
+
+## Decision
+
+The agent serves one small page with:
+
+- a funnel pane for the last hour (`--history`): how many events were caught, and a funnel of resources with warnings, needing attention, investigated, and with a root cause. Beside each step is what dropped out there. Each part filters the table below it;
+- a table with search: resource, cluster, outcome with its reason, and last seen. Copies of the same pod share one line, so that 100 resources stay readable;
+- an issues pane: how many issues are open now compared to an hour ago, a chart of open issues over that time, and which are new, open or went quiet. An issue is a flagged resource, or all flagged copies of a pod, and is open while its last warning is less than about 15 minutes old;
+- the summary and the notes from the reflection loop in the issues pane ([ADR 6](0006-two-stage-model-pipeline.md));
+- a map pane: the measured service map ([ADR 14](0014-service-map.md)), callers left of what they call, with call rates, failing connections and open issues. Selecting a service shows its connections. The layout is about 100 lines of our own JavaScript, because a graph library would be the only dependency of the page;
+- an issue detail: events, decision verdict, reasoning finding and its tool calls;
+- one chat for all clusters, answered by the reasoning model with the same read-only tools and those of our own MCP server. The button "Look into this" on an issue opens it with that issue. Answers appear while they are written, sent as one JSON object per line. "Talk" holds a spoken conversation in the same chat with a Gemini Live model ([ADR 18](0018-voice.md)). The chat does not get the Kubernetes tools that list the events or pods of all namespaces: one question used 500,000 tokens with them, and old events were taken for the current state.
+
+No UI frameworks: plain HTML, CSS and vanilla JS, embedded with `go:embed`, no build step. We start with this and extend it later.
+
+## Consequences
+
+- One binary and one image contain everything; labs 4 and 5 get the UI for free.
+- Tool calls and verdicts must be stored on the issue, not only logged.
+- Event, model and tool text is untrusted, so the page inserts it as text, never as HTML.
+- No authentication is planned. The page shows cluster data and the chat spends model tokens, so it is only served on this Mac, at `localhost` or `triage.localhost`. The agent refuses other host names and requests from other websites, and a NetworkPolicy lets in only the gateway. Other pods could still come through the gateway ([ADR 13](0013-platform.md)).
+- The table shows the resource, such as a pod, and not its service. An Event does not name the service, and the agent's account can only read events.
+- Chats live in the browser tab and are lost when it is closed.

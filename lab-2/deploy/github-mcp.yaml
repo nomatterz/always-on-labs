@@ -1,0 +1,64 @@
+---
+# github-mcp-server: the read-only GitHub tools of the reasoning model. It holds
+# no token: the agent sends its own with each request.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: github-mcp
+  namespace: triage
+spec:
+  selector:
+    matchLabels: {app: github-mcp}
+  template:
+    metadata:
+      labels: {app: github-mcp}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: server
+          image: ghcr.io/github/github-mcp-server:v2.4.1
+          args:
+            - http
+            - --read-only
+            - --tools=search_repositories,list_releases,get_latest_release,get_release_by_tag,list_tags,get_file_contents
+          ports:
+            - {name: http, containerPort: 8082}
+          readinessProbe:
+            initialDelaySeconds: 3 # a failed probe is a Warning, which the agent would triage
+            tcpSocket: {port: http}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: github-mcp
+  namespace: triage
+spec:
+  selector: {app: github-mcp}
+  ports:
+    - {port: 8082, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: github-mcp
+  namespace: triage
+spec:
+  podSelector:
+    matchLabels: {app: github-mcp}
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: triage-agent}
+      ports:
+        - port: http

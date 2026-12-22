@@ -1,0 +1,4 @@
+.env
+agent.kubeconfig
+bin/
+.DS_Store

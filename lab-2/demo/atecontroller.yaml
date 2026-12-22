@@ -1,0 +1,17 @@
+# The lab 2 task: a substrate controller with an image version that was never
+# released. The agent should find the correct one.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ate-controller
+  namespace: default
+spec:
+  selector:
+    matchLabels: {app: ate-controller}
+  template:
+    metadata:
+      labels: {app: ate-controller}
+    spec:
+      containers:
+        - name: ate-controller
+          image: ghcr.io/agent-substrate/substrate/atecontroller:v1.0.2

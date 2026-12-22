@@ -1,0 +1,149 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/rs/zerolog"
+
+	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
+)
+
+const question = `{"Resource":{"Cluster":"a","Namespace":"default","Kind":"Pod","Name":"web"},"Chat":["why?"]}`
+
+func TestPageIsServed(t *testing.T) {
+	expect(t, request("GET", "/", ""), 200, "<!doctype html>")
+}
+
+func TestIssuesAreListed(t *testing.T) {
+	expect(t, request("GET", "/api/issues", ""), 200, `"Name":"web"`)
+}
+
+func TestConnectionsAreListed(t *testing.T) {
+	expect(t, request("GET", "/api/issues", ""), 200, `"Server":{"Cluster":"a","Namespace":"default","Name":"db"}`)
+}
+
+func TestIssueNamesItsService(t *testing.T) {
+	expect(t, request("GET", "/api/issues", ""), 200, `"On":{"Cluster":"a","Namespace":"default","Name":"web"}`)
+}
+
+func TestChatReturnsAnswer(t *testing.T) {
+	expect(t, request("POST", "/api/chat", question), 200, "answer to why?")
+}
+
+func TestChatAboutUnknownIssueIsNotFound(t *testing.T) {
+	expect(t, request("POST", "/api/chat", strings.Replace(question, "web", "other", 1)), 404, "")
+}
+
+func TestChatShowsModelError(t *testing.T) {
+	expect(t, request("POST", "/api/chat", strings.Replace(question, "why?", "fail", 1)), 200, `{"Error":"No answer: model is down"}`)
+}
+
+func TestChatNeedsNoIssue(t *testing.T) {
+	expect(t, request("POST", "/api/chat", `{"Chat":["what is broken?"]}`), 200, "answer about all")
+}
+
+func TestUnfinishedAnswerIsSent(t *testing.T) {
+	expect(t, request("POST", "/api/chat", question), 200, `{"Text":"half an ans"}`)
+}
+
+func TestOtherSitesCannotChat(t *testing.T) {
+	req := request("POST", "/api/chat", question)
+	req.Header.Set("Origin", "https://evil.example")
+	expect(t, req, 403, "")
+}
+
+func TestOtherHostNamesAreRefused(t *testing.T) {
+	req := request("GET", "/api/issues", "")
+	req.Host = "evil.example:8090"
+	expect(t, req, 403, "")
+}
+
+func TestNamesBelowLocalhostAreServed(t *testing.T) {
+	req := request("GET", "/api/issues", "")
+	req.Host = "triage.localhost"
+	expect(t, req, 200, "")
+}
+
+func request(method, path, body string) *http.Request {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = "localhost:8090"
+	return req
+}
+
+func TestSpeechIsAnswered(t *testing.T) {
+	conn := dial(t)
+	_ = conn.Write(t.Context(), websocket.MessageText, []byte(`{"Rate":16000}`))
+	_ = conn.Write(t.Context(), websocket.MessageBinary, []byte("hello"))
+	if kind, got, err := conn.Read(t.Context()); kind != websocket.MessageBinary || string(got) != "echo hello" {
+		t.Errorf("got %v %q %v", kind, got, err)
+	}
+}
+
+func TestVoiceAboutUnknownIssueShowsError(t *testing.T) {
+	conn := dial(t)
+	_ = conn.Write(t.Context(), websocket.MessageText, []byte(`{"Rate":16000,"Resource":{"Name":"other"}}`))
+	if _, got, err := conn.Read(t.Context()); !strings.Contains(string(got), "no longer exists") {
+		t.Errorf("got %q %v", got, err)
+	}
+}
+
+func TestOtherSitesCannotTalk(t *testing.T) {
+	req := request("GET", "/api/voice", "")
+	for name, value := range map[string]string{"Origin": "https://evil.example", "Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="} {
+		req.Header.Set(name, value)
+	}
+	expect(t, req, 403, "")
+}
+
+// dial connects to an agent that repeats what it hears.
+func dial(t *testing.T) *websocket.Conn {
+	t.Helper()
+	talk := func(_ context.Context, _ *store.Record, _ []string, _ int, microphone <-chan []byte, say func(store.Spoken)) error {
+		say(store.Spoken{Audio: append([]byte("echo "), <-microphone...)})
+		return nil
+	}
+	srv := httptest.NewServer(Handler(store.New(time.Hour), &usage.Counter{}, nil, talk, zerolog.Nop()))
+	t.Cleanup(srv.Close)
+	conn, _, err := websocket.Dial(t.Context(), srv.URL+"/api/voice", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	return conn
+}
+
+func expect(t *testing.T, req *http.Request, status int, body string) {
+	t.Helper()
+	records := store.New(time.Hour)
+	ctx, cancel := context.WithCancel(t.Context())
+	records.Map = servicemap.New(func(context.Context) ([]servicemap.Connection, error) {
+		cancel() // read once
+		return []servicemap.Connection{{Client: servicemap.Service{Cluster: "a", Namespace: "default", Name: "web"}, Server: servicemap.Service{Cluster: "a", Namespace: "default", Name: "db"}}}, nil
+	}, nil)
+	records.Map.Run(ctx, zerolog.Nop())
+	records.Add(store.Resource{Cluster: "a", Namespace: "default", Kind: "Pod", Name: "web"}, store.Warning{Reason: "BackOff", Count: 1})
+	answer := func(_ context.Context, about *store.Record, chat []string, progress func(text, toolCall string)) (store.Finding, error) {
+		if chat[0] == "fail" {
+			return store.Finding{}, errors.New("model is down")
+		}
+		if about == nil {
+			return store.Finding{Text: "answer about all"}, nil
+		}
+		progress("half an ans", "")
+		return store.Finding{Text: "answer to " + chat[0]}, nil
+	}
+	w := httptest.NewRecorder()
+	Handler(records, &usage.Counter{}, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
+	if w.Code != status || !strings.Contains(w.Body.String(), body) {
+		t.Errorf("got %d %s, want %d with %q", w.Code, w.Body, status, body)
+	}
+}

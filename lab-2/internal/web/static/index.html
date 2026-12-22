@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cluster triage</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="voice.js" defer></script>
+  <script src="map.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <a href="#">cluster-triage</a>
+    <nav>
+      <a href="#" id="to-funnel">Funnel</a>
+      <a href="#issues" id="to-issues">Issues</a>
+      <a href="#map" id="to-map">Map</a>
+      <a href="#chat" id="to-chat">Chat</a>
+      <a href="#usage" id="to-usage">Usage</a>
+    </nav>
+    <span id="clusters"></span>
+    <span id="connection" role="status">connecting</span>
+  </header>
+  <main id="overview">
+    <h1 id="events"></h1>
+    <div id="funnel"></div>
+    <div id="trend" hidden>
+      <p id="change"></p>
+      <section id="health" aria-label="Summary"></section>
+      <div id="chart" role="img"></div>
+      <div id="axis" class="muted"><span id="from"></span><span>now</span></div>
+    </div>
+    <div class="bar-row">
+      <h2 id="table-title"></h2>
+      <input id="search" type="search" placeholder="Search name, namespace, cause" aria-label="Search resources">
+    </div>
+    <div id="table"></div>
+  </main>
+  <main id="map" hidden>
+    <div class="bar-row">
+      <h1 id="map-title"></h1>
+      <p class="muted" id="legend"><span>callers left, what they need right</span><span class="flagged">open issue</span><span class="bad">high severity, or 5% or more of calls fail</span><span class="idle">no calls now</span></p>
+    </div>
+    <div id="canvas"><svg aria-hidden="true"></svg><nav aria-label="Services"></nav></div>
+    <section id="service" aria-live="polite"></section>
+  </main>
+  <main id="chat" hidden>
+    <div class="bar-row">
+      <h1>Ask about the cluster</h1>
+      <button id="clear" type="button">New chat</button>
+    </div>
+    <div id="messages" role="log"></div>
+    <form>
+      <p id="about" hidden>About <strong></strong> <button type="button" aria-label="Ask about the whole cluster instead">remove</button></p>
+      <input name="question" aria-label="Your question" placeholder="What is broken right now?" autocomplete="off" required>
+      <button>Ask</button>
+      <button id="talk" type="button">Talk</button>
+    </form>
+  </main>
+  <main id="usage" hidden>
+    <h1>Model usage</h1>
+    <p class="muted">Counted since midnight UTC, or since the agent started. The limits are our own, set with --model-limits.</p>
+    <div id="models"></div>
+  </main>
+  <main id="detail" hidden>
+    <a id="back">&lt; Back</a>
+    <article id="issue"></article>
+  </main>
+</body>
+</html>

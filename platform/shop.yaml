@@ -1,0 +1,48 @@
+# Helm values for the OpenTelemetry demo, a web shop of about 20 services:
+# https://opentelemetry.io/docs/demo/
+# Only the application: the monitoring is ours, in monitoring/.
+jaeger: {enabled: false}
+prometheus: {enabled: false}
+grafana: {enabled: false}
+opensearch: {enabled: false}
+
+# The services report about themselves, and some crash if they cannot. The collector
+# throws it all away: Beyla watches them from outside, as any application.
+opentelemetry-collector:
+  mode: deployment
+  image: {repository: otel/opentelemetry-collector}
+  command: {extraArgs: []}
+  presets:
+    hostMetrics: {enabled: false}
+    kubernetesAttributes: {enabled: false}
+    kubeletMetrics: {enabled: false}
+    clusterMetrics: {enabled: false}
+    annotationDiscovery: {metrics: {enabled: false}}
+  extraVolumes: []
+  extraVolumeMounts: []
+  alternateConfig:
+    extensions:
+      health_check: {endpoint: "0.0.0.0:13133"}
+    receivers:
+      otlp: {protocols: {http: {endpoint: "0.0.0.0:4318"}}}
+    exporters:
+      nop: {}
+    service:
+      extensions: [health_check]
+      pipelines:
+        traces: {receivers: [otlp], exporters: [nop]}
+        metrics: {receivers: [otlp], exporters: [nop]}
+        logs: {receivers: [otlp], exporters: [nop]}
+
+components:
+  # Helpers for the demo's own monitoring.
+  telemetry-docs: {enabled: false}
+  opamp-server: {enabled: false}
+  # The AI assistant, which needs a language model of its own. The artificial
+  # traffic still asks it at times, so a few requests always fail.
+  agent: {enabled: false}
+  chatbot: {enabled: false}
+  mcp: {enabled: false}
+  load-generator:
+    envOverrides:
+      - {name: LOCUST_BROWSER_TRAFFIC_ENABLED, value: "false"} # real browsers need much memory
