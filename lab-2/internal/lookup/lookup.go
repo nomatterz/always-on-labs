@@ -33,6 +33,11 @@ const (
 type status struct {
 	Phase      string
 	Conditions []metav1.Condition
+
+	// Pods that are wanted and ready. Some kinds have no conditions, only these.
+	Wanted                     *int `json:"-"` // nil if it has no pods
+	ReadyReplicas, NumberReady int
+	DesiredNumberScheduled     *int
 }
 
 // StateOf returns the state of an object of any kind, according to its status.
@@ -58,6 +63,10 @@ func StateOf(ctx context.Context, client kubernetes.Interface, apiVersion, kind,
 		return Broken, nil
 	case len(s.Conditions) > 0 || s.Phase == "Bound":
 		return Healthy, nil
+	case s.Wanted != nil && s.ReadyReplicas+s.NumberReady >= *s.Wanted:
+		return Healthy, nil
+	case s.Wanted != nil:
+		return Broken, nil
 	}
 	return Unknown, nil
 }
@@ -86,8 +95,12 @@ func get(ctx context.Context, client kubernetes.Interface, apiVersion, kind, nam
 	if err != nil {
 		return nil, s, err
 	}
-	var object struct{ Status status }
+	var object struct {
+		Spec   struct{ Replicas *int }
+		Status status
+	}
 	err = json.Unmarshal(raw, &object)
+	object.Status.Wanted = cmp.Or(object.Spec.Replicas, object.Status.DesiredNumberScheduled) // the latter is of a DaemonSet
 	return raw, object.Status, err
 }
 

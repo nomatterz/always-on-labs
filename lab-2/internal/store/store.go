@@ -60,6 +60,14 @@ func (s *Store) Add(res Resource, w Warning) Record {
 	s.events = append(s.events, Event{res, w})
 	s.events = s.events[max(0, len(s.events)-maxEvents):]
 	r, known := s.records[res]
+	r.Activity = addActivity(r.Activity, w, oldest)
+	// Kubernetes adds a warning to an event of hours ago if it is the same. That is a new problem,
+	// not one that lasted since then.
+	//
+	// shortcut: by the average, so two bursts count as one problem; keep the time of each repeat if that matters.
+	if w.LastSeen.Sub(w.FirstSeen) > openFor*time.Duration(max(1, w.Count-1)) {
+		w.FirstSeen = w.LastSeen
+	}
 	r.Resource, r.Group, r.Workload = res, res.Group().Name, res.Workload()
 	if !known || w.FirstSeen.Before(r.since) {
 		r.since = w.FirstSeen
@@ -72,7 +80,6 @@ func (s *Store) Add(res Resource, w Warning) Record {
 	if w.LastSeen.After(r.Resolved) {
 		r.Resolved, r.Resolution = time.Time{}, ""
 	}
-	r.Activity = addActivity(r.Activity, w, oldest)
 	r.Count += w.Count
 	r.Warnings = slices.Clone(r.Warnings) // records already handed out must not change
 	i := slices.IndexFunc(r.Warnings, func(old Warning) bool { return old.Reason == w.Reason })

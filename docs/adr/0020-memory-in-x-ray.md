@@ -24,6 +24,8 @@ Facts about an issue are protected for 12 hours after its last warning (`--refle
 
 An investigation starts with the facts about its workload, why its containers stopped, the patterns with it, up to five earlier issues, and the latest issue of the last day of each service that it calls. The live map says where to look, the memory what happened there. The model needs no calls to fetch these. If the reasoner runs in a sandbox ([ADR 11](0011-lab-4-in-cluster-and-ax.md)), the watcher sends them along with the job, and stays the only one that saves. The model can also search with `recall` and `search_graph`. It gets no tool that writes ([ADR 8](0008-read-only-mcp-tools.md)).
 
+Kubernetes forgets events after an hour, so after a restart the agent can see only the end of an issue. An issue that overlaps a saved one of the same resource continues it, and one that is over and has no new warnings is left as it is. A repeat after more than 15 minutes of silence on average is a new issue, as Kubernetes adds it to an event of hours ago.
+
 x-ray returns at most 20 entries per search, or 100 previews. So our code does not search: it reads the list of problems once, at its start, and the list says which other entries to read. The page shows the list as "earlier issues", so people know what the agent knows, and its chart counts them. It reads the facts about an issue when someone opens it.
 
 We run x-ray's tenant memory server, where each agent has its own memory and token. `make xray` creates both with two calls to x-ray's admin tools. x-ray is optional: `--xray-mcp-url`, with the token in `XRAY_TOKEN`. While it is down, the agent works without it.

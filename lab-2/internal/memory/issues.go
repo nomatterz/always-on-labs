@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
@@ -21,22 +23,35 @@ const (
 // saved is what was saved about the current issues, by name of the entry.
 type saved struct {
 	states   map[string]string
-	seen     map[string][]string // it can be over before the issue is
-	warnings map[string]int      // when the facts were looked up
+	seen     map[string][]string  // it can be over before the issue is
+	warnings map[string]int       // when the facts were looked up
+	over     map[string]int       // warnings of an issue that had ended before a restart
+	before   map[string]issueHead // what was saved before a restart
 }
 
-func newSaved() saved { return saved{map[string]string{}, map[string][]string{}, map[string]int{}} }
+func newSaved() saved {
+	return saved{map[string]string{}, map[string][]string{}, map[string]int{}, map[string]int{}, map[string]issueHead{}}
+}
 
 func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) {
 	current := map[string]bool{}
 	for _, i := range issues {
+		if err := m.loadList(ctx, i.Cluster); err != nil { // or the new list would lack the old issues
+			m.log.Warn().Err(err).Msg("cannot read the memory, will retry")
+			continue
+		}
+		i = m.continued(i)
 		name, res := issueName(i), resource(i)
 		current[name] = true
+		if warnings, over := s.over[name]; over && warnings == i.Warnings {
+			continue
+		}
 		if _, known := s.states[name]; !known { // it can be from before a restart
-			text, err := m.xray.Read(ctx, i.Cluster, name)
-			if err == nil {
-				err = m.loadList(ctx, i.Cluster) // or the new list would lack the old issues
+			if _, checked := s.over[name]; !checked && m.ended(i) {
+				s.over[name] = i.Warnings
+				continue
 			}
+			text, err := m.xray.Read(ctx, i.Cluster, name)
 			if err != nil {
 				m.log.Warn().Err(err).Msg("cannot read the memory, will retry")
 				continue
@@ -44,10 +59,13 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 			if _, lines, ok := strings.Cut(text, seen); ok {
 				s.seen[name] = strings.Split(strings.TrimSpace(lines), "\n")
 			}
+			s.before[name] = parseHead(text)
 		}
+		warnings := i.Warnings // that this process knows of
+		i = s.before[name].addTo(i)
 		lines := failingCalls(i)
-		if s.warnings[name] != i.Warnings { // only new warnings are a reason to ask Kubernetes
-			s.warnings[name] = i.Warnings
+		if s.warnings[name] != warnings { // only new warnings are a reason to ask Kubernetes
+			s.warnings[name] = warnings
 			for _, object := range i.Resources[:min(3, len(i.Resources))] { // copies of a pod mostly fail alike
 				res.Name = object
 				lines = append(lines, m.lookUp(ctx, res, i.APIVersion)...)
@@ -86,6 +104,42 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 	maps.DeleteFunc(s.states, func(name, _ string) bool { return !current[name] })
 	maps.DeleteFunc(s.seen, func(name string, _ []string) bool { return !current[name] })
 	maps.DeleteFunc(s.warnings, func(name string, _ int) bool { return !current[name] })
+	maps.DeleteFunc(s.over, func(name string, _ int) bool { return !current[name] })
+	maps.DeleteFunc(s.before, func(name string, _ issueHead) bool { return !current[name] })
+}
+
+// issueHead is what Kubernetes warned about, as issueText writes it.
+type issueHead struct {
+	warnings       int
+	reasons, notes []string
+}
+
+var headLine = regexp.MustCompile(`: Kubernetes warned (\d+) times from `)
+
+func parseHead(text string) (h issueHead) {
+	head, _, _ := strings.Cut(text, seen)
+	if found := headLine.FindStringSubmatch(head); found != nil {
+		h.warnings, _ = strconv.Atoi(found[1]) // digits
+	}
+	for line := range strings.Lines(head) {
+		reason, note, ok := strings.Cut(strings.TrimSuffix(line, "\n"), ": ")
+		if reason, isReason := strings.CutPrefix(reason, "- "); ok && isReason {
+			h.reasons, h.notes = append(h.reasons, reason), append(h.notes, note)
+		}
+	}
+	return h
+}
+
+// addTo returns i with what Kubernetes has forgotten since, as it keeps events for an hour only.
+func (h issueHead) addTo(i store.Issue) store.Issue {
+	i.Warnings = max(i.Warnings, h.warnings)
+	i.Reasons, i.Notes = slices.Clone(i.Reasons), slices.Clone(i.Notes)
+	for n, reason := range h.reasons {
+		if !slices.Contains(i.Reasons, reason) {
+			i.Reasons, i.Notes = append(i.Reasons, reason), append(i.Notes, h.notes[n])
+		}
+	}
+	return i
 }
 
 func issueText(i store.Issue, lines []string) string {

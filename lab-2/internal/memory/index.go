@@ -136,6 +136,27 @@ func newestFirst(byName map[string]Entry) []Entry {
 	return entries
 }
 
+// continued returns i with the start of the listed issue that it is part of, as that can be
+// longer ago than what Kubernetes still knows after a restart.
+func (m *Memory) continued(i store.Issue) store.Issue {
+	now := entryOf(i)
+	for _, e := range m.issuesOf(i.Cluster, now.Resource) {
+		if !e.First.After(now.Last) && !now.First.After(e.Last) {
+			i.FirstSeen = e.First // the last one is the oldest
+		}
+	}
+	return i
+}
+
+// ended reports whether i is on the list with its end, and had no warning since.
+func (m *Memory) ended(i store.Issue) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := entryOf(i)
+	e := m.entries[i.Cluster][now.name()]
+	return e.End != "" && !now.Last.After(e.Last)
+}
+
 // issuesOf returns the listed issues of a resource, the newest first.
 func (m *Memory) issuesOf(cluster, resource string) []Entry {
 	m.mu.Lock()
@@ -148,7 +169,7 @@ func (m *Memory) issuesOf(cluster, resource string) []Entry {
 func (m *Memory) Earlier(current []store.Issue) []Entry {
 	now := map[string]bool{}
 	for _, i := range current {
-		now[i.Cluster+" "+issueName(i)] = true
+		now[i.Cluster+" "+issueName(m.continued(i))] = true
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

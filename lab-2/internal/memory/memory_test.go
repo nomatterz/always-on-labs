@@ -152,6 +152,59 @@ func TestKubernetesIsOnlyAskedAfterNewWarning(t *testing.T) {
 	}
 }
 
+func TestEndedIssueIsLeftAloneAfterRestart(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	i.Warnings, i.State, i.Resolution = 1, store.Resolved, "Pod db-0 is healthy again"
+	save(m, i)
+	m = restarted(m)
+	var requests atomic.Int32
+	m.clusters = failedPod(t, &requests)
+	save(m, i)
+	if requests.Load() != 0 {
+		t.Errorf("asked Kubernetes %d times, want 0", requests.Load())
+	}
+}
+
+func TestEndedIssueIsSavedAgainAfterNewWarning(t *testing.T) {
+	m, s := newMemory(fakeXRay(t)), newSaved()
+	i := quiet("db-0", monday)
+	i.Warnings, i.State, i.Resolution = 1, store.Resolved, "Pod db-0 is healthy again"
+	save(m, i)
+	m.saveIssues(t.Context(), []store.Issue{i}, s) // as after a restart
+	i.Warnings, i.State, i.Resolution, i.LastSeen = 2, store.Open, "", i.LastSeen.Add(time.Minute)
+	m.saveIssues(t.Context(), []store.Issue{i}, s)
+	if got := m.Earlier(nil); len(got) != 1 || got[0].End != "" {
+		t.Errorf("got %+v, want one that is not over", got)
+	}
+}
+
+func TestIssueGoesOnWhenKubernetesForgotItsStart(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	save(m, i)
+	i.FirstSeen, i.LastSeen = i.FirstSeen.Add(30*time.Minute), i.LastSeen.Add(30*time.Minute)
+	save(restarted(m), i)
+	m = restarted(m)
+	_ = m.loadList(t.Context(), "a")
+	if got := m.Earlier(nil); len(got) != 1 || !got[0].First.Equal(monday.Truncate(time.Minute)) || !got[0].Last.Equal(i.LastSeen.Truncate(time.Minute)) {
+		t.Errorf("got %+v, want one from the first start to the last warning", got)
+	}
+}
+
+func TestForgottenWarningIsKept(t *testing.T) {
+	url := fakeXRay(t)
+	i := quiet("db-0", monday)
+	i.Warnings = 9
+	save(newMemory(url), i)
+	i.Warnings, i.Reasons, i.Notes = 1, []string{"BackOff"}, []string{"restarting"}
+	save(newMemory(url), i)
+	text, _ := newMemory(url).xray.Read(t.Context(), "a", issueName(i))
+	if !strings.Contains(text, "warned 9 times") || !strings.Contains(text, "- Unhealthy: probe failed") || !strings.Contains(text, "- BackOff: restarting") {
+		t.Errorf("got %q, want both reasons and the higher count", text)
+	}
+}
+
 func TestInvestigationGetsFacts(t *testing.T) {
 	m := newMemory(fakeXRay(t))
 	m.clusters = failedPod(t, new(atomic.Int32))

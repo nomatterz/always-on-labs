@@ -304,6 +304,25 @@ func TestCriticalProblemStaysHighWhileItLasts(t *testing.T) {
 	}
 }
 
+func TestRareRepeatIsNewIssue(t *testing.T) {
+	expectStart(t, time.Now().Add(-5*time.Hour), 2, 0)
+}
+
+func TestFrequentRepeatIsSameIssue(t *testing.T) {
+	expectStart(t, time.Now().Add(-5*time.Hour), 60, 5*time.Hour)
+}
+
+// expectStart checks how long an issue lasts whose event was repeated since first.
+func expectStart(t *testing.T, first time.Time, count int, want time.Duration) {
+	t.Helper()
+	s, now := New(time.Hour), time.Now()
+	r := s.Add(Resource{Kind: "Pod", Name: "web"}, Warning{Reason: "Unhealthy", Count: count, FirstSeen: first, LastSeen: now})
+	s.SetVerdict(r, Verdict{Attention: true})
+	if got := s.Issues()[0]; now.Sub(got.FirstSeen).Round(time.Minute) != want {
+		t.Errorf("it started %v ago, want %v", now.Sub(got.FirstSeen), want)
+	}
+}
+
 func TestStartOfIssueStaysWhenItsFirstPodIsDropped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, start := New(time.Hour), time.Now()

@@ -38,6 +38,7 @@ func (m *Memory) Investigate(next pipeline.InvestigateFunc, issues func() []stor
 
 		earlier := m.issuesOf(r.Cluster, resourceName(r.Resource))
 		for _, i := range issues() {
+			i = m.continued(i)
 			earlier = slices.DeleteFunc(earlier, func(e Entry) bool { return e.Cluster == i.Cluster && e.name() == issueName(i) })
 		}
 		r.Earlier = m.patternsOf(r.Cluster, resourceName(r.Resource))

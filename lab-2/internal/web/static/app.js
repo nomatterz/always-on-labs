@@ -613,7 +613,7 @@ function showIssue() {
     if (f.Source !== r.Name) finding.append(el("p", "note", `Found on ${f.Source}, another copy or run with the same warnings.`));
   } else {
     finding.append(el("p", "muted", !r.Verdict ? "Waiting for the first check."
-      : r.Verdict.Attention ? (r.Verdict.Severity === "high" ? "Investigating. " : "Waits for the reflection loop, because the severity is not high. ") + (r.Reflection ? "The reflection loop says: " + r.Reflection : "")
+      : r.Verdict.Attention ? (r.Verdict.Severity === "high" ? "Investigating. " : "Waits for the next pass of the reflection loop, because the severity is not high. " + (health.failure ? "The last pass failed and will be repeated. " : "")) + (r.Reflection ? "The reflection loop says: " + r.Reflection : "")
       : "Not investigated, because it does not need attention. " + why(r)));
   }
   if (flagged(r) && f && r.Reflection) finding.append(el("p", "note", "The reflection loop says: " + r.Reflection));
