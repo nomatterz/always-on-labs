@@ -1,0 +1,99 @@
+# The agent
+
+An always-on agent that watches Kubernetes clusters, picks out the warnings that matter, and finds their cause. It only reads: it explains a problem and suggests a fix, but never changes anything.
+
+## How it works
+
+![Watch, decide, investigate, reflect: how a warning becomes a finding](../docs/images/pipeline.svg)
+
+1. **Watch.** It receives the Warning events of the clusters and keeps one record per resource.
+2. **Decide.** A decision model and fixed rules set the severity. It is a system one model: made for quick, cheap decisions, not for reasoning.
+3. **Investigate.** For high severity, a reasoning model looks for the cause at once, and for the others when you click "Investigate".
+4. **Reflect.** From time to time the reasoning model reviews all past and open issues together. It finds patterns, and says what matters most now.
+
+The [decision records](../docs/adr/README.md) say why. For more detail, open these in a browser:
+
+- [logic.html](logic.html): the full flow with all rules
+- [memory.html](memory.html): what it remembers, and how that helps
+- [interfaces.html](interfaces.html): the parts that can be replaced
+
+## Run
+
+Start the [platform](../platform/README.md) first. Then put your keys in `agent/.env`, which Git ignores:
+
+```
+GEMINI_API_KEY=...
+GITHUB_TOKEN=...
+```
+
+For `GITHUB_TOKEN`, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to "Public repositories (read-only)" and no other permissions. Without it, the agent has no GitHub tools.
+
+There are three ways to deploy it, each with more than the one before:
+
+| Command | What you get |
+|---|---|
+| `make deploy` | The agent in one pod, and its two MCP servers |
+| `make memory` | Also a memory in x-ray |
+| `make watcher` | Also its reasoner in two sandboxes that sleep until there is work |
+
+Then open the page with `make ui`. `make` lists all other commands.
+
+## The web page
+
+http://triage.localhost only works on this Mac.
+
+| Pane | What it shows |
+|---|---|
+| **Activity** | What each part of the agent did in the last hour |
+| **Issues** | Whether things get better or worse, and what matters most now |
+| **Events** | The last 500 warning events, and what the agent did about each |
+| **Map** | Which service calls which, measured from real traffic |
+| **Chat** | Answers questions such as "what is broken right now?", also spoken |
+| **Usage** | Requests and tokens of each model, next to their limits |
+
+An issue has a severity, which decides what happens:
+
+| Severity | Which problems | Investigated |
+|---|---|---|
+| High | Ongoing ones of a node, in a critical namespace, of at least 5 pods in one namespace, or that affect users or other services | At once |
+| Medium | Others that need attention | When you click "Investigate" |
+| Low | No action needed | When you click "Investigate" |
+
+It is **resolved** once Kubernetes says that the resource is gone, or healthy and without warnings for 2 minutes. If the resource does not report its health, the issue **went quiet** 15 minutes after its last warning.
+
+Every prompt, tool call and token of the agent is at http://phoenix.localhost, in the project `triage-agent`.
+
+## For other agents
+
+The agent is also a read-only MCP server, at http://triage.localhost/mcp. Its tools are `get_issues`, `get_events`, `get_health`, `get_services`, `get_dependencies`, `get_usage` and `get_version`.
+
+## Settings
+
+`go run ./cmd/agent -h` lists all settings. Each flag can also be set by an env var of the same name in capitals, such as `LOG_LEVEL` for `--log-level`. In the cluster, put env vars in `.env` and deploy again. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there. The models and API keys of the sandboxes are in [deploy/ax/task.yaml](deploy/ax/task.yaml).
+
+| To change | Set |
+|---|---|
+| The models | `--decision-model`, `--investigation-model` (also for the chat), `--reflection-model` |
+| The provider of the reasoning model | `--reasoning-provider=openai` with `--reasoning-base-url`, for any OpenAI-compatible endpoint. The model must support tool calls |
+| The provider of the decision model | `--decision-provider=openai` with `--decision-base-url`, for an endpoint with OpenAI's Decisions API. A chat model cannot take its place |
+| Their keys | `--reasoning-api-key-env`, `--decision-api-key-env`: the name of the env var with the key |
+| What is of high severity | `--critical-namespaces`, `--blast-radius` |
+| The clusters | The `clusters` kubeconfig in [deploy/agent.yaml](deploy/agent.yaml). Move it to a Secret if it will hold tokens |
+| The cost of one investigation or question | `--reasoning-max-tool-calls`, `--reasoning-max-model-calls`, `--reasoning-max-tool-result` |
+| The use of each model | `MODEL_LIMITS`, such as `gemini-3.5-flash-lite=rpm:10,tpm:200000,rpd:500`: requests and tokens per minute, and requests per day. `*` stands for all other models |
+
+The free tier of Gemini has [its own limits](https://aistudio.google.com/rate-limit). On 23 December 2026 it allowed 500 requests a day for `gemini-3.5-flash-lite`, the default, and 20 for `gemini-4-hydrogen`. An investigation takes about 3. The agent forgets its counts and findings when it restarts, so each deployment investigates open problems of high severity again.
+
+## Key limitations
+
+| Limitation | Why |
+|---|---|
+| It only notices problems that cause a Warning event | [ADR 2](../docs/adr/0002-event-trigger.md) |
+| "Resolved" and "went quiet" do not prove a fix | [ADR 2](../docs/adr/0002-event-trigger.md) |
+| Problems of medium and low severity are only investigated when someone clicks "Investigate" | [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) |
+| It recommends fixes but cannot apply them | [ADR 8](../docs/adr/0008-read-only-mcp-tools.md) |
+| What it reads, including pod logs, goes to the model provider. On Gemini's free tier, Google also uses it to improve its products | [ADR 8](../docs/adr/0008-read-only-mcp-tools.md) |
+| The web page has no login, so it is only for a local test cluster | [ADR 9](../docs/adr/0009-embedded-web-ui.md) |
+| The map only shows connections used in the last 24 hours | [ADR 14](../docs/adr/0014-service-map.md) |
+| Voice works only with Gemini, in Chrome, and while everything runs in one pod | [ADR 18](../docs/adr/0018-voice.md) |
+| A restart loses its findings; the memory keeps the facts | [ADR 20](../docs/adr/0020-memory-in-x-ray.md) |
