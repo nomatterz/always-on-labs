@@ -202,7 +202,7 @@ const investigatePrompt = `The input summarizes the Warning events of one Kubern
 The tools are read-only and already point at the right cluster.
 If the resource is a pod that something else made, such as a Deployment, StatefulSet, DaemonSet or Job, investigate that workload. The pod can be gone by now. The name of a Deployment is that of its pods without the last two parts. Look at a pod that exists only for what the workload does not show, such as logs. Suggest a fix for the workload, not for the pod.
 ` + toolRules + `Use the tools to find the root cause of the warnings.
-If an image cannot be pulled, check whether its version was released, and name one that was. Prefer the version that the rest of the same product runs in this cluster, then the closest stable release, and say why you chose it.
+If an image cannot be pulled and the facts show the one that ran before, suggest that one and do not look for releases. Otherwise check whether its version was released, and name one that was. Prefer the version that the rest of the same product runs in this cluster, then the closest stable release, and say why you chose it.
 Finish by calling submit_finding exactly once, in plain text and at most 120 words in all:
 - root_cause: only what the evidence shows. Leave it empty if you did not find it.
 - evidence: what you saw. If the resource is healthy now, say so. If you are not sure, say what is missing.

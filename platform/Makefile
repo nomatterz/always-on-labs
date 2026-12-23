@@ -4,7 +4,7 @@ HELM    := helm --kube-context kind-$(CLUSTER) upgrade --install
 AX      := $(HOME)/.ax/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help all tools axtools up cache gateway deploy xray ax studio map load flag shop pause resume status stop start down
+.PHONY: help all tools axtools up cache registry gateway deploy xray ax studio map load flag shop pause resume status stop start down
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / {printf "%-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -30,6 +30,10 @@ cache: # Used by up: keeps the images of one registry outside the cluster
 	docker start cache-$(REGISTRY) 2>/dev/null || docker run -d --name cache-$(REGISTRY) --network kind --restart unless-stopped \
 		-v cache-$(REGISTRY):/var/lib/registry -e REGISTRY_PROXY_REMOTEURL=$(URL) -e REGISTRY_PROXY_TTL=0 \
 		-e OTEL_TRACES_EXPORTER=none registry:3.1.5
+
+registry: # Used by lab 4: AX only runs images from a registry, and Substrate looks for those of localhost in kind-registry
+	docker start kind-registry 2>/dev/null || docker run -d --name kind-registry --network kind --restart unless-stopped \
+		-p 127.0.0.1:5001:5000 -v kind-registry:/var/lib/registry -e OTEL_TRACES_EXPORTER=none registry:3.1.5
 
 gateway: ## Deploy agentgateway
 	$(KUBECTL) apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.2/experimental-install.yaml # agentgateway needs the experimental ones
