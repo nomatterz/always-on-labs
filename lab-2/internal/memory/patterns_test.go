@@ -3,11 +3,11 @@ package memory
 import (
 	"context"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/xray"
 )
 
 const first, second = "a shop/Pod/db 2026-12-21 14:05", "a shop/Pod/db 2026-12-22 14:05"
@@ -17,7 +17,7 @@ var often = store.Pattern{Key: "db fails", Text: "db fails every day.", Issues: 
 func TestPatternIsThereAfterRestart(t *testing.T) {
 	m := reflectOn(t, 0, store.Reflection{Patterns: []store.Pattern{often}})
 	records := store.New(time.Hour)
-	if err := newMemory(strings.TrimSuffix(m.url, "/mcp/t/triage")).load(t.Context(), records); err != nil {
+	if err := restarted(m).load(t.Context(), records); err != nil {
 		t.Fatal(err)
 	}
 	if got := records.Health().Patterns; !reflect.DeepEqual(got, []store.Pattern{often}) {
@@ -52,7 +52,7 @@ func TestOldPatternDoesNotDropFacts(t *testing.T) {
 	m := reflectOn(t, 0, store.Reflection{})
 	m.setPatterns([]store.Pattern{often}, store.New(time.Hour))
 	reflectAgain(t, m, store.Reflection{})
-	if facts, _ := m.read(t.Context(), "a", "shop.Pod.db.20261221T1405"); facts == "" {
+	if facts, _ := m.xray.Read(t.Context(), "a", "shop.Pod.db.20261221T1405"); facts == "" {
 		t.Error("they are gone")
 	}
 }
@@ -74,7 +74,7 @@ func TestProtectedFactsAreKept(t *testing.T) {
 
 func TestIssueWithoutFactsStaysListed(t *testing.T) {
 	m := reflectOn(t, 12*time.Hour, store.Reflection{Drop: []string{first, second}})
-	got := listed(t, newMemory(strings.TrimSuffix(m.url, "/mcp/t/triage")))
+	got := listed(t, restarted(m))
 	if len(got) != 2 || !got[0].NoFacts || !got[1].NoFacts {
 		t.Errorf("got %+v, want both without facts", got)
 	}
@@ -90,6 +90,19 @@ func TestNewPastIssueIsDue(t *testing.T) {
 	m := reflectOn(t, 100*365*24*time.Hour, store.Reflection{})
 	save(m, quiet("db-0", monday.AddDate(0, 0, 2)))
 	if !m.Due(store.New(time.Hour)) {
+		t.Error("nothing is due")
+	}
+}
+
+func TestPatternThatWasNotSavedIsDueAgain(t *testing.T) {
+	m := reflectOn(t, 100*365*24*time.Hour, store.Reflection{})
+	records := store.New(time.Hour)
+	m.reviewed = 0
+	_, _ = m.Reflect(func(context.Context, store.ReflectionInput) (store.Reflection, error) {
+		m.xray = xray.New("http://127.0.0.1:1", "") // goes down meanwhile
+		return store.Reflection{Patterns: []store.Pattern{often}}, nil
+	}, records)(t.Context(), store.ReflectionInput{})
+	if !m.Due(records) {
 		t.Error("nothing is due")
 	}
 }
@@ -113,7 +126,7 @@ func expectPatterns(t *testing.T, old []store.Pattern, result store.Reflection) 
 func expectFacts(t *testing.T, want bool, protect time.Duration, result store.Reflection) {
 	t.Helper()
 	m := reflectOn(t, protect, result)
-	facts, err := m.read(t.Context(), "a", "shop.Pod.db.20261221T1405")
+	facts, err := m.xray.Read(t.Context(), "a", "shop.Pod.db.20261221T1405")
 	if err != nil || (facts != "") != want {
 		t.Errorf("got %q and %v, want facts: %t", facts, err, want)
 	}
@@ -123,7 +136,7 @@ func expectFacts(t *testing.T, want bool, protect time.Duration, result store.Re
 func reflectOn(t *testing.T, protect time.Duration, result store.Reflection) *Memory {
 	t.Helper()
 	m := newMemory(fakeXRay(t))
-	m.Protect = protect
+	m.protect = protect
 	save(m, quiet("db-0", monday), quiet("db-0", monday.AddDate(0, 0, 1)))
 	reflectAgain(t, m, result)
 	return m

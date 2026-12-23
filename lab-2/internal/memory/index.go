@@ -23,7 +23,7 @@ type Entry struct {
 }
 
 func (e Entry) name() string { // as issueName
-	return valid(strings.ReplaceAll(e.Resource, "/", ".") + "." + e.First.Format(startFormat))
+	return strings.ReplaceAll(e.Resource, "/", ".") + "." + e.First.Format(startFormat)
 }
 
 func entryOf(i store.Issue) Entry {
@@ -100,7 +100,7 @@ func (m *Memory) loadList(ctx context.Context, cluster string) error {
 	if loaded {
 		return nil
 	}
-	text, err := m.read(ctx, cluster, listName)
+	text, err := m.xray.Read(ctx, cluster, listName)
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func (m *Memory) addToList(ctx context.Context, e Entry) error {
 	m.entries[e.Cluster][e.name()] = e
 	entries := newestFirst(m.entries[e.Cluster])
 	m.mu.Unlock()
-	return m.save(ctx, e.Cluster, listName, e.Cluster+" problematic resources", listText(e.Cluster, entries))
+	return m.xray.Save(ctx, e.Cluster, listName, e.Cluster+" problematic resources", listText(e.Cluster, entries))
 }
 
 func newestFirst(byName map[string]Entry) []Entry {
@@ -162,10 +162,33 @@ func (m *Memory) Earlier(current []store.Issue) []Entry {
 // Facts returns all that is saved about an issue on the list.
 func (m *Memory) Facts(ctx context.Context, e Entry) (string, error) {
 	m.mu.Lock()
-	_, known := m.entries[e.Cluster][e.name()]
+	listed, known := m.entries[e.Cluster][e.name()]
 	m.mu.Unlock()
 	if !known {
 		return "", errors.New("no such issue")
 	}
-	return m.read(ctx, e.Cluster, e.name())
+	return m.factsOf(ctx, listed)
+}
+
+// factsOf returns the facts about an issue, or what the list says if they were dropped.
+func (m *Memory) factsOf(ctx context.Context, e Entry) (string, error) {
+	if e.NoFacts {
+		return e.text(), nil
+	}
+	facts, err := m.xray.Read(ctx, e.Cluster, e.name())
+	if err == nil && facts == "" {
+		facts = e.text()
+	}
+	return facts, err
+}
+
+func (e Entry) id() string { return e.Cluster + " " + e.Resource + " " + e.First.Format(timeFormat) }
+
+// text stands in for the facts once they were dropped.
+func (e Entry) text() string {
+	text := fmt.Sprintf("%s %s: Kubernetes warned from %s until %s UTC (%s).", e.Cluster, e.Resource, e.First.Format(timeFormat), e.Last.Format(timeFormat), strings.Join(e.Reasons, ", "))
+	if e.End != "" {
+		text += " " + e.End + "."
+	}
+	return text
 }

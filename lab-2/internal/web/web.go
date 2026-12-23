@@ -5,7 +5,6 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"errors"
 	"io/fs"
 	"net"
 	"net/http"
@@ -21,7 +20,6 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
-	"github.com/nomatterz/always-on-labs/lab-2/internal/voice"
 )
 
 //go:embed static
@@ -31,11 +29,6 @@ var static embed.FS
 // user and the model. about is what the user is looking at, or nil. progress gets the
 // text so far whenever it grows, and each tool call.
 type AnswerFunc func(ctx context.Context, about *store.Record, chat []string, progress func(text, toolCall string)) (store.Finding, error)
-
-// TalkFunc holds a spoken conversation until ctx ends or the microphone is closed. about
-// and chat are as for AnswerFunc. The microphone gives 16-bit PCM audio with rate samples a
-// second. say gets each part of what the user and the model say.
-type TalkFunc func(ctx context.Context, about *store.Record, chat []string, rate int, microphone <-chan []byte, say func(voice.Part)) error
 
 // Memory knows the saved issues.
 type Memory interface {
@@ -84,50 +77,9 @@ func (c chatRequest) withResource(log zerolog.Logger) zerolog.Logger {
 		Str("kind", c.Resource.Kind).Str("name", c.Resource.Name).Logger()
 }
 
-// readVoiceRequest reads the first message of a spoken conversation. The others are audio.
-func readVoiceRequest(ctx context.Context, conn *websocket.Conn) (chatRequest, error) {
-	var in chatRequest
-	if err := wsjson.Read(ctx, conn, &in); err != nil || in.Rate < 8000 || in.Rate > 192000 {
-		return in, errors.New("invalid voice request")
-	}
-	return in, nil
-}
-
-// converse connects the browser with talk.
-func converse(ctx context.Context, conn *websocket.Conn, in chatRequest, records *store.Store, talk TalkFunc) error {
-	about, ok := in.about(records)
-	if !ok {
-		return errors.New(gone)
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	microphone := make(chan []byte)
-	go func() {
-		defer close(microphone)
-		for {
-			_, audio, err := conn.Read(ctx)
-			if err != nil {
-				return // the user hung up
-			}
-			select {
-			case microphone <- audio:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	return talk(ctx, about, in.Chat, in.Rate, microphone, func(part voice.Part) {
-		// A failed write also ends the reads above, and with them the conversation.
-		if part.Audio != nil {
-			_ = conn.Write(ctx, websocket.MessageBinary, part.Audio)
-			return
-		}
-		_ = wsjson.Write(ctx, conn, part)
-	})
-}
-
-// Handler serves the page and its API. serviceMap can be nil, and so can saved if there is no memory, and talk if there is no voice. It has no login, so it only answers
-// requests made to localhost or a name below it, such as triage.localhost.
+// Handler serves the page and its API. serviceMap can be nil, and so can saved if there is
+// no memory, and talk if there is no voice. It has no login, so it only answers requests
+// made to localhost or a name below it, such as triage.localhost.
 func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, saved Memory, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
 	log = log.With().Str("component", "web").Logger()
 	files, err := fs.Sub(static, "static")

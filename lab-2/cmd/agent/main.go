@@ -37,6 +37,7 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/tracing"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/watcher"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/web"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/xray"
 )
 
 func main() {
@@ -184,8 +185,7 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	var remembered web.Memory
 	var due func() bool
 	if c.reasoning.XRayMCPURL != "" {
-		saved := memory.New(c.reasoning.XRayMCPURL, c.reasoning.XRayToken, clients, log)
-		saved.Protect = c.protectFacts
+		saved := memory.New(xray.New(c.reasoning.XRayMCPURL, c.reasoning.XRayToken), clients, c.protectFacts, log)
 		reflect = saved.Reflect(reflect, records)
 		due = func() bool { return saved.Due(records) }
 		investigate = saved.Investigate(investigate, records.Issues)

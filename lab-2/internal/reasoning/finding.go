@@ -53,3 +53,17 @@ func (r *Reasoner) Investigate(ctx context.Context, rec store.Record) (store.Fin
 	f.RootCause = strings.TrimSpace(got.RootCause) != ""
 	return f, err
 }
+
+const investigatePrompt = `The input summarizes the Warning events of one Kubernetes resource.
+"Service", if given, is its place among the services, measured from real traffic of the last 24 hours: what it calls, what calls it, and how many of those calls fail now. The cause can be in something that it calls.
+"Facts", if given, was read from Kubernetes a moment ago: how the containers stopped, what the Deployment runs, when it changed, and what it ran before. Do not get the pod or the workload again for what it tells. A change shortly before the warnings is a likely cause. It also lists the relations of the service that were ever seen, since when, and how many problems it had.
+"Earlier", if given, lists earlier problems of the same workload. What they have in common with this one is a clue, but find the cause of this one. A line that starts with "Pattern" is what a model saw in them: check it.
+"Dependencies", if given, lists the latest problem of the last day of each service that this one calls. One of the same time can be the cause.
+The tools are read-only and already point at the right cluster.
+If the resource is a pod that something else made, such as a Deployment, StatefulSet, DaemonSet or Job, investigate that workload. The pod can be gone by now. The name of a Deployment is that of its pods without the last two parts. Look at a pod that exists only for what the workload does not show, such as logs. Suggest a fix for the workload, not for the pod.
+` + toolRules + `Use the tools to find the root cause of the warnings.
+If an image cannot be pulled and the facts show the one that ran before, suggest that one and do not look for releases. Otherwise check whether its version was released, and name one that was. Prefer the version that the rest of the same product runs in this cluster, then the closest stable release, and say why you chose it.
+Finish by calling submit_finding exactly once, in plain text and at most 120 words in all:
+- root_cause: only what the evidence shows. Leave it empty if you did not find it.
+- evidence: what you saw. If the resource is healthy now, say so. If you are not sure, say what is missing.
+- suggested_fix: what the engineer should do.`

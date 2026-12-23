@@ -21,6 +21,7 @@ import (
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/xray"
 )
 
 var monday = time.Date(2026, 12, 21, 14, 5, 0, 0, time.UTC)
@@ -209,12 +210,11 @@ func TestProblemsFromBeforeRestartAreCounted(t *testing.T) {
 // expectRelations checks which relations x-ray has of checkout.
 func expectRelations(t *testing.T, url, want string) {
 	t.Helper()
-	m := newMemory(url)
-	var node struct{ Content string }
-	if err := m.call(t.Context(), "get_graph_node", map[string]any{"qn": "mem.triage//memory/a/service.shop.checkout.md::service.shop.checkout"}, &node); err != nil {
+	text, err := newMemory(url).xray.Read(t.Context(), "a", "service.shop.checkout")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, got, _ := strings.Cut(node.Content, "\n"); got != want {
+	if _, got, _ := strings.Cut(text, "\n"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -264,7 +264,12 @@ func failedPod(t *testing.T, requests *atomic.Int32) map[string]kubernetes.Inter
 	return map[string]kubernetes.Interface{"a": kubernetes.NewForConfigOrDie(&rest.Config{Host: server.URL})}
 }
 
-func newMemory(url string) *Memory { return New(url+"/mcp/t/triage", "secret", nil, zerolog.Nop()) }
+func newMemory(url string) *Memory {
+	return New(xray.New(url+"/mcp/t/triage", "secret"), nil, 12*time.Hour, zerolog.Nop())
+}
+
+// restarted returns what the agent knows after a restart.
+func restarted(m *Memory) *Memory { return New(m.xray, nil, m.protect, zerolog.Nop()) }
 
 func quiet(pod string, start time.Time) store.Issue {
 	return store.Issue{Cluster: "a", Namespace: "shop", Kind: "Pod", Name: pod, Resources: []string{pod}, State: store.Quiet,

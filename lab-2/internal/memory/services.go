@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
-	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 )
 
 const (
@@ -43,14 +42,14 @@ func (m *Memory) saveServices(ctx context.Context, connections []servicemap.Conn
 
 func (m *Memory) saveService(ctx context.Context, service servicemap.Service, current []string, now string) error {
 	title := service.Cluster + " " + service.String()
-	name := valid("service." + service.Namespace + "." + service.Name)
+	name := "service." + service.Namespace + "." + service.Name
 	m.mu.Lock()
 	known, loaded := m.services[service]
 	problems := m.problems[service]
 	m.mu.Unlock()
 	if !loaded { // it can be from before a restart
 		var err error
-		if known, err = m.read(ctx, service.Cluster, name); err != nil {
+		if known, err = m.xray.Read(ctx, service.Cluster, name); err != nil {
 			return err
 		}
 		if err = m.loadList(ctx, service.Cluster); err != nil {
@@ -87,7 +86,7 @@ func (m *Memory) saveService(ctx context.Context, service servicemap.Service, cu
 	text := title + " is a service. Its relations, measured from real traffic:\n" + strings.Join(append(slices.Compact(lines), problems), "\n")
 	text = strings.TrimSpace(text)
 	if strings.TrimSpace(known) != text {
-		if err := m.save(ctx, service.Cluster, name, title, text); err != nil {
+		if err := m.xray.Save(ctx, service.Cluster, name, title, text); err != nil {
 			return err
 		}
 		m.log.Info().Str("service", title).Msg("saved")
@@ -116,30 +115,4 @@ func (m *Memory) countProblems(s servicemap.Service) string {
 		reasons = append(reasons, fmt.Sprintf("%s in %d", reason, count[reason]))
 	}
 	return fmt.Sprintf("- problems so far: %d (%s), the last one started %s UTC", len(issues), strings.Join(reasons, ", "), issues[0].First.Format(timeFormat))
-}
-
-// dependencies returns the latest issue of the last day of each service that r calls,
-// those with failing calls first.
-func (m *Memory) dependencies(ctx context.Context, r store.Record) []string {
-	if r.Service == nil {
-		return nil
-	}
-	var found []string
-	for _, called := range r.Service.Calls[:min(10, len(r.Service.Calls))] {
-		namespace, name, _ := strings.Cut(called.Service, "/")
-		issues := m.issuesOf(r.Cluster, namespace+"/Pod/"+name)
-		if len(issues) == 0 || len(found) == maxEarlier || time.Since(issues[0].First) > 24*time.Hour {
-			continue
-		}
-		text, err := m.read(ctx, r.Cluster, issues[0].name())
-		if text == "" {
-			text = issues[0].text()
-		}
-		if err != nil {
-			m.log.Warn().Err(err).Msg("cannot read the memory, investigating without it")
-			return found
-		}
-		found = append(found, text)
-	}
-	return found
 }

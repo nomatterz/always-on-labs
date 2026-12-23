@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
@@ -19,31 +18,6 @@ const (
 	seen        = "Seen meanwhile:\n"
 	maxSeen     = 20 // lines, as messages can differ each time
 )
-
-// Save saves each issue when it starts, changes and is over, and what is new on the
-// service map, until ctx is done. services can be nil.
-//
-// shortcut: the lists keep a line about each issue forever; see listText.
-func (m *Memory) Save(ctx context.Context, records *store.Store, services *servicemap.Map) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	s := newSaved()
-	for {
-		if err := m.load(ctx, records); err != nil { // the page shows them
-			m.log.Warn().Err(err).Msg("cannot read the past issues, will retry")
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			m.saveIssues(ctx, records.Issues(), s)
-			if services != nil {
-				connections, _ := services.Connections()
-				m.saveServices(ctx, connections, time.Now())
-			}
-		}
-	}
-}
 
 // saved is what was saved about the current issues, by name of the entry.
 type saved struct {
@@ -60,7 +34,7 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 		name, res := issueName(i), resource(i)
 		current[name] = true
 		if _, known := s.states[name]; !known { // it can be from before a restart
-			text, err := m.read(ctx, i.Cluster, name)
+			text, err := m.xray.Read(ctx, i.Cluster, name)
 			if err == nil {
 				err = m.loadList(ctx, i.Cluster) // or the new list would lack the old issues
 			}
@@ -92,7 +66,7 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 		if s.states[name] == state {
 			continue
 		}
-		err := m.save(ctx, i.Cluster, name, issueTitle(resource(i)), issueText(i, s.seen[name]))
+		err := m.xray.Save(ctx, i.Cluster, name, issueTitle(resource(i)), issueText(i, s.seen[name]))
 		if err == nil {
 			err = m.addToList(ctx, entryOf(i))
 		}
@@ -134,7 +108,7 @@ func issueText(i store.Issue, lines []string) string {
 
 // issueName is different for each issue of a workload.
 func issueName(i store.Issue) string {
-	return valid(strings.Join([]string{i.Namespace, i.Kind, workloadName(resource(i)), i.FirstSeen.UTC().Format(startFormat)}, "."))
+	return strings.Join([]string{i.Namespace, i.Kind, workloadName(resource(i)), i.FirstSeen.UTC().Format(startFormat)}, ".")
 }
 
 // issueTitle is the same for all issues of a workload.
@@ -180,8 +154,3 @@ func workloadName(res store.Resource) string {
 	}
 	return name
 }
-
-var invalid = regexp.MustCompile(`[^A-Za-z0-9._-]`)
-
-// valid replaces what x-ray does not allow in a name.
-func valid(name string) string { return invalid.ReplaceAllString(name, "_") }
