@@ -14,7 +14,7 @@ Decisions for the always-on cluster triage agent and the three certificate labs 
 | [8](0008-read-only-mcp-tools.md) | Read-only MCP tools and no secrets in Git | 2, 4, 5 |
 | [9](0009-embedded-web-ui.md) | One small web page embedded in the binary | 2, 4, 5 |
 | [10](0010-repo-layout.md) | One repo, one folder per certificate lab | 2, 4, 5 |
-| [11](0011-lab-4-in-cluster-and-ax.md) | Run the same agent in the cluster and on AX | 4 |
+| [11](0011-lab-4-in-cluster-and-ax.md) | One image: everything in a pod, or the watcher as a pod and the reasoner as an AX task | 4 |
 | [12](0012-lab-5-temporal-workflows.md) | Optional Temporal workflows | 5 |
 | [13](0013-platform.md) | A local platform with eBPF monitoring | 2, 4, 5 |
 | [14](0014-service-map.md) | A measured service map | 2, 4, 5 |
@@ -24,7 +24,3 @@ Decisions for the always-on cluster triage agent and the three certificate labs 
 | [18](0018-voice.md) | Voice answers from memory first | 2, 4, 5 |
 | [19](0019-large-tool-results.md) | Keep large tool results out of the prompt | 2, 4, 5 |
 | [20](0020-memory-in-x-ray.md) | Keep only facts in x-ray | 4, 5 |
-
-## Still open
-
-- How the AX Task gets its kubeconfig and keys, since it cannot mount Secrets ([ADR 11](0011-lab-4-in-cluster-and-ax.md)).

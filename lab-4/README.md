@@ -112,9 +112,88 @@ make -C ../platform studio
 
 Tasks are not Kubernetes objects: `kubectl` does not list them, `ax get tasks` does. They run inside the pods in the namespace `ate-workers`.
 
-## 3. The agent as an AX task
+## 3. The reasoner as an AX task that sleeps
 
-Not done yet.
+The watcher stays a pod. The reasoner, the part of the agent that investigates and reflects, becomes a task of AX that is only awake while there is work:
+
+```
+ Kubernetes               WATCHER (pod, always on)
+┌────────────┐           ┌──────────────────────────────────┐
+│ Warning    │──────────▶│ 1. collect events per resource   │
+│ events     │           │ 2. decision model + rules:       │◀──▶ Gemini (decision model)
+│ affected   │◀──look────│    how severe is it?             │
+│ objects    │    up     │ 3. gather the context            │◀──▶ x-ray (saves and reads facts)
+└────────────┘           │ 4. queue, one job at a time      │◀─── VictoriaMetrics (service map)
+                         │ web page, chat, voice            │
+                         └───┬──────────────────────▲───────┘
+                a) resume /  │                      │ b) ask for a job
+                   suspend   ▼                      │ c) send the result
+                         ┌────────┐      ┌──────────┴───────┐
+                         │ AX API │─────▶│ REASONER (AX     │
+                         └────────┘      │ task, gVisor)    │
+                                         │ investigate,     │
+                                         │ reflect          │
+                                         └──────────┬───────┘
+                                                    ▼
+                                AX gateway: only the listed hosts, adds the keys
+                                                    │
+                    ┌───────────────┬───────────────┼────────┬────────┐
+                    ▼               ▼               ▼        ▼        ▼
+                 Gemini      Kubernetes MCP    GitHub MCP  Tempo    x-ray
+            (reasoning model)  (read-only)                (traces) (search)
+```
+
+Why it is split like this ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)):
+
+- **The watcher cannot sleep,** because a suspended process sees no events. The whole agent as a task would never sleep either, and block a worker for nothing.
+- **Investigations are rare,** but need the most: a large model, many tools, and text from logs that nobody checked. They fit a sandbox that sleeps, reaches only the listed hosts and never has the real keys.
+- **The decision model stays in the watcher,** because it decides whether the reasoner is worth waking.
+- **The memory is in the watcher too.** It saves the facts and sends those that fit along with each job. The reasoner can only search for more.
+- **The reasoner asks for its work,** because Substrate lets only AX call into a sandbox.
+
+It is one image, and `--mode` says what it does:
+
+| Mode | What it does |
+|---|---|
+| `full` (default) | Everything in one pod, as in part 1 |
+| `watcher` | Leaves investigations and reflections to the reasoner in `--ax-task` |
+| `reasoner` | Does only those, for the watcher at `--watcher-url` |
+
+You choose between `full` and `watcher`. `reasoner` is only for the AX task: in another mode, it would watch the cluster a second time and save everything twice.
+
+To split the agent:
+
+```bash
+make watcher
+```
+
+This pushes the image to a registry next to the cluster, as AX only runs images from one, creates the task ([task.yaml](task.yaml)) and sets the mode of the pod ([watcher.yaml](watcher.yaml)). To see it work, break something and watch the task:
+
+```bash
+kubectl --context kind-lab -n shop set image deployment/checkout checkout=ghcr.io/open-telemetry/demo:9.9.9-checkout
+```
+
+```bash
+ax get tasks
+```
+
+The task changes to `Running` within a few seconds, the finding appears on http://triage.localhost, and after a minute without work (`--ax-idle`) the task is `Suspended` again. Undo the change:
+
+```bash
+kubectl --context kind-lab -n shop rollout undo deployment/checkout
+```
+
+How it works:
+
+- The watcher and the reasoner have the same secret in `JOBS_TOKEN`.
+- The gateway in [task.yaml](task.yaml) lists all that the sandbox can reach, and adds the API keys to its requests. The agent itself only has placeholders.
+- AX cannot change a task, and never deletes one. So `make watcher` owns them: it creates a task only if the image or [task.yaml](task.yaml) changed, and after the rollout deletes the older ones, which it knows by their label. The watcher itself only resumes and suspends its task.
+
+To do everything in one pod again:
+
+```bash
+make full
+```
 
 ## Open points
 
@@ -128,6 +207,8 @@ To improve:
 
 To think about:
 
+- **One job at a time.** The reflection waits while the agent investigates, and the other way round. More tasks would do more at once, but the cluster has only two workers.
+- **The chat runs in the watcher,** as it answers live and needs its state. So the pod still has the key of the model provider.
 - **Who may write.** Only our code saves facts now. A model could also propose patterns, such as "runs out of memory every night", if code checks them first, as the mentor's agent does.
 - **What to forget.** Issues never expire, and x-ray returns at most 20 entries per search. Old issues could be summed up and deleted.
 - **How far to look.** An investigation gets issues of the services that are called directly, from the last day. The cause can be further away or older, but more context costs more tokens.
@@ -137,6 +218,7 @@ To think about:
 
 | What you see | Cause |
 |---|---|
+| `x509: certificate has expired` in the investigations of the task | The Mac slept. The timer that renews the certificates of the AX gateway stood still meanwhile. Run `kubectl --context kind-lab -n ate-system rollout restart deployment/atenet-egress` |
 | Saving to x-ray times out | The embedder of x-ray's chart is built for Intel and takes 20 seconds per note on Apple Silicon. `make xray` builds one for it |
 | `no admin token in the log of x-ray` | x-ray shows the token of its admin only in the log of its first start. Delete the MemoryCell of kind `x-ray-agent` with the title `admin`, restart x-ray, and run `make xray` again |
 | 401 from x-ray | The Secret `xray` in the namespace `triage` holds an old token. `make deploy` copies the current one |

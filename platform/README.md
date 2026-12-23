@@ -70,4 +70,4 @@ The metrics and traces of the shop are lost when the pod of their store is repla
 kubectl --context kind-lab -n xray get secret agent-triage -o jsonpath='{.data.token}' | base64 -d | pbcopy
 ```
 
-Downloaded images outlive the cluster. The nodes download through one cache per registry (see [registries](registries)), a container that `make up` starts outside the cluster and `make down` keeps. To free the disk space, delete the containers and volumes named `cache-*`.
+Downloaded images outlive the cluster. The nodes download through one cache per registry (see [registries](registries)), a container that `make up` starts outside the cluster and `make down` keeps. To free the disk space, delete the containers and volumes named `cache-*`. The container and volume `kind-registry` hold the images of the agent that lab 4 runs on AX.

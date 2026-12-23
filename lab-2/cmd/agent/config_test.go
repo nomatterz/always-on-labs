@@ -26,7 +26,8 @@ func TestInvalidEnvVarIsAnError(t *testing.T) {
 }
 
 func TestInvalidSettingIsAnError(t *testing.T) {
-	for _, arg := range []string{"--blast-radius=0", "--history=1m", "--llm-provider=openai", "--decision-provider=openai", "--voice-max-duration=20m", "--reasoning-max-tool-result=100"} {
+	for _, arg := range []string{"--blast-radius=0", "--history=1m", "--llm-provider=openai", "--decision-provider=openai", "--voice-max-duration=20m", "--reasoning-max-tool-result=100",
+		"--mode=other", "--mode=watcher", "--mode=reasoner"} {
 		flags := flag.NewFlagSet("", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
 		if _, err := loadConfig(flags, []string{arg}); err == nil {

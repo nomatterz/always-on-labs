@@ -134,3 +134,40 @@ func (c *Counter) get(name string) *model {
 	}
 	return m
 }
+
+// Set replaces what was counted, by what another Counter returned as Today. Requests
+// of the last minute count for a whole minute from now.
+func (c *Counter) Set(today map[string]Model) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.models = nil
+	for name, t := range today {
+		m := c.get(name)
+		m.Requests, m.InputTokens, m.OutputTokens = t.Requests, t.InputTokens, t.OutputTokens
+		m.recent = []entry{{at: time.Now(), requests: t.RequestsInMinute, tokens: t.TokensInMinute}}
+	}
+}
+
+// Add counts what another Counter counted since it was set to before.
+func (c *Counter) Add(before, after map[string]Model) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for name, a := range after {
+		b := before[name]
+		if a.Requests < b.Requests { // a new day began
+			b = Model{}
+		}
+		m := c.get(name)
+		requests, input, output := a.Requests-b.Requests, a.InputTokens-b.InputTokens, a.OutputTokens-b.OutputTokens
+		m.Requests += requests
+		m.InputTokens += input
+		m.OutputTokens += output
+		m.recent = append(m.recent, entry{at: time.Now(), requests: requests, tokens: input + output})
+	}
+}

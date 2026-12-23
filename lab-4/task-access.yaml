@@ -1,14 +1,14 @@
-# The network policies of lab 2 let only the agent's pod reach the MCP servers. The
+# The network policies of lab 2 keep others away from the watcher and the MCP servers. The
 # requests of a task come from Substrate's egress gateway, which checks the task's rules.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: mcp-from-tasks
+  name: from-ax-tasks
   namespace: triage
 spec:
   podSelector:
     matchExpressions:
-      - {key: app, operator: In, values: [github-mcp, kubernetes-mcp]}
+      - {key: app, operator: In, values: [triage-agent, github-mcp, kubernetes-mcp]}
   policyTypes: [Ingress]
   ingress:
     - from:

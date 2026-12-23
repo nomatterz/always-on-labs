@@ -25,6 +25,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/jobs"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/mcpserver"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/memory"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/pipeline"
@@ -90,8 +91,40 @@ func newDecisionModel(ctx context.Context, c config) (decision.Model, error) {
 	}
 }
 
-// run runs all parts of the agent until ctx is done or one of them fails.
+// run runs all parts of this process until ctx is done or one of them fails.
 func run(ctx context.Context, c config, log zerolog.Logger) error {
+	if c.reasoning.GitHubToken == "" {
+		log.Warn().Str("component", "agent").Msg("GITHUB_TOKEN is not set, there are no GitHub tools")
+	}
+	if c.mode == modeReasoner {
+		return runReasoner(ctx, c, log)
+	}
+	return runWatcher(ctx, c, log)
+}
+
+// runReasoner does the jobs of the watcher at --watcher-url.
+func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
+	reasoner, err := reasoning.New(ctx, c.reasoning)
+	if err != nil {
+		return err
+	}
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Investigate: reasoner.Investigate, Reflect: reasoner.Reflect,
+			Usage: c.reasoning.Usage, Log: log}.Run(ctx)
+		return nil
+	})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("GET /readyz", func(http.ResponseWriter, *http.Request) {})
+	serve(ctx, g, c.addr, mux, log)
+	log.Info().Str("component", "agent").Str("mode", c.mode).Str("watcher", c.watcherURL).Msg("agent started")
+	return g.Wait()
+}
+
+// runWatcher runs everything, but leaves investigations and reflections to an AX task
+// in modeWatcher.
+func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	clients, err := newClients(c.kubeconfig, c.contexts, log)
 	if err != nil {
 		return err
@@ -117,10 +150,21 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 	}
 	g, ctx := errgroup.WithContext(ctx)
 
-	if llm.GitHubToken == "" {
-		log.Warn().Str("component", "agent").Msg("GITHUB_TOKEN is not set, investigating without GitHub tools")
+	mux := http.NewServeMux()
+	investigate, reflect := pipeline.InvestigateFunc(reasoner.Investigate), pipeline.ReflectFunc(reasoner.Reflect)
+	if c.mode == modeWatcher {
+		task, err := jobs.NewAXTask(c.axServer, c.axTask)
+		if err != nil {
+			return fmt.Errorf("invalid --ax-server or --ax-task: %w", err)
+		}
+		queue := jobs.NewQueue(c.jobsToken, llm.Usage, task, c.axIdle, log)
+		investigate, reflect = queue.Investigate, queue.Reflect
+		mux.Handle("/jobs/", queue.Handler())
+		g.Go(func() error {
+			queue.Run(ctx)
+			return nil
+		})
 	}
-	investigate := pipeline.InvestigateFunc(reasoner.Investigate)
 	if llm.XRayMCPURL != "" {
 		saved := memory.New(llm.XRayMCPURL, llm.XRayToken, clients, log)
 		investigate = saved.Investigate(investigate, records.Issues)
@@ -146,7 +190,7 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 	})
 
 	g.Go(func() error {
-		pipeline.Reflect(ctx, flagged, records, c.reflectionInterval, reasoner.Reflect, log)
+		pipeline.Reflect(ctx, flagged, records, c.reflectionInterval, reflect, log)
 		return nil
 	})
 
@@ -164,7 +208,6 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 		})
 	}
 
-	mux := http.NewServeMux()
 	mux.Handle("/", web.Handler(records, llm.Usage, serviceMap, reasoner.Answer, reasoner.Talk, log))
 	mux.Handle("/mcp", web.LocalOnly(mcpserver.Handler(llm.AgentMCP)))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
@@ -173,8 +216,18 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 			http.Error(w, "no cluster synced yet", http.StatusServiceUnavailable)
 		}
 	})
+	serve(ctx, g, c.addr, mux, log)
+
+	log.Info().Str("component", "agent").Str("mode", c.mode).Int("clusters", len(clients)).Str("addr", c.addr).
+		Int("max_tool_calls", llm.MaxToolCalls).Int("max_model_calls", llm.MaxModelCalls).
+		Stringer("model_limits", c.limits).Msg("agent started")
+	return g.Wait()
+}
+
+// serve answers HTTP requests in g until ctx is done.
+func serve(ctx context.Context, g *errgroup.Group, addr string, mux *http.ServeMux, log zerolog.Logger) {
 	srv := &http.Server{
-		Addr:              c.addr,
+		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          stdlog.New(log.With().Str("component", "http").Logger(), "", 0), // the standard log is off
@@ -192,9 +245,4 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
 	})
-
-	log.Info().Str("component", "agent").Int("clusters", len(clients)).Str("addr", c.addr).
-		Int("max_tool_calls", llm.MaxToolCalls).Int("max_model_calls", llm.MaxModelCalls).
-		Stringer("model_limits", c.limits).Msg("agent started")
-	return g.Wait()
 }

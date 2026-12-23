@@ -1,13 +1,15 @@
-# The agent of lab 2 as an AX task: the same image and flags as the pod.
-# task.sh fills in the names in capitals.
+# The agent of lab 2 in the mode reasoner: it asks the watcher for work, investigates and reflects. task.sh fills in NAME and IMAGE.
 apiVersion: ax.io/v1alpha1
 kind: Gateway # all that the sandbox can reach; it also adds the keys, which the sandbox never sees
-metadata: {name: NAME, atespace: default}
+metadata: {name: NAME, atespace: default, labels: {app: triage-agent-reasoner}}
 spec:
   egress:
-    - tlsPassthrough: # the agent checks the certificate of the API server itself
-        hostnames: [kubernetes.default.svc.cluster.local]
-        ports: {numbers: [443]}
+    - http: # the watcher
+        hostnames: [triage-agent.triage.svc.cluster.local]
+        ports: {numbers: [8090]}
+        effects:
+          replaceHeaders:
+            - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/triage-agent/JOBS_TOKEN"}
     - https:
         hostnames: [generativelanguage.googleapis.com]
         effects:
@@ -31,59 +33,31 @@ spec:
         hostnames: [tempo.monitoring.svc.cluster.local]
         ports: {numbers: [3200]}
     - http:
-        hostnames: [victoriametrics.monitoring.svc.cluster.local]
-        ports: {numbers: [8428]}
-    - http:
         hostnames: [phoenix.monitoring.svc.cluster.local]
         ports: {numbers: [6006]}
 ---
 apiVersion: ax.io/v1alpha1
-kind: Workspace # a sandbox has no mounted ServiceAccount, so this is its kubeconfig
-metadata: {name: NAME, atespace: default}
-spec:
-  profile:
-    image: IMAGE
-    resources: {limits: {cpu: "1", memory: 512Mi}}
-  setup:
-    files:
-      - path: kubeconfig
-        content: |
-          apiVersion: v1
-          kind: Config
-          current-context: CONTEXT
-          contexts:
-            - name: CONTEXT
-              context: {cluster: CONTEXT, user: triage-agent}
-          clusters:
-            - name: CONTEXT
-              cluster: {server: "https://kubernetes.default.svc.cluster.local", certificate-authority-data: CA_DATA}
-          users:
-            - name: triage-agent
-              user: {token: "KUBE_TOKEN"}
----
-apiVersion: ax.io/v1alpha1
 kind: Task
-metadata: {name: NAME, atespace: default}
+metadata: {name: NAME, atespace: default, labels: {app: triage-agent-reasoner}}
 spec:
   profile:
     image: IMAGE
     resources: {limits: {cpu: "1", memory: 512Mi}}
-  workspace: {name: NAME}
   gateway: {name: NAME}
   commands:
     - /agent
-    - --kubeconfig=/workspace/kubeconfig
+    - --mode=reasoner
+    - --watcher-url=http://triage-agent.triage.svc.cluster.local:8090
     - --k8s-mcp-url=http://kubernetes-mcp.triage.svc.cluster.local:8080/mcp
     - --github-mcp-url=http://github-mcp.triage.svc.cluster.local:8082/
     - --tempo-mcp-url=http://tempo.monitoring.svc.cluster.local:3200/api/mcp
-    - --xray-mcp-url=http://xray.xray.svc.cluster.local/mcp/t/triage-ax
-    - --metrics-url=http://victoriametrics.monitoring.svc.cluster.local:8428
-    - --ignore-services=shop/otel-collector
+    - --xray-mcp-url=http://xray.xray.svc.cluster.local/mcp/t/triage
   env:
-    - {name: GEMINI_API_KEY, value: placeholder} # the gateway replaces these three
+    - {name: JOBS_TOKEN, value: placeholder} # the gateway replaces these four
+    - {name: GEMINI_API_KEY, value: placeholder}
     - {name: GITHUB_TOKEN, value: placeholder}
     - {name: XRAY_TOKEN, value: placeholder}
     - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://phoenix.monitoring.svc.cluster.local:6006"}
-    - {name: OTEL_SERVICE_NAME, value: triage-agent-ax}
-    - {name: OTEL_RESOURCE_ATTRIBUTES, value: openinference.project.name=triage-agent-ax}
+    - {name: OTEL_SERVICE_NAME, value: triage-agent}
+    - {name: OTEL_RESOURCE_ATTRIBUTES, value: openinference.project.name=triage-agent}
     - {name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT, value: SPAN_ONLY}

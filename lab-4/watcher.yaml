@@ -1,0 +1,13 @@
+# Added to the Deployment of lab 2 by make watcher: the pod only watches, and an AX task
+# investigates. make full sets MODE back to full.
+spec:
+  template:
+    spec:
+      containers:
+        - name: agent
+          env:
+            - {name: MODE, value: watcher}
+            - {name: AX_TASK, value: default/NAME}
+            - name: JOBS_TOKEN
+              valueFrom:
+                secretKeyRef: {name: jobs, key: token}
