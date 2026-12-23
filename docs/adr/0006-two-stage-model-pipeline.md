@@ -20,7 +20,7 @@ Each part has one job:
 
 The parts do not call each other. The store reports each issue that changed (`Store.OnChange`), and the investigator decides whether to act and reads the rest from the store. So the store only keeps data, the rule for when to investigate is in one place, and an event that comes twice does no harm.
 
-[logic.html](../../lab-2/logic.html) shows the whole flow with all numbers.
+[logic.html](../../agent/logic.html) shows the whole flow with all numbers.
 
 ### Severity
 

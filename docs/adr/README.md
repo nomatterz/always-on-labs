@@ -13,7 +13,7 @@ Decisions for the always-on cluster triage agent and the three certificate labs 
 | [7](0007-provider-agnostic-models.md) | Provider-agnostic models | We can change provider at any time, because of price, limits or quality | 2, 4, 5 |
 | [8](0008-read-only-mcp-tools.md) | Read-only MCP tools and no secrets in Git | A model that reads logs anyone can write must not be able to change anything | 2, 4, 5 |
 | [9](0009-embedded-web-ui.md) | One small web page embedded in the binary | We see what the agent does and can ask it, without a separate frontend project | 2, 4, 5 |
-| [10](0010-repo-layout.md) | One repo, one folder per certificate lab | The labs are stages of one agent, so its code must not exist twice | 2, 4, 5 |
+| [10](0010-repo-layout.md) | One repo, with one folder for the agent and one for each lab | The labs are stages of one agent, so its code must not exist twice | 2, 4, 5 |
 | [11](0011-lab-4-in-cluster-and-ax.md) | One image: everything in a pod, or the watcher as a pod and the reasoner as two AX tasks | Watching never stops, reasoning is rare: so only the reasoning sleeps in a sandbox, without the real keys | 4 |
 | [12](0012-lab-5-temporal-workflows.md) | Optional Temporal workflows (not built yet) | Work that waits must survive a restart | 5 |
 | [13](0013-platform.md) | A local platform with eBPF monitoring | The agent needs real services with real failures, on one laptop | 2, 4, 5 |

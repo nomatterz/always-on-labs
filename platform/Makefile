@@ -4,15 +4,15 @@ HELM    := helm --kube-context kind-$(CLUSTER) upgrade --install
 AX      := $(HOME)/.ax/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help all tools axtools up cache registry gateway deploy xray ax studio map load flag shop pause resume status stop start down
+.PHONY: help all tools axtools up cache registry gateway deploy xray ax sample studio token certs map load flag shop pause resume status stop start down
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / {printf "%-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 all: up gateway deploy xray ax shop ## Create the cluster and everything in it
 
-tools: axtools ## Install kind, kubectl, Helm, Docker CLI and colima (Homebrew), ax and AX Studio
-	brew install kind kubernetes-cli helm docker colima
+tools: axtools ## Install kind, kubectl, Helm, Docker CLI and colima and Go (Homebrew), ax and AX Studio
+	brew install kind kubernetes-cli helm docker colima go
 
 axtools: # Used by tools: puts them into ~/.ax/bin
 	sh axtools.sh v0.4.0 $(AX)
@@ -31,7 +31,7 @@ cache: # Used by up: keeps the images of one registry outside the cluster
 		-v cache-$(REGISTRY):/var/lib/registry -e REGISTRY_PROXY_REMOTEURL=$(URL) -e REGISTRY_PROXY_TTL=0 \
 		-e OTEL_TRACES_EXPORTER=none registry:3.1.5
 
-registry: # Used by lab 4: AX only runs images from a registry, and Substrate looks for those of localhost in kind-registry
+registry: # Used by make watcher of the agent: AX only runs images from a registry, and Substrate looks for those of localhost in kind-registry
 	docker start kind-registry 2>/dev/null || docker run -d --name kind-registry --network kind --restart unless-stopped \
 		-p 127.0.0.1:5001:5000 -v kind-registry:/var/lib/registry -e OTEL_TRACES_EXPORTER=none registry:3.1.5
 
@@ -65,6 +65,13 @@ ax: ## Deploy Agent Substrate and AX, which run tasks in sandboxes
 	$(KUBECTL) -n otel-system rollout restart deployment/opentelemetry-collector
 	$(KUBECTL) -n otel-system rollout status deployment/opentelemetry-collector --timeout 2m
 
+sample: ## Start a sample sandbox in AX, look inside, and suspend it
+	$(AX)/ax --context kind-$(CLUSTER) get task sample >/dev/null 2>&1 || $(AX)/ax --context kind-$(CLUSTER) apply -f sample.yaml
+	$(AX)/ax --context kind-$(CLUSTER) resume task sample
+	$(AX)/ax --context kind-$(CLUSTER) ssh sample -- sh -c 'uname -a; cat /workspace/hello.txt'
+	$(AX)/ax --context kind-$(CLUSTER) suspend task sample
+	$(AX)/ax --context kind-$(CLUSTER) get tasks
+
 studio: ## Open AX Studio, the web page of AX, until Ctrl-C
 	CLUSTER=$(CLUSTER) $(AX)/ax-studio --port 8088 --ax-bin $(CURDIR)/ax-studio-cli.sh
 
@@ -83,6 +90,13 @@ flag: ## Break the demo shop on purpose: make flag FLAG=emailMemoryLeak VALUE=10
 
 load: ## Change the artificial traffic of the demo shop, 5 users until it restarts: make load USERS=20
 	@curl -sS --fail -d user_count=$(USERS) -d spawn_rate=1 http://shop.localhost/loadgen/swarm | jq -r .message
+
+token: ## Copy the agent's token for the page of x-ray to the clipboard
+	@$(KUBECTL) -n xray get secret agent-triage -o jsonpath='{.data.token}' | base64 -d | pbcopy
+
+certs: ## Renew the certificates of AX, which can expire while the Mac sleeps
+	$(KUBECTL) -n ate-system rollout restart deployment/atenet-egress
+	$(KUBECTL) -n ate-system rollout status deployment/atenet-egress --timeout 2m
 
 map: ## Save the measured service map in x-ray
 	CLUSTER=$(CLUSTER) sh xray-map.sh

@@ -1,38 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img">
-<title>What the platform consists of</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 284" role="img">
+<title>The namespaces of the kind cluster and what is in each</title>
 <style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
 <defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
-<rect x=".5" y=".5" width="999" height="469" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
-<rect x="492" y="30" width="206" height="216" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="595.0" y="49" class="f">metrics and traces</text>
-<path d="M190 138 L270 138" class="a" marker-end="url(#e)"/>
-<path d="M420 138 L450 138 L450 98 L508 98" class="a" marker-end="url(#e)"/>
-<path d="M450 138 L450 194 L508 194" class="a" marker-end="url(#e)"/>
-<path d="M698 66 L810 66" class="a" marker-end="url(#e)"/>
-<path d="M698 193 L810 193" class="a" marker-end="url(#e)"/>
-<path d="M850 236 L850 276 L365 276 L365 310" class="a" marker-end="url(#e)"/>
-<path d="M635 276 L635 310" class="a" marker-end="url(#e)"/>
-<path d="M930 236 L930 310" class="a" marker-end="url(#e)"/>
-<rect x="20" y="100" width="170" height="76" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="105.0" y="125" class="t">Demo shop</text>
-<text x="105.0" y="144" class="s">about 20 services,</text>
-<text x="105.0" y="162" class="s">constant traffic</text>
-<rect x="270" y="100" width="150" height="76" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="345.0" y="125" class="t">Beyla</text>
-<text x="345.0" y="144" class="s">sees each call</text>
-<text x="345.0" y="162" class="s">with eBPF</text>
-<rect x="508" y="62" width="174" height="72" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="595.0" y="94" class="t">VictoriaMetrics</text>
-<text x="595.0" y="113" class="s">metrics</text>
-<rect x="508" y="158" width="174" height="72" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="595.0" y="190" class="t">Tempo</text>
-<text x="595.0" y="209" class="s">traces</text>
-<rect x="810" y="36" width="170" height="60" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="895.0" y="62" class="t">Grafana</text>
-<text x="895.0" y="81" class="s">charts for people</text>
-<rect x="810" y="150" width="170" height="86" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="895.0" y="189" class="t">The agent</text>
-<text x="895.0" y="208" class="s">from lab 2 or 4</text>
-<text x="754" y="169" class="l" text-anchor="middle">service map,</text>
-<text x="754" y="185" class="l" text-anchor="middle">failed calls</text>
-<rect x="270" y="310" width="190" height="62" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="365.0" y="337" class="t">Phoenix</text>
-<text x="365.0" y="356" class="s">what the agent did</text>
-<rect x="540" y="310" width="190" height="62" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="635.0" y="337" class="t">x-ray</text>
-<text x="635.0" y="356" class="s">what it remembers</text>
-<rect x="810" y="310" width="170" height="62" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="895.0" y="337" class="t">Substrate and AX</text>
-<text x="895.0" y="356" class="s">sandboxes: reasoner</text>
-<rect x="20" y="404" width="960" height="44" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="500.0" y="431" class="t">agentgateway: opens the web pages at http://*.localhost</text>
+<rect x=".5" y=".5" width="999" height="283" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<rect x="14" y="12" width="972" height="260" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="500.0" y="31" class="f">kind cluster, 3 nodes</text>
+<rect x="32" y="46" width="228" height="94" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="146.0" y="80" class="t">triage</text>
+<text x="146.0" y="99" class="s">the agent,</text>
+<text x="146.0" y="117" class="s">Kubernetes MCP, GitHub MCP</text>
+<rect x="268" y="46" width="228" height="94" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="382.0" y="89" class="t">xray</text>
+<text x="382.0" y="108" class="s">x-ray: the memory</text>
+<rect x="504" y="46" width="228" height="94" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="618.0" y="80" class="t">monitoring</text>
+<text x="618.0" y="99" class="s">Beyla, VictoriaMetrics,</text>
+<text x="618.0" y="117" class="s">Tempo, Grafana, Phoenix</text>
+<rect x="740" y="46" width="228" height="94" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="854.0" y="80" class="t">shop</text>
+<text x="854.0" y="99" class="s">demo shop,</text>
+<text x="854.0" y="117" class="s">about 20 services</text>
+<rect x="32" y="156" width="228" height="94" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="146.0" y="199" class="t">ax-system</text>
+<text x="146.0" y="218" class="s">AX: runs tasks</text>
+<rect x="268" y="156" width="228" height="94" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="382.0" y="190" class="t">ate-system</text>
+<text x="382.0" y="209" class="s">Agent Substrate:</text>
+<text x="382.0" y="227" class="s">suspends and resumes them</text>
+<rect x="504" y="156" width="228" height="94" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="618.0" y="199" class="t">ate-workers</text>
+<text x="618.0" y="218" class="s">the sandboxes</text>
+<rect x="740" y="156" width="228" height="94" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="854.0" y="190" class="t">agentgateway-system</text>
+<text x="854.0" y="209" class="s">web pages</text>
+<text x="854.0" y="227" class="s">*.localhost</text>
 </svg>

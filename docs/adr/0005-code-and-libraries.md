@@ -19,7 +19,7 @@ The code is for learning and will be reviewed, so it should be small, and famili
 ## Consequences
 
 - Model and tool calls can be faked in tests; the rest is tested directly.
-- Lab 2 already has the probes, shutdown and permissions that lab 4 needs in the cluster.
+- The probes, shutdown and permissions for running in a cluster are there from the start.
 - We write the informer and queue wiring ourselves on client-go, which is more code than a framework but shows how controllers work.
 - ADK can be replaced by rewriting that one package.
 - A new library or interface needs a reason.

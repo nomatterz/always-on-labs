@@ -9,7 +9,7 @@ We need to see what the agent found and ask it questions, in every lab, without 
 
 ## Decision
 
-The agent serves one small page: plain HTML, CSS and JavaScript, embedded with `go:embed`. There is no framework and no build step, because one page does not need them. The [lab 2 README](../../lab-2/README.md#the-web-page) describes its panes. What we decided about them:
+The agent serves one small page: plain HTML, CSS and JavaScript, embedded with `go:embed`. There is no framework and no build step, because one page does not need them. Its [README](../../agent/README.md#the-web-page) describes its panes. What we decided about them:
 
 - **Activity is not a funnel.** Each component has a row with its own scale, because the rows count different things: events, problems and runs.
 - **All copies of a pod count as one problem**, so that 100 resources stay readable.

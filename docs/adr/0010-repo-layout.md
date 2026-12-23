@@ -1,7 +1,7 @@
-# 10. One repo, one folder per certificate lab
+# 10. One repo, with one folder for the agent and one for each lab
 
 - Status: Accepted
-- Date: 2026-12-22
+- Date: 2026-12-22, changed on 2026-12-23
 
 ## Context
 
@@ -9,15 +9,18 @@ Three labs count for the certificate: 2, 4 and 5. They build on the same agent, 
 
 ## Decision
 
-- One repo with a folder per certificate lab, so that a reviewer finds each lab at once: `lab-2`, `lab-4`, `lab-5`.
-- A `platform` folder with everything that brings up the cluster and its monitoring, shared by all labs and independent of the agent.
-- The agent's code lives in `lab-2`; labs 4 and 5 reuse it.
-- Each README is instructions to launch everything and reproduce the results, not pasted logs, which prove nothing and get outdated.
+- `agent` has everything about the agent: code, manifests and settings. Labs share it, so it belongs to none of them. A manifest changes together with the program that it starts, so there is no separate folder for manifests.
+- `platform` has everything that brings up the cluster and its monitoring, independent of the agent.
+- `lab-2`, `lab-4` and `lab-5` only have a README: what the lab asks for, the command for it, and what one should see. So a reviewer finds each lab at once.
+- The two Makefiles are the instructions. READMEs name their targets instead of repeating the commands, and do not paste logs, which prove nothing and get outdated.
 - Everything runs on one MacBook: arm64, in one local kind cluster of our own that grows from lab to lab. [abox](https://github.com/den-vasyliev/abox/tree/feat/ax-studio), the mentor's environment, is a reference for versions and settings, not a dependency.
+
+## Alternatives
+
+- **The code in `lab-2`:** we had this first. Later labs changed "lab 2", and readers looked for the code of lab 4 in vain.
 
 ## Consequences
 
 - There is one agent, with no copies to keep in sync.
-- Go does not allow importing `lab-2/internal` from the other folders. Labs 4 and 5 therefore reuse the binary and image, not the packages: new agent code, including lab 5 workflows, goes into `lab-2`, while `lab-4` and `lab-5` hold manifests, scripts and instructions.
-- Later labs change lab 2's code, so lab 2 must keep working with the new options off. A Git tag per finished lab would preserve what was submitted.
-- READMEs pin versions and list prerequisites. Other platforms are not tested.
+- Later labs change the same code, so what lab 2 needs must keep working with the new options off. A Git tag per finished lab would preserve what was submitted.
+- The Makefiles pin versions and install what is needed. Other platforms are not tested.

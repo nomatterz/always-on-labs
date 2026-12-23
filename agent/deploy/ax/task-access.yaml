@@ -1,0 +1,18 @@
+# The network policies of the agent keep others away from the watcher and the MCP servers. The
+# requests of a task come from Substrate's egress gateway, which checks the task's rules.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: from-ax-tasks
+  namespace: triage
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [triage-agent, github-mcp, kubernetes-mcp]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ate-system}
+          podSelector:
+            matchLabels: {app: atenet-egress}

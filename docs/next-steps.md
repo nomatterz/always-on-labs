@@ -97,7 +97,7 @@ Open: does one agent watch everything, or one for each source with a shared memo
 Smaller things that we know about. Limits in the code are marked with `shortcut:` and say when to change them:
 
 ```bash
-grep -rn 'shortcut:' lab-2
+grep -rn 'shortcut:' agent
 ```
 
 - **Problems without a warning.** A service that runs but answers with errors is not noticed. The service map already has the failure rates.

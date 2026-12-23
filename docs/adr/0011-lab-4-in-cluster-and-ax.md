@@ -17,7 +17,7 @@ One image has three modes:
 - `watcher` watches events, asks the decision model, keeps the memory, and serves the page. It leaves all reasoning to a reasoner: investigations, reflections and the chat;
 - `reasoner` does only that, in an AX Task. In another mode, the Task would watch the cluster a second time. `--jobs` says which part of it.
 
-A deployment is either `full`, or a `watcher` with two Tasks in the mode `reasoner`: the **investigator** investigates and answers the chat, and the **reflector** reviews and organizes the memory. The watcher resumes a Task when there is work for it and suspends it after a minute without. The reasoner asks the watcher for a job over HTTP and sends back the result. [Lab 4](../../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) has a picture.
+A deployment is either `full`, or a `watcher` with two Tasks in the mode `reasoner`: the **investigator** investigates and answers the chat, and the **reflector** reviews and organizes the memory. The watcher resumes a Task when there is work for it and suspends it after a minute without. The reasoner asks the watcher for a job over HTTP and sends back the result. [Lab 4](../../lab-4/README.md#the-sandboxes) has a picture.
 
 We also run a sample AX sandbox.
 
