@@ -4,6 +4,7 @@ const $ = (selector) => document.querySelector(selector);
 let chat = { messages: [] }; // also { about, waiting, draft, looked }; kept until the page is closed
 const open = new Set(); // groups whose members are shown
 let issues = []; // resources with a warning within the history, or shortly before
+let earlier = []; // issues that only the memory still knows, the newest first
 let connections = []; // of the service map
 let usage = {}; // by model
 let health = {}; // the summary of all open issues
@@ -238,14 +239,17 @@ function trend(groups, then) {
   const now = seconds();
   const affected = (at) => issues.filter((r) => flagged(r) && openAt(r, at)).length;
   const open = groups.filter((g) => !isOver(g)).length;
-  const before = groups.filter((g) => g.wasOpen).length;
-  const change = open - before || affected(now) - affected(then); // more copies of the same issue is worse too
+  const past = (from, to) => earlier.filter((e) => Date.parse(e.First) / 1000 <= to && Date.parse(e.Last) / 1000 >= from);
+  const before = groups.filter((g) => g.wasOpen).length + past(then, then).length;
+  const affectedThen = affected(then) + past(then, then).length;
+  const ended = past(then, now);
+  const change = open - before || affected(now) - affectedThen; // more copies of the same issue is worse too
   const word = change > 0 ? "Worse" : change < 0 ? "Better" : "No change";
   $("#events").replaceChildren(el("strong", "", String(open)), `open issue${open === 1 ? "" : "s"} on ${plural(affected(now), "resource")}`);
   $("#change").className = change > 0 ? "bad" : change < 0 ? "found" : "idle";
   $("#change").replaceChildren(el("strong", "", word),
-    ` compared to ${minutes(now - then)} ago: ${plural(before, "open issue")} on ${plural(affected(then), "resource")} then. `
-    + `${groups.filter((g) => g.state === "new").length} new, ${groups.filter((g) => g.state === "resolved").length} resolved, ${groups.filter((g) => g.state === "quiet").length} went quiet.`);
+    ` compared to ${minutes(now - then)} ago: ${plural(before, "open issue")} on ${plural(affectedThen, "resource")} then. `
+    + `${groups.filter((g) => g.state === "new").length} new, ${groups.filter((g) => g.state === "resolved").length + ended.filter((e) => e.End).length} resolved, ${groups.filter((g) => g.state === "quiet").length + ended.filter((e) => !e.End).length} went quiet.`);
 
   const step = bucket * Math.ceil(history / bucket / 60); // at most 60 columns
   const columns = [];
@@ -253,7 +257,7 @@ function trend(groups, then) {
     let count = 0;
     if (at + step > now + 1) count = open; // the last column is now, like the number above
     else for (let t = at; t > at - step; t -= bucket) {
-      count = Math.max(count, groups.filter((g) => g.members.some((r) => openIn(r, t))).length);
+      count = Math.max(count, groups.filter((g) => g.members.some((r) => openIn(r, t))).length + past(t - bucket, t).length);
     }
     columns.push({ at, count, known: at >= knownSince });
   }
@@ -289,6 +293,21 @@ function showHealth(anyOpen) {
     $("#health").append(el("h2", "", "What the agent remembers"), el("ul", "", ...health.notes.map((n) => el("li", "prose", ...prose(n.text)))));
   }
   if (health.failure) $("#health").append(el("p", "note", `The last try failed and will be repeated. ${health.failure}`));
+}
+
+// showEarlier lists the issues in the memory, with the facts exactly as they are saved.
+function showEarlier(words) {
+  const found = earlier.filter((e) => words.every((word) => e.Text.toLowerCase().includes(word)));
+  $("#earlier").hidden = page() !== "issues" || !found.length;
+  $("#earlier").replaceChildren(el("h2", "", `${plural(found.length, "earlier issue")} in the memory`), ...found.map((e) => {
+    const key = e.Title + e.First;
+    const line = el("summary", "", el("span", "", e.Title), el("span", "muted", e.End || "how it ended is not known"), el("span", "muted", age(e.Last)));
+    line.dataset.key = key;
+    const node = el("details", "", line, el("p", "prose", e.Text));
+    node.open = open.has(key);
+    node.addEventListener("toggle", () => (node.open ? open.add(key) : open.delete(key)));
+    return node;
+  }));
 }
 
 function row({ key, state, members }, look) {
@@ -379,6 +398,7 @@ function showOverview() {
     title = list.length === 1 && filter === "all" ? "1 problem" : `${list.length.toLocaleString()} ${filters[filter].name}`;
     lines = sorted(list, ["unexplained", "failed", "found", "queued", "waiting", "unchecked", "declined", "dismissed"]).flatMap((g) => row(g, filters));
   }
+  showEarlier(words);
   $("#table-title").textContent = title;
   $("#table").replaceChildren(...(lines.length ? lines : [el("p", "muted", "Nothing to show.")]));
   updateAges();
@@ -669,6 +689,7 @@ function load(data) {
   reflections = data.Reflections;
   usage = data.Usage;
   connections = data.Connections ?? [];
+  earlier = data.Earlier ?? [];
   knownSince = Date.parse(data.KnownSince) / 1000 + 900 + bucket;
   const oldest = seconds() - history - 900 - bucket;
   issues = data.Issues.filter((r) => warningsSince(r, oldest) > 0 || r.Broken && Date.parse(r.Broken) / 1000 > oldest);

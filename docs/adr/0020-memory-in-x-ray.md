@@ -20,6 +20,8 @@ Only facts go into x-ray:
 
 An investigation starts with the facts about its workload, why its containers stopped, up to five earlier issues, and the latest issue of the last day of each service that it calls. The live map says where to look, the memory what happened there. The model needs no calls to fetch these. If the reasoner runs in a sandbox ([ADR 11](0011-lab-4-in-cluster-and-ax.md)), the watcher sends them along with the job, and stays the only one that saves. The model can also search with `recall` and `search_graph`. It gets no tool that writes ([ADR 8](0008-read-only-mcp-tools.md)).
 
+The page shows the saved issues too, as "earlier issues", so people know what the agent knows. The agent reads them from x-ray once, at its start, and then adds what it saves itself. So the page causes no calls to x-ray.
+
 We run x-ray's tenant memory server, where each agent has its own memory and token. `make xray` creates both with two calls to x-ray's admin tools. x-ray is optional: `--xray-mcp-url`, with the token in `XRAY_TOKEN`. While it is down, the agent works without it.
 
 ## Alternatives
@@ -32,6 +34,7 @@ We run x-ray's tenant memory server, where each agent has its own memory and tok
 ## Consequences
 
 - After a restart, open problems are investigated again.
+- One search in x-ray returns at most 20 entries. So after a restart the page shows the 20 that match best. `search_graph` lists up to 100, but takes one more call for the full text of each.
 - The decision model still chooses what counts as an issue, so what it dismisses is not saved.
 - Warning events stay the only trigger. When one needs attention, our code looks up the affected object, of any kind. After that it only looks at this object again until the issue is over ([ADR 2](0002-event-trigger.md)).
 - The time of a change comes from the ReplicaSets that Kubernetes keeps. After a rollback the exact time is unknown. Changes of StatefulSets and DaemonSets are not shown.

@@ -356,3 +356,43 @@ func TestServiceWithoutAnyCallsIsMarkedAsMissing(t *testing.T) {
 	m.saveServices(t.Context(), other, monday.AddDate(0, 0, 1))
 	expectRelations(t, url, "- calls shop/payment, first seen 2026-12-21 14:05 UTC, missing since 2026-12-22 14:05 UTC")
 }
+
+func TestSavedIssueIsShownAfterRestart(t *testing.T) {
+	url := fakeXRay(t)
+	save(newMemory(url), quiet("db-0", monday))
+	m := newMemory(url)
+	if err := m.load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Earlier(nil); len(got) != 1 || got[0].Title != "a shop/Pod/db" || !got[0].First.Equal(monday) || !got[0].Last.Equal(monday.Add(time.Hour)) {
+		t.Errorf("got %+v, want the issue of Monday", got)
+	}
+}
+
+func TestCurrentIssueIsNotShownAsEarlier(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	save(m, i)
+	if got := m.Earlier([]store.Issue{i}); len(got) != 0 {
+		t.Errorf("got %+v, want nothing", got)
+	}
+}
+
+func TestShownIssueSaysHowItEnded(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	i.State, i.Resolved, i.Resolution = store.Resolved, monday.Add(time.Hour), "Pod db-0 is healthy again"
+	save(m, i)
+	if got := m.Earlier(nil); len(got) != 1 || got[0].End != "Pod db-0 is healthy again" {
+		t.Errorf("got %+v, want how it ended", got)
+	}
+}
+
+func TestEntryAboutServiceIsNotShownAsIssue(t *testing.T) {
+	url := fakeXRay(t)
+	newMemory(url).saveServices(t.Context(), []servicemap.Connection{{Client: checkout, Server: payment}}, monday)
+	m := newMemory(url)
+	if err := m.load(t.Context()); err != nil || len(m.Earlier(nil)) != 0 {
+		t.Errorf("got %+v and %v, want nothing", m.Earlier(nil), err)
+	}
+}

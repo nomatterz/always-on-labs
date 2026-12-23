@@ -77,6 +77,12 @@ input { padding: 8px 12px; border: 1px solid var(--muted); border-radius: 2px; b
 .row > :last-child { text-align: right; }
 .members { padding: 4px 12px 12px 87px; border-left: 3px solid var(--line); background: var(--panel); overflow-wrap: anywhere; }
 
+#earlier { margin-top: 40px; }
+#earlier summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 92px; gap: 16px; padding: 10px 12px; border-top: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere; }
+#earlier summary:hover, #earlier [open] summary { background: var(--panel); }
+#earlier summary > :last-child { text-align: right; }
+#earlier .prose { margin: 0; padding: 4px 12px 12px; background: var(--panel); }
+
 #chat h1 { margin: 0; }
 #messages, #chat form { max-width: 800px; }
 #messages { margin: 24px 0; }
@@ -155,4 +161,6 @@ button:disabled { opacity: .5; cursor: default; }
   .row { grid-template-columns: 40px minmax(0, 1fr); gap: 4px 12px; }
   .row > :nth-child(n+3) { grid-column: 2; text-align: left; }
   .members { padding-left: 67px; }
+  #earlier summary { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  #earlier summary > :last-child { text-align: left; }
 }

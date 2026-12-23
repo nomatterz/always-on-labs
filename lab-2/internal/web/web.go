@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/rs/zerolog"
 
+	"github.com/nomatterz/always-on-labs/lab-2/internal/memory"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
@@ -35,6 +36,9 @@ type AnswerFunc func(ctx context.Context, about *store.Record, chat []string, pr
 // and chat are as for AnswerFunc. The microphone gives 16-bit PCM audio with rate samples a
 // second. say gets each part of what the user and the model say.
 type TalkFunc func(ctx context.Context, about *store.Record, chat []string, rate int, microphone <-chan []byte, say func(voice.Part)) error
+
+// EarlierFunc returns the saved issues that are not among the current ones.
+type EarlierFunc func(current []store.Issue) []memory.Entry
 
 // issue is a record with the service on the map that it belongs to, or nil.
 type issue struct {
@@ -119,9 +123,9 @@ func converse(ctx context.Context, conn *websocket.Conn, in chatRequest, records
 	})
 }
 
-// Handler serves the page and its API. serviceMap can be nil, and so can talk if there is no voice. It has no login, so it only answers
+// Handler serves the page and its API. serviceMap can be nil, and so can earlier if there is no memory, and talk if there is no voice. It has no login, so it only answers
 // requests made to localhost or a name below it, such as triage.localhost.
-func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
+func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, earlier EarlierFunc, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
 	log = log.With().Str("component", "web").Logger()
 	files, err := fs.Sub(static, "static")
 	if err != nil {
@@ -146,16 +150,21 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 				issues[i].On = serviceMap.Find(r.Cluster, r.Namespace, r.Name)
 			}
 		}
+		var saved []memory.Entry
+		if earlier != nil {
+			saved = earlier(records.Issues())
+		}
 		writeJSON(w, struct {
 			HistorySeconds float64
 			KnownSince     time.Time
 			Issues         []issue
+			Earlier        []memory.Entry
 			Connections    []servicemap.Connection // empty without a service map
 			Health         store.Health
 			Reflections    store.Reflections
 			Usage          map[string]usage.Model
 			Voice          bool
-		}{records.History.Seconds(), knownSince, issues, connections, records.Health(), records.Reflections(), counter.Today(), talk != nil})
+		}{records.History.Seconds(), knownSince, issues, saved, connections, records.Health(), records.Reflections(), counter.Today(), talk != nil})
 	})
 	mux.HandleFunc("POST /api/chat", func(w http.ResponseWriter, req *http.Request) {
 		var in chatRequest

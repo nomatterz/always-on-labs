@@ -34,12 +34,13 @@ type Memory struct {
 	mu       sync.Mutex
 	services map[servicemap.Service]string // text of the entry about each service
 	problems map[servicemap.Service]string // the line in it that counts the issues
+	entries  map[string]Entry              // issues, by title and name of the entry
 }
 
 // New returns the memory behind url, the MCP endpoint of a tenant.
 func New(url, token string, clusters map[string]kubernetes.Interface, log zerolog.Logger) *Memory {
 	return &Memory{url: url, client: &http.Client{Transport: bearer(token)}, clusters: clusters,
-		log: log.With().Str("component", "memory").Logger(), services: map[servicemap.Service]string{}, problems: map[servicemap.Service]string{}}
+		log: log.With().Str("component", "memory").Logger(), services: map[servicemap.Service]string{}, problems: map[servicemap.Service]string{}, entries: map[string]Entry{}}
 }
 
 type bearer string

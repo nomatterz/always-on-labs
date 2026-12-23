@@ -29,7 +29,7 @@ Open [logic.html](logic.html) in a browser for the full flow, and [interfaces.ht
 | Limitation | Why |
 |---|---|
 | It only notices problems that cause a Warning event | [ADR 2](../docs/adr/0002-event-trigger.md) |
-| A restart loses its findings; with [x-ray](../lab-4/README.md) it still knows earlier problems | [ADR 20](../docs/adr/0020-memory-in-x-ray.md) |
+| A restart loses its findings; with [x-ray](../lab-4/README.md) it still knows and shows earlier problems | [ADR 20](../docs/adr/0020-memory-in-x-ray.md) |
 | "Resolved" means that Kubernetes says the resource is healthy again or gone. If it does not say, the issue only "went quiet" after 15 minutes without warnings, which does not prove a fix | [ADR 2](../docs/adr/0002-event-trigger.md) |
 | Problems of medium severity can wait 30 minutes or longer | [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) |
 | It recommends fixes but cannot apply them | [ADR 8](../docs/adr/0008-read-only-mcp-tools.md) |

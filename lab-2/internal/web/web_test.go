@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/rs/zerolog"
 
+	"github.com/nomatterz/always-on-labs/lab-2/internal/memory"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
@@ -130,7 +131,7 @@ func TestOtherSitesCannotTalk(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	talk := func(context.Context, *store.Record, []string, int, <-chan []byte, func(voice.Part)) error { return nil }
-	Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, talk, zerolog.Nop()).ServeHTTP(w, req)
+	Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, nil, talk, zerolog.Nop()).ServeHTTP(w, req)
 	if w.Code != 403 {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
@@ -148,7 +149,7 @@ func dialWithLog(t *testing.T, log zerolog.Logger) *websocket.Conn {
 		say(voice.Part{Audio: append([]byte("echo "), <-microphone...)})
 		return nil
 	}
-	srv := httptest.NewServer(Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, talk, log))
+	srv := httptest.NewServer(Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, nil, talk, log))
 	t.Cleanup(srv.Close)
 	conn, _, err := websocket.Dial(t.Context(), srv.URL+"/api/voice", nil)
 	if err != nil {
@@ -178,9 +179,14 @@ func expect(t *testing.T, req *http.Request, status int, body string) {
 		progress("half an ans", "")
 		return store.Finding{Text: "answer to " + chat[0]}, nil
 	}
+	earlier := func([]store.Issue) []memory.Entry { return []memory.Entry{{Title: "a shop/Pod/old"}} }
 	w := httptest.NewRecorder()
-	Handler(records, &usage.Counter{}, serviceMap, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
+	Handler(records, &usage.Counter{}, serviceMap, earlier, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
 	if w.Code != status || !strings.Contains(w.Body.String(), body) {
 		t.Errorf("got %d %s, want %d with %q", w.Code, w.Body, status, body)
 	}
+}
+
+func TestPageShowsEarlierIssues(t *testing.T) {
+	expect(t, request("GET", "/api/issues", ""), 200, `"Earlier":[{"Title":"a shop/Pod/old"`)
 }

@@ -28,7 +28,15 @@ func (m *Memory) Save(ctx context.Context, issues func() []store.Issue, services
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	s := newSaved()
+	loaded := false
 	for {
+		if !loaded {
+			if err := m.load(ctx); err != nil {
+				m.log.Warn().Err(err).Msg("cannot read the earlier issues, will retry")
+			} else {
+				loaded = true
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -88,10 +96,12 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 		if s.states[name] == state {
 			continue
 		}
-		if err := m.save(ctx, i.Cluster, name, issueTitle(resource(i)), issueText(i, s.seen[name])); err != nil {
+		title, text := issueTitle(resource(i)), issueText(i, s.seen[name])
+		if err := m.save(ctx, i.Cluster, name, title, text); err != nil {
 			m.log.Warn().Err(err).Str("issue", name).Msg("cannot save, will retry")
 			continue
 		}
+		m.keep(name, title, text)
 		if i.Kind == "Pod" {
 			service := servicemap.Service{Cluster: i.Cluster, Namespace: i.Namespace, Name: workloadName(resource(i))}
 			if problems, err := m.countProblems(ctx, service); err == nil {
