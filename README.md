@@ -71,6 +71,7 @@ You need a Mac with Apple Silicon, 12 GB of memory for Docker, and a Gemini API 
 | [platform](platform/README.md) | The cluster and everything on it: monitoring, memory, sandboxes, demo shop | Install, break or inspect the cluster |
 | [lab-2](lab-2/README.md) | All code of the agent, and its manifests | Understand, configure or change the agent |
 | [lab-4](lab-4/README.md) | What gives the agent a memory (x-ray) and a sandbox (AX). No code | Use the memory, or run the reasoner in a sandbox |
+| [docs/next-steps.md](docs/next-steps.md) | Open questions, experiments, and the way beyond Kubernetes | Know what comes after the labs |
 | [docs/adr](docs/adr/README.md) | Each decision, with a one-line reason and its drawbacks | Know why it is built like this |
 
 For a quick look inside, open these in a browser:
@@ -81,7 +82,7 @@ For a quick look inside, open these in a browser:
 
 ## Open points
 
-This is a lab, not a finished product. The points on memory and the sandbox have more detail in [lab 4](lab-4/README.md#open-points).
+This is a lab, not a finished product. [Next steps](docs/next-steps.md) has what we want to improve, measure and decide later, and how the agent could go beyond Kubernetes.
 
 **To check: built, but not tested for real**
 
@@ -92,18 +93,6 @@ This is a lab, not a finished product. The points on memory and the sandbox have
 - [ ] Another model provider. That path only ran against a fake model.
 - [ ] Several clusters at once, and a node or a disk that really fails.
 
-**To work on**
+**To build for the labs**
 
 - [ ] Lab 5: workflows with Temporal.
-- [ ] Voice together with the sandbox. This waits for a release of AX with Substrate 1.1.0 ([ADR 18](docs/adr/0018-voice.md)).
-- [ ] Measure whether the memory helps: the same failures with and without it, several times. We only have single examples.
-- [ ] Notice services that answer with errors but cause no warning. The service map already has the numbers.
-- [ ] Restart the gateway of the sandbox by itself after the Mac slept.
-- [ ] Delete old images of the agent from the local registry, which stay forever.
-
-**To think about**
-
-- **Trust in the decision model:** what it dismisses is not saved. The reflection loop looks at it again, but a wrong "harmless" can still go unnoticed.
-- **More than one investigation at a time:** our limit for model calls is reached first, so raise that before adding reasoners.
-- **How good the patterns are:** code checks which issues a pattern is based on, but not its wording. A stronger model for the reflection loop should help.
-- **Beyond the laptop:** the web pages would need a login, and logs would go to a model provider that is allowed to see them.

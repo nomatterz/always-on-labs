@@ -179,24 +179,7 @@ make full
 
 ## Open points
 
-To improve:
-
-- **Measure the benefit.** We saw single examples ([memory.html](memory.html)). Run the same failures several times with and without memory, and compare the causes found and the model calls.
-- **Problems without a warning.** The agent only starts from Warning events, so it misses a service that runs but answers with errors. The live map already has the failure rates.
-- **More facts for some objects.** The exit code of a failed Job is only in its pod, and changes of StatefulSets and DaemonSets are not shown.
-- **Close issues after a restart.** The entry of a problem that ended while the agent was down can keep "until at least".
-- **Draw the map from the memory.** The picture in x-ray is made by hand with `make map`, and shows only the last 24 hours.
-- **Keep the gateway of AX working after sleep.** If the Mac slept, someone has to restart it by hand, see below.
-- **Delete old images.** Each version of the agent stays in the local registry, with about 24 MB.
-
-To think about:
-
-- **One investigation at a time.** Several reasoners could work at once: a worker of AX takes as many sandboxes as fit into its CPU and memory. But an investigation takes seconds and about 3 model calls, so our limit of 10 calls a minute is reached first ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)).
-- **Voice only works in the mode `full`.** It belongs to the reasoner, as it uses the same tools. But it needs a WebSocket to Gemini, which the gateway of AX refuses if it has to add the key. Substrate 1.1.0 allows it, and AX 0.4.0 installs 1.0.0. So wait for the next AX ([ADR 18](../docs/adr/0018-voice.md)).
-- **How good the patterns are.** Code checks which issues a pattern is based on, but not its wording. A better model finds more of them.
-- **What to forget.** Facts are dropped after 12 hours, but the list keeps a line about each issue forever.
-- **How far to look.** An investigation gets issues of the services that are called directly, from the last day. The cause can be further away or older, but more context costs more tokens.
-- **What the decision model dismisses** is not saved, so a wrong "harmless" leaves no trace.
+What we want to improve, measure and decide later, also about memory and sandboxes, is in [Next steps](../docs/next-steps.md).
 
 ## Common failures
 
