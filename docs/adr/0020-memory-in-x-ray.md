@@ -34,7 +34,7 @@ We run x-ray's tenant memory server, where each agent has its own memory and tok
 ## Consequences
 
 - After a restart, open problems are investigated again.
-- One search in x-ray returns at most 20 entries. So after a restart the page shows the 20 that match best. `search_graph` lists up to 100, but takes one more call for the full text of each.
+- After a restart, the page and its chart know the 100 entries that were saved last, because x-ray lists no more at once. If more change within the hour that the chart shows, it shows too few. Without a restart it counts all.
 - The decision model still chooses what counts as an issue, so what it dismisses is not saved.
 - Warning events stay the only trigger. When one needs attention, our code looks up the affected object, of any kind. After that it only looks at this object again until the issue is over ([ADR 2](0002-event-trigger.md)).
 - The time of a change comes from the ReplicaSets that Kubernetes keeps. After a rollback the exact time is unknown. Changes of StatefulSets and DaemonSets are not shown.

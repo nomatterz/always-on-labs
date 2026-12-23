@@ -50,8 +50,7 @@ func (m *Memory) saveService(ctx context.Context, service servicemap.Service, cu
 	m.mu.Unlock()
 	if !loaded { // it can be from before a restart
 		var node struct{ Content string }
-		tenant := m.url[strings.LastIndex(m.url, "/")+1:]
-		file := "mem." + tenant + "//memory/" + valid(service.Cluster) + "/" + name + ".md::" + name
+		file := m.name() + "//memory/" + valid(service.Cluster) + "/" + name + ".md::" + name
 		if err := m.call(ctx, "get_graph_node", map[string]any{"qn": file}, &node); err != nil && !strings.Contains(err.Error(), "node not found") {
 			return err
 		}

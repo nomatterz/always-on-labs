@@ -96,12 +96,12 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 		if s.states[name] == state {
 			continue
 		}
-		title, text := issueTitle(resource(i)), issueText(i, s.seen[name])
-		if err := m.save(ctx, i.Cluster, name, title, text); err != nil {
+		text := issueText(i, s.seen[name])
+		if err := m.save(ctx, i.Cluster, name, issueTitle(resource(i)), text); err != nil {
 			m.log.Warn().Err(err).Str("issue", name).Msg("cannot save, will retry")
 			continue
 		}
-		m.keep(name, title, text)
+		m.keep(name, text)
 		if i.Kind == "Pod" {
 			service := servicemap.Service{Cluster: i.Cluster, Namespace: i.Namespace, Name: workloadName(resource(i))}
 			if problems, err := m.countProblems(ctx, service); err == nil {

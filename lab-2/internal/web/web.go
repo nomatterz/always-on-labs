@@ -37,8 +37,9 @@ type AnswerFunc func(ctx context.Context, about *store.Record, chat []string, pr
 // second. say gets each part of what the user and the model say.
 type TalkFunc func(ctx context.Context, about *store.Record, chat []string, rate int, microphone <-chan []byte, say func(voice.Part)) error
 
-// EarlierFunc returns the saved issues that are not among the current ones.
-type EarlierFunc func(current []store.Issue) []memory.Entry
+// EarlierFunc returns the saved issues that are not among the current ones: all with a
+// warning after recent, and some older ones.
+type EarlierFunc func(current []store.Issue, recent time.Time) []memory.Entry
 
 // issue is a record with the service on the map that it belongs to, or nil.
 type issue struct {
@@ -152,7 +153,7 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 		}
 		var saved []memory.Entry
 		if earlier != nil {
-			saved = earlier(records.Issues())
+			saved = earlier(records.Issues(), time.Now().Add(-records.History))
 		}
 		writeJSON(w, struct {
 			HistorySeconds float64

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,9 @@ func New(url, token string, clusters map[string]kubernetes.Interface, log zerolo
 	return &Memory{url: url, client: &http.Client{Transport: bearer(token)}, clusters: clusters,
 		log: log.With().Str("component", "memory").Logger(), services: map[servicemap.Service]string{}, problems: map[servicemap.Service]string{}, entries: map[string]Entry{}}
 }
+
+// name returns how x-ray calls this memory.
+func (m *Memory) name() string { return "mem." + m.url[strings.LastIndex(m.url, "/")+1:] }
 
 type bearer string
 

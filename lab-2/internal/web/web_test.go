@@ -179,7 +179,7 @@ func expect(t *testing.T, req *http.Request, status int, body string) {
 		progress("half an ans", "")
 		return store.Finding{Text: "answer to " + chat[0]}, nil
 	}
-	earlier := func([]store.Issue) []memory.Entry { return []memory.Entry{{Title: "a shop/Pod/old"}} }
+	earlier := func([]store.Issue, time.Time) []memory.Entry { return []memory.Entry{{Title: "a shop/Pod/old"}} }
 	w := httptest.NewRecorder()
 	Handler(records, &usage.Counter{}, serviceMap, earlier, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
 	if w.Code != status || !strings.Contains(w.Body.String(), body) {
