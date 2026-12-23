@@ -73,7 +73,7 @@ Investigations and the chat can also count failed requests in the traces of the 
 
 To see what the agent itself does, with every prompt, tool call and token count, open http://phoenix.localhost and choose the project `triage-agent`.
 
-The **map** draws which service calls which, with call rates, failures and open issues. Select a service to see its connections and issues.
+The **map** draws each service as a dot, with arrows to what it calls. Services that belong together are close together, and failing connections and open issues stand out. Click a dot to see its callers, what it calls, call rates and issues.
 
 The page has two panes for warnings. **Activity** shows what the agent did in the last hour, with a row for each component: how many warning events the watcher caught and how many problems they are about, what the decision model said, when the reflection loop ran and what it chose, and how the investigations ended. Select a part, such as "no cause found", to list those problems with the reason. All copies of the same pod count as one problem, also those that were replaced since. **Issues** shows whether the clusters are getting better or worse: what is open now, what is new, what is resolved or went quiet, and a chart of open issues over the same hour. Once a minute, the agent asks Kubernetes about the resources of these issues. An issue is **resolved** once its resource is gone, or healthy and without warnings for 2 minutes. It stays open while the resource says that it is broken. For a resource that does not report its health, the issue goes quiet about 15 minutes after the last warning, because ongoing problems repeat theirs about every 5 minutes. A new warning opens it again.
 

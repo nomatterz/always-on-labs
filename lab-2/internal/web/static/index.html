@@ -41,10 +41,12 @@
   <main id="map" hidden>
     <div class="bar-row">
       <h1 id="map-title"></h1>
-      <p class="muted" id="legend"><span>callers left, what they need right</span><span class="flagged">open issue</span><span class="bad">high severity, or 5% or more of calls fail</span><span class="idle">no calls now</span></p>
+      <p class="muted" id="legend"><span>→ calls</span><span class="flagged">open issue</span><span class="bad">high severity, or 5%+ of calls fail</span><span class="idle">no calls now</span></p>
     </div>
-    <div id="canvas"><svg aria-hidden="true"></svg><nav aria-label="Services"></nav></div>
-    <section id="service" aria-live="polite"></section>
+    <div id="map-area">
+      <div id="canvas"><svg aria-hidden="true"></svg><nav aria-label="Services"></nav></div>
+      <section id="service" aria-live="polite"></section>
+    </div>
   </main>
   <main id="chat" hidden>
     <div class="bar-row">

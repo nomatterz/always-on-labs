@@ -388,21 +388,27 @@ const failing = (share) => share >= 0.05;
 
 function showMap() {
   const focused = document.activeElement.closest("#map a")?.hash;
-  const { nodes, links, columns, height } = layout(connections);
+  const canvas = $("#canvas"), svg = $("#canvas svg");
+  canvas.style.minHeight = "";
+  const { nodes, links, height } = layout(connections, Math.max(280, canvas.clientWidth), canvas.clientHeight);
+  canvas.style.minHeight = height + "px";
   const chosen = nodes.find((n) => n.key === location.hash);
   $("#map-title").textContent = nodes.length ? `${plural(nodes.length, "service")}, ${plural(links.length, "connection")}` : "No service map yet";
   $("#legend").hidden = !nodes.length;
-  const step = columns > 1 ? Math.max(box.width + 50, ($("#canvas").clientWidth - box.width) / (columns - 1)) : 0;
-  const svg = $("#canvas svg");
-  $("#canvas nav").style.height = height + "px";
-  $("#canvas nav").style.width = (columns - 1) * step + box.width + "px";
-  svg.style.width = $("#canvas nav").style.width;
-  svg.style.height = height + "px";
+  for (const n of nodes) {
+    n.calls = n.in.reduce((sum, l) => sum + l.calls, 0);
+    n.failed = n.calls ? n.in.reduce((sum, l) => sum + l.calls * l.failed, 0) / n.calls : 0;
+    n.radius = Math.min(10, 5 + 2.5 * Math.log10(1 + n.calls));
+  }
   svg.replaceChildren(...links.toSorted((a, b) => a.failed - b.failed).map((l) => { // failing ones on top
-    l.line = document.createElementNS(svg.namespaceURI, "path");
-    l.line.setAttribute("d", curve(l, step));
+    l.line = document.createElementNS(svg.namespaceURI, "g");
     l.line.setAttribute("class", !l.calls ? "silent" : failing(l.failed) ? "bad" : "");
-    l.line.style.strokeWidth = Math.min(5, 1.5 + Math.log10(1 + l.calls));
+    connection(l).forEach((d, i) => {
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", i ? "arrow" : "");
+      l.line.append(path);
+    });
     return l.line;
   }));
 
@@ -419,17 +425,16 @@ function showMap() {
   const many = new Set(nodes.map((n) => n.service.Cluster)).size > 1;
   for (const n of nodes) {
     n.issues = issues.filter((r) => flagged(r) && r.On && serviceId(r.On) === n.key && openAt(r, seconds()));
-    n.calls = n.in.reduce((sum, l) => sum + l.calls, 0);
-    n.failed = n.calls ? n.in.reduce((sum, l) => sum + l.calls * l.failed, 0) / n.calls : 0;
     const bad = failing(n.failed) || n.issues.some((r) => r.Verdict.Severity === "high");
-    n.link = el("a", bad ? "bad" : n.issues.length ? "flagged" : "",
-      el("strong", "", n.service.Name),
-      el("span", "", n.issues.length ? `${n.issues.length} open` : n.in.length ? traffic(n.calls, n.failed) : "calls others"));
-    n.link.title = `${many ? n.service.Cluster + " / " : ""}${n.service.Namespace} / ${n.service.Name}`;
+    n.state = n.issues.length ? plural(n.issues.length, "open issue") : n.in.length ? traffic(n.calls, n.failed) : "calls others";
+    n.link = el("a", bad ? "bad" : n.issues.length ? "flagged" : "", el("i"), el("span", "", n.service.Name));
+    n.link.title = `${many ? n.service.Cluster + " / " : ""}${n.service.Namespace} / ${n.service.Name}: ${n.state}`;
+    n.link.setAttribute("aria-label", n.link.title);
     n.link.href = n === chosen ? "#map" : n.key;
     if (n === chosen) n.link.setAttribute("aria-current", "true");
-    n.link.style.left = n.column * step + "px";
+    n.link.style.left = n.x + "px";
     n.link.style.top = n.y + "px";
+    n.link.style.setProperty("--radius", n.radius + "px");
     n.link.addEventListener("mouseenter", () => highlight(n));
     n.link.addEventListener("mouseleave", () => highlight(chosen));
   }
@@ -443,14 +448,16 @@ function showMap() {
     return el("li", "", link, el("span", failing(l.failed) ? "status bad" : "muted", " " + traffic(l.calls, l.failed)));
   })) : el("p", "muted", "Nothing seen in the last 24 hours."));
   $("#service").replaceChildren(...(chosen ? [
-    el("h1", "", chosen.service.Name, el("span", "muted", ` in ${chosen.service.Namespace} on ${chosen.service.Cluster}`)),
+    el("h1", "", chosen.service.Name),
+    el("p", "muted", `in ${chosen.service.Namespace} on ${chosen.service.Cluster}`),
+    el("p", chosen.link.className ? "status " + chosen.link.className : "", chosen.state),
     el("div", "sides", list("Called by", chosen.in, "from"), list("Calls", chosen.out, "to"),
       el("div", "", el("h2", "", "Open issues"), chosen.issues.length ? el("ul", "", ...chosen.issues.map((r) => {
         const link = el("a", "", r.Name);
         link.href = id(r);
         return el("li", "", link, " ", status(r));
       })) : el("p", "muted", "None."))),
-  ] : [el("p", "muted", nodes.length ? "Select a service to see its calls and issues. Measured from real traffic of the last 24 hours, so rarely used connections can be missing."
+  ] : [el("p", "muted", nodes.length ? "Click a dot to see its calls and issues. Measured from real traffic of the last 24 hours, so rarely used connections can be missing."
     : "The agent has not read any connections. It needs --metrics-url.")]));
 }
 
