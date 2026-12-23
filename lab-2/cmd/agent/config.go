@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -131,6 +132,9 @@ func (c *config) addFlags(flags *flag.FlagSet) {
 	}
 }
 
+// tenantURL keeps the agent out of the memories of others: x-ray has one endpoint for each tenant.
+var tenantURL = regexp.MustCompile(`^https?://[^/]+/mcp/t/[A-Za-z0-9_-]+$`)
+
 func (c *config) validate() error {
 	if c.mode != modeFull && c.mode != modeWatcher && c.mode != modeReasoner {
 		return fmt.Errorf("unknown --mode %q", c.mode)
@@ -154,6 +158,9 @@ func (c *config) validate() error {
 	}
 	if c.decisionBaseURL == "" && c.decisionProvider == "openai" {
 		return errors.New("--decision-base-url is required for --decision-provider=openai")
+	}
+	if c.reasoning.XRayMCPURL != "" && !tenantURL.MatchString(c.reasoning.XRayMCPURL) {
+		return errors.New("--xray-mcp-url must be the endpoint of one tenant, such as http://xray/mcp/t/triage")
 	}
 	if c.reasoning.XRayMCPURL != "" && c.reasoning.XRayToken == "" {
 		return errors.New("--xray-mcp-url needs a token in XRAY_TOKEN")

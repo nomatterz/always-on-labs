@@ -136,7 +136,7 @@ func TestRequestedRecordIsInvestigated(t *testing.T) {
 		records := store.New(time.Hour)
 		records.SetVerdict(records.Add(pod, store.Warning{Reason: "BackOff", Count: 1, LastSeen: time.Now()}), store.Verdict{})
 		ctx, cancel := context.WithCancel(t.Context())
-		go Investigate(ctx, NewInvestigationQueue(records), records, find, zerolog.Nop())
+		go Investigate(ctx, NewInvestigationQueue(records), records, nil, find, zerolog.Nop())
 		records.Request(pod)
 		time.Sleep(time.Minute)
 		cancel()
@@ -181,7 +181,7 @@ func TestSevereProblemThatResumesIsInvestigated(t *testing.T) {
 		investigations := NewInvestigationQueue(records)
 		ctx, cancel := context.WithCancel(t.Context())
 		go Decide(ctx, queue, records, modelFunc(flag), critical, zerolog.Nop())
-		go Investigate(ctx, investigations, records, find, zerolog.Nop())
+		go Investigate(ctx, investigations, records, nil, find, zerolog.Nop())
 		warn := func(count int, ago time.Duration) store.Record {
 			records.Add(pod, store.Warning{Reason: "BackOff", Count: count, LastSeen: time.Now().Add(-ago)})
 			queue.Add(pod)
@@ -259,7 +259,7 @@ func triage(t *testing.T, decide modelFunc, investigate func(context.Context, st
 			queue.Add(p)
 		}
 		go Decide(ctx, queue, records, decide, critical, zerolog.Nop())
-		go Investigate(ctx, investigations, records, investigate, zerolog.Nop())
+		go Investigate(ctx, investigations, records, nil, investigate, zerolog.Nop())
 		time.Sleep(3 * time.Minute)
 		cancel()
 		synctest.Wait()

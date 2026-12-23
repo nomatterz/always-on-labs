@@ -81,6 +81,9 @@ func (w Worker) do(ctx context.Context, j job) result {
 	if j.Record != nil {
 		j.Record.Facts, j.Record.Earlier, j.Record.Dependencies = j.Facts, j.Earlier, j.Dependencies
 	}
+	if len(j.Chat) == 0 { // a chat notices it with its progress
+		go w.watch(ctx, cancel, j)
+	}
 	var value any
 	var err error
 	switch {
@@ -105,6 +108,24 @@ func (w Worker) do(ctx context.Context, j job) result {
 		r.Error = err.Error()
 	}
 	return r
+}
+
+// watch calls cancel once the watcher does not wait for j any more. It can have restarted while
+// this sandbox was suspended in the middle of j.
+func (w Worker) watch(ctx context.Context, cancel context.CancelFunc, j job) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := w.call(ctx, http.MethodPost, progressPath+j.lane(), progress{ID: j.ID}, nil); errors.Is(err, errGone) {
+				cancel()
+				return
+			}
+		}
+	}
 }
 
 // reported makes sure that each request to a model is reported to the watcher once, also

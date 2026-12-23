@@ -8,6 +8,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"go.opentelemetry.io/otel/trace"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
@@ -29,7 +30,7 @@ func why(r store.Record) string {
 	switch {
 	case r.Requested:
 		return "a person asked for it"
-	case r.Verdict.Severity == decision.High:
+	case r.Verdict.Severity == decision.High && r.Resolved.IsZero():
 		return "the severity is high: " + r.Verdict.Because
 	}
 	return ""
@@ -40,12 +41,19 @@ type InvestigateFunc func(context.Context, store.Record) (store.Finding, error)
 
 // Investigate has queued issues investigated until ctx is done, if they are of high severity
 // or a person asked for it, and once for the same warnings. One finding covers all copies of a pod.
-func Investigate(ctx context.Context, queue Queue, records *store.Store, investigate InvestigateFunc, log zerolog.Logger) {
+// Unasked, it leaves out what is over by now, such as a pod that was deleted before the agent
+// started. The clients are by cluster.
+func Investigate(ctx context.Context, queue Queue, records *store.Store, clients map[string]kubernetes.Interface, investigate InvestigateFunc, log zerolog.Logger) {
 	run(ctx, queue, "reasoning", log, func(ctx context.Context, group store.Resource, log zerolog.Logger) error {
 		for {
 			r, ok := next(records, group)
 			if !ok {
 				return nil
+			}
+			if client := clients[r.Cluster]; client != nil && !r.Requested {
+				if check(ctx, client, records, r, log) {
+					continue
+				}
 			}
 			ctx := trace.ContextWithRemoteSpanContext(ctx, r.Trace)
 			f, err := within(ctx, 5*time.Minute, func(ctx context.Context) (store.Finding, error) { return investigate(ctx, r) })

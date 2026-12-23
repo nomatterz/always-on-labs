@@ -32,7 +32,11 @@ func run(ctx context.Context, queue Queue, component string, log zerolog.Logger,
 		}
 		log := log.With().Str("component", component).Str("cluster", res.Cluster).
 			Str("namespace", res.Namespace).Str("kind", res.Kind).Str("name", res.Name).Logger()
-		if err := work(ctx, res, log); err != nil {
+		err := work(ctx, res, log)
+		if ctx.Err() != nil {
+			return // it did not fail, the agent stops
+		}
+		if err != nil {
 			log.Warn().Err(err).Msg("failed, will retry")
 			queue.AddRateLimited(res)
 		} else {

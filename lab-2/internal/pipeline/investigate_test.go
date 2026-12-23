@@ -1,9 +1,14 @@
 package pipeline
 
 import (
+	"context"
+	"net/http"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/rs/zerolog"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 )
@@ -66,4 +71,54 @@ func severe(s *store.Store, name, reason string) store.Record {
 	r := s.Add(res, store.Warning{Reason: reason, Count: 1, LastSeen: time.Now()})
 	s.SetVerdict(r, store.Verdict{Attention: true, Ongoing: true, Severity: "high"})
 	return r
+}
+
+func TestDeletedPodIsNotInvestigated(t *testing.T) {
+	expectWork(t, 0, missing, false)
+}
+
+func TestBrokenPodIsInvestigated(t *testing.T) {
+	expectWork(t, 1, broken, false)
+}
+
+func TestDeletedPodIsInvestigatedOnRequest(t *testing.T) {
+	expectWork(t, 1, missing, true)
+}
+
+// expectWork counts the investigations of a severe problem, if Kubernetes gives an answer about its pod.
+func expectWork(t *testing.T, want int, answer string, requested bool) {
+	t.Helper()
+	code := http.StatusOK
+	if answer == missing {
+		code = http.StatusNotFound
+	}
+	s, queue := store.New(time.Hour), newQueue(time.Second)
+	r := severe(s, "db-0", "BackOff")
+	if requested {
+		s.Request(r.Resource)
+	}
+	queue.Add(r.Resource.Group())
+	queue.ShutDown() // after this one
+	calls := 0
+	Investigate(t.Context(), queue, s, map[string]kubernetes.Interface{"a": answering(t, code, answer)}, func(context.Context, store.Record) (store.Finding, error) {
+		calls++
+		return store.Finding{Text: "cause"}, nil
+	}, zerolog.Nop())
+	if calls != want {
+		t.Errorf("got %d investigations, want %d", calls, want)
+	}
+}
+
+func TestWorkThatIsCutOffByTheStopIsNotRetried(t *testing.T) {
+	s, queue := store.New(time.Hour), newQueue(time.Second)
+	group := severe(s, "db-0", "BackOff").Resource.Group()
+	queue.Add(group)
+	ctx, stop := context.WithCancel(t.Context())
+	Investigate(ctx, queue, s, nil, func(ctx context.Context, _ store.Record) (store.Finding, error) {
+		stop()
+		return store.Finding{}, ctx.Err()
+	}, zerolog.Nop())
+	if queue.NumRequeues(group) != 0 {
+		t.Error("a retry is planned")
+	}
 }

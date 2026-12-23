@@ -37,26 +37,33 @@ func resolve(ctx context.Context, cluster string, client kubernetes.Interface, r
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
 	for _, r := range records.Unresolved(cluster) {
-		asked := time.Now()
-		state, err := lookup.StateOf(ctx, client, r.Warnings[0].APIVersion, r.Kind, r.Namespace, r.Name)
-		if err != nil { // the issue goes quiet, as if there was no lookup
-			log.Debug().Err(err).Str("resource", r.String()).Msg("cannot look up")
-			continue
-		}
-		var why string
-		switch {
-		case state == lookup.Broken:
-			records.SetBroken(r.Resource)
-			continue
-		case state == lookup.Gone:
-			why = r.Kind + " " + r.Name + " no longer exists"
-		case state == lookup.Healthy && asked.Sub(r.LastSeen()) >= calm:
-			why = r.Kind + " " + r.Name + " is healthy again"
-		default:
-			continue
-		}
-		if records.SetResolved(r.Resource, asked, why) {
-			log.Info().Str("resource", r.String()).Str("why", why).Msg("resolved")
-		}
+		check(ctx, client, records, r, log)
 	}
+}
+
+// check stores what Kubernetes says now about the object of r. It reports whether the problem is over.
+func check(ctx context.Context, client kubernetes.Interface, records *store.Store, r store.Record, log zerolog.Logger) (over bool) {
+	asked := time.Now()
+	state, err := lookup.StateOf(ctx, client, r.Warnings[0].APIVersion, r.Kind, r.Namespace, r.Name)
+	if err != nil { // the issue goes quiet, as if there was no lookup
+		log.Debug().Err(err).Str("resource", r.String()).Msg("cannot look up")
+		return false
+	}
+	var why string
+	switch {
+	case state == lookup.Broken:
+		records.SetBroken(r.Resource)
+		return false
+	case state == lookup.Gone:
+		why = r.Kind + " " + r.Name + " no longer exists"
+	case state == lookup.Healthy && asked.Sub(r.LastSeen()) >= calm:
+		why = r.Kind + " " + r.Name + " is healthy again"
+	default:
+		return false
+	}
+	over = records.SetResolved(r.Resource, asked, why)
+	if over {
+		log.Info().Str("resource", r.String()).Str("why", why).Msg("resolved")
+	}
+	return over
 }

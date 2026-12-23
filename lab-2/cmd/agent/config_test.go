@@ -36,6 +36,16 @@ func TestInvalidSettingIsAnError(t *testing.T) {
 	}
 }
 
+func TestMemoryIsOneTenant(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "secret")
+	t.Setenv("XRAY_TOKEN", "secret")
+	for url, want := range map[string]bool{"http://xray/mcp/t/triage": true, "http://xray/mcp/admin": false, "http://xray/mcp": false, "http://xray/mcp/t/": false} {
+		if _, err := loadConfig(flag.NewFlagSet("", flag.ContinueOnError), []string{"--xray-mcp-url=" + url}); (err == nil) != want {
+			t.Errorf("%s: got error %v", url, err)
+		}
+	}
+}
+
 func TestDecisionEndpointGetsOnlyItsOwnKey(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "gemini-secret")
 	t.Setenv("OPENAI_API_KEY", "openai-secret")

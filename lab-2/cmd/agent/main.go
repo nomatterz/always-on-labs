@@ -202,7 +202,7 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		return nil
 	})
 	g.Go(func() error {
-		pipeline.Investigate(ctx, investigations, records, investigate, log)
+		pipeline.Investigate(ctx, investigations, records, clients, investigate, log)
 		return nil
 	})
 	g.Go(func() error {

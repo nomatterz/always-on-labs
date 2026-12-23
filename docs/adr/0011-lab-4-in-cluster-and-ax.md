@@ -39,6 +39,7 @@ We also run a sample AX sandbox.
 - There is no voice in this mode ([ADR 18](0018-voice.md)).
 - The reasoner starts from zero each time, so the watcher counts its model calls and sends the count along ([ADR 17](0017-model-limits.md)).
 - There are three queues, with one job at a time each: investigations, reflections and the chat. So nobody waits for a job of another kind. That is enough while the limit of the model, 10 calls a minute, allows about 3 investigations a minute. For more, raise that limit first, and then let the watcher hand out several jobs to several Tasks. Substrate puts several on one worker, as many as fit into its CPU and memory.
+- When the watcher stops, it starts no new work, ends the running jobs and suspends the sandboxes. A sandbox can be suspended in the middle of a job. When it wakes, it asks the new watcher whether the job is still wanted, and drops it if not, so it makes no more model calls for it.
 - AX keeps tasks forever. The deployment owns them: it creates two per version and deletes the older ones. The watcher can only resume and suspend, as a process that reads untrusted logs should not create sandboxes. If it ever needs several investigators at once, it has to own them.
 - Anyone in the cluster who can reach the API of AX can resume and suspend tasks, as it has no login.
 - AX is in heavy development and expects breaking changes. We pin the versions of AX, Agent Substrate and x-ray, and image digests.

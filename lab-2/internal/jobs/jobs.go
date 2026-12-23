@@ -50,7 +50,17 @@ type job struct {
 	Reflect *store.ReflectionInput `json:",omitempty"`
 }
 
-// progress is what a chat has so far.
+func (j job) lane() string {
+	switch {
+	case len(j.Chat) > 0:
+		return chat
+	case j.Reflect != nil:
+		return reflection
+	}
+	return investigation
+}
+
+// progress is what a chat has so far. For other jobs it only asks whether they are still wanted.
 type progress struct {
 	ID             int64
 	Text, ToolCall string `json:",omitempty"`

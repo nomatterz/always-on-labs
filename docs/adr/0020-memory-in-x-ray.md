@@ -29,7 +29,7 @@ Kubernetes forgets events after an hour, so after a restart the agent can see on
 
 x-ray returns at most 20 entries per search, or 100 previews. So our code does not search: it reads the list of problems once, at its start, and the list says which other entries to read. The page shows the list as "earlier issues", so people know what the agent knows, and its chart counts them. It reads the facts about an issue when someone opens it.
 
-We run x-ray's tenant memory server, where each agent has its own memory and token. `make xray` creates both with two calls to x-ray's admin tools. x-ray is optional: `--xray-mcp-url`, with the token in `XRAY_TOKEN`. While it is down, the agent works without it.
+We run x-ray's tenant memory server, where each agent has its own memory, called a tenant, and a token that opens no other one. The agent refuses a `--xray-mcp-url` that is not the endpoint of a tenant, such as the one for admins. `make xray` creates both with two calls to x-ray's admin tools. x-ray is optional: `--xray-mcp-url`, with the token in `XRAY_TOKEN`. While it is down, the agent works without it.
 
 ## Alternatives
 
@@ -48,6 +48,7 @@ We run x-ray's tenant memory server, where each agent has its own memory and tok
 - The agent has the same read-only access as the Kubernetes MCP server: the role `view`, which excludes Secrets, and nodes. It saves only the status, images, memory limits and whether there is a readiness probe, never environment variables, which can contain secrets.
 - "Missing" means no calls in the 24 hours before. If VictoriaMetrics loses its data, relations can be missing for a while, but keep their first date.
 - An agent can only write text to x-ray, not maps. So the picture is from the last `make map`. A call that has no traffic in the 24 hours before is missing.
+- After a rollout, the old and the new version of a pod can have warnings at the same time. They are one entry, as they are the same workload.
 - Earlier issues are matched by the name of the workload, which is guessed from the name of the pod.
 - Messages from Kubernetes can contain text from outside. The model is told that they are data.
 - Dropped facts are gone for good. A pattern that a weak model worded badly is all that is left of them, besides the line on the list.

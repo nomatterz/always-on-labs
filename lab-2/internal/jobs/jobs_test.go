@@ -256,6 +256,23 @@ func TestReasonerStopsWhenUserLeaves(t *testing.T) {
 	}
 }
 
+func TestReasonerStopsWhenWatcherStops(t *testing.T) {
+	ctx, stop := context.WithCancel(deadline(t))
+	stopped := make(chan struct{})
+	q := start(t, &sandbox{}, Worker{Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
+		stop()
+		<-ctx.Done()
+		close(stopped)
+		return store.Finding{}, ctx.Err()
+	}})
+	_, _ = q.Investigate(ctx, record)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Error("it goes on")
+	}
+}
+
 func TestRequestsOfParallelJobsCountOnce(t *testing.T) {
 	counter := &usage.Counter{}
 	r := &reported{counter: counter}
