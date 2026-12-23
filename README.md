@@ -7,21 +7,22 @@ This repo has the agent, a local cluster to run it on, and a demo shop to break.
 ## How it works
 
 ```mermaid
-flowchart LR
-  you([You]) <-->|web page, chat| W
-  K["Kubernetes<br>with the demo shop"] -->|warnings| W
-  subgraph agent [The agent]
-    W["<b>Watcher</b><br>always on"] -->|serious problem,<br>question| R["<b>Reasoner</b><br>needed now and then"]
-    R -->|cause and fix,<br>answer| W
-  end
+flowchart TD
+  K["Kubernetes warnings"] --> W
+  M["Service map,<br>measured from real traffic"] --> W
+  You([You]) <-->|web page and chat| W
+  W["<b>Watcher</b>, always on<br>collects and rates warnings"]
   W <-->|how severe?| D(["Small model"])
-  W <-->|facts| X[("x-ray<br>memory")]
-  R <-->|why?| L(["Large model"])
-  R -->|only reads| T["Kubernetes, GitHub,<br>traces, memory"]
+  W -->|"serious problems, questions,<br>regular health check"| R["<b>Reasoner</b>, when needed<br>finds causes, answers, sums up"]
+  R -->|"cause and fix,<br>answer, summary"| W
+  W <-->|saves and reads facts| X[("Memory in x-ray,<br>from lab 4 on")]
+  R -->|searches| X
+  R <--> L(["Large model"])
+  R -->|only reads| T["Kubernetes, GitHub,<br>traces in Tempo"]
 ```
 
 - The **watcher** collects the warnings, has a small, cheap model rate them, and remembers facts about earlier problems.
-- The **reasoner** looks for the cause of the serious ones, and answers the chat. It is only needed now and then.
+- The **reasoner** looks for the cause of the serious ones, answers the chat, and regularly sums up how the clusters are doing. It is only needed now and then.
 
 Both can run in one pod, or apart: then the reasoner sleeps in a sandbox until there is work.
 

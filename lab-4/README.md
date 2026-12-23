@@ -21,10 +21,11 @@ make deploy
 ```mermaid
 flowchart LR
   W["A warning<br>needs attention"] --> L["Look up the<br>affected object"]
-  L -->|save facts| X[("x-ray")]
+  L -->|save warnings and facts| X[("x-ray")]
   S["Live service map"] -->|save who calls whom| X
   X -->|earlier problems,<br>also of the services it calls| I["Investigation"]
   L -->|facts of this moment| I
+  I -.->|can search for more| X
   I --> P["Cause, on the web page.<br>Not saved: can be wrong"]
 ```
 
@@ -138,7 +139,8 @@ flowchart TD
   R -->|"2. ask for a job<br>3. send the result"| W
   R --> G["<b>AX gateway</b><br>only listed hosts, adds the real keys"]
   G --> L(["Reasoning model"])
-  G --> T["Kubernetes, GitHub, Tempo, x-ray:<br>only reading"]
+  G -->|searches| X
+  G --> T["Kubernetes, GitHub, Tempo:<br>only reading"]
 ```
 
 Why it is split like this ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)):

@@ -103,7 +103,8 @@ type Record struct {
 	Earlier      []string `json:"-"` // earlier issues of the workload
 	Dependencies []string `json:"-"` // recent issues of the services that it calls
 
-	chosen                                            bool // the reflection loop wants it investigated
+	since                                             time.Time // start of the issue, which can be that of an earlier copy
+	chosen                                            bool      // the reflection loop wants it investigated
 	decidedCount, decidedReasons, investigatedReasons int
 }
 
@@ -177,8 +178,16 @@ func (s *Store) Add(res Resource, w Warning) Record {
 	defer s.mu.Unlock()
 
 	oldest := s.dropExpired()
-	r := s.records[res]
+	r, known := s.records[res]
 	r.Resource, r.Group = res, res.Group().Name
+	if !known || w.FirstSeen.Before(r.since) {
+		r.since = w.FirstSeen
+	}
+	for _, o := range s.records { // the first copy can be dropped before the issue is over
+		if o.Group == r.Group && o.Kind == r.Kind && o.Namespace == r.Namespace && o.Cluster == r.Cluster && o.since.Before(r.since) {
+			r.since = o.since
+		}
+	}
 	r.Activity = addActivity(r.Activity, w, oldest)
 	r.Count += w.Count
 	r.Warnings = slices.Clone(r.Warnings) // records already handed out must not change

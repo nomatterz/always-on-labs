@@ -82,6 +82,9 @@ func (s *Store) groups() []Issue {
 		if r.Verdict.Severity.Compare(i.Severity) > 0 {
 			i.Severity, i.Because = r.Verdict.Severity, r.Verdict.Because
 		}
+		if !ok || r.since.Before(i.FirstSeen) {
+			i.FirstSeen = r.since
+		}
 		i.Resources = append(i.Resources, r.Name)
 		i.Warnings += r.Count
 		i.Waiting = i.Waiting || r.uninvestigated()
@@ -90,9 +93,6 @@ func (s *Store) groups() []Issue {
 			if !slices.Contains(i.Reasons, w.Reason) {
 				i.Reasons = append(i.Reasons, w.Reason)
 				i.Notes = append(i.Notes, w.Note)
-			}
-			if i.FirstSeen.IsZero() || w.FirstSeen.Before(i.FirstSeen) {
-				i.FirstSeen = w.FirstSeen
 			}
 			if w.LastSeen.After(i.LastSeen) {
 				i.LastSeen = w.LastSeen

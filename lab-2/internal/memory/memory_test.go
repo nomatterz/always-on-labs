@@ -337,3 +337,12 @@ func fakeXRay(t *testing.T) string {
 	t.Cleanup(web.Close)
 	return web.URL
 }
+
+func TestServiceWithoutAnyCallsIsMarkedAsMissing(t *testing.T) {
+	url := fakeXRay(t)
+	m := newMemory(url)
+	m.saveServices(t.Context(), []servicemap.Connection{{Client: checkout, Server: payment}}, monday)
+	other := []servicemap.Connection{{Client: servicemap.Service{Cluster: "a", Namespace: "shop", Name: "frontend"}, Server: servicemap.Service{Cluster: "a", Namespace: "shop", Name: "ad"}}}
+	m.saveServices(t.Context(), other, monday.AddDate(0, 0, 1))
+	expectRelations(t, url, "- calls shop/payment, first seen 2026-12-21 14:05 UTC, missing since 2026-12-22 14:05 UTC")
+}

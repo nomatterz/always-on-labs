@@ -20,7 +20,15 @@ const (
 // saveServices adds what is new on the live map to the entry of each service, and marks
 // what is missing now. It keeps everything that was ever seen, and counts the problems.
 func (m *Memory) saveServices(ctx context.Context, connections []servicemap.Connection, now time.Time) {
+	if len(connections) == 0 {
+		return // the metrics store lost its data, or was not read yet
+	}
 	relations := map[servicemap.Service][]string{}
+	m.mu.Lock()
+	for service := range m.services { // also those without any calls now
+		relations[service] = nil
+	}
+	m.mu.Unlock()
 	for _, c := range connections {
 		relations[c.Client] = append(relations[c.Client], "- calls "+c.Server.String())
 		relations[c.Server] = append(relations[c.Server], "- called by "+c.Client.String())
@@ -37,8 +45,8 @@ func (m *Memory) saveService(ctx context.Context, service servicemap.Service, cu
 	title := service.Cluster + " " + service.String()
 	name := valid("service." + service.Namespace + "." + service.Name)
 	m.mu.Lock()
-	known, loaded := m.services[title]
-	problems := m.problems[title]
+	known, loaded := m.services[service]
+	problems := m.problems[service]
 	m.mu.Unlock()
 	if !loaded { // it can be from before a restart
 		var node struct{ Content string }
@@ -49,7 +57,7 @@ func (m *Memory) saveService(ctx context.Context, service servicemap.Service, cu
 		}
 		known = node.Content
 		var err error
-		if problems, err = m.countProblems(ctx, service.Cluster, service.Namespace, service.Name); err != nil {
+		if problems, err = m.countProblems(ctx, service); err != nil {
 			return err
 		}
 	}
@@ -89,7 +97,7 @@ func (m *Memory) saveService(ctx context.Context, service servicemap.Service, cu
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.services[title], m.problems[title] = text, problems
+	m.services[service], m.problems[service] = text, problems
 	return nil
 }
 
@@ -98,8 +106,8 @@ func (m *Memory) saveService(ctx context.Context, service servicemap.Service, cu
 //
 // shortcut: x-ray returns at most 20 entries, so it counts no further; keep a counter once
 // a service gets there.
-func (m *Memory) countProblems(ctx context.Context, cluster, namespace, name string) (string, error) {
-	notes, err := m.about(ctx, cluster+" "+namespace+"/Pod/"+name)
+func (m *Memory) countProblems(ctx context.Context, s servicemap.Service) (string, error) {
+	notes, err := m.about(ctx, s.Cluster+" "+s.Namespace+"/Pod/"+s.Name)
 	if err != nil || len(notes) == 0 {
 		return "", err
 	}

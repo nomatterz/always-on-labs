@@ -74,7 +74,7 @@ func Object(ctx context.Context, client kubernetes.Interface, apiVersion, kind, 
 
 // badIfTrue matches the conditions that name a problem, such as MemoryPressure. The
 // others, such as Ready, name what should be the case.
-var badIfTrue = regexp.MustCompile(`Pressure|Fail|Unavailable|Limited|Suspended|Disruption|Pending|Resizing|Terminating|Degraded|Stalled|Error|Problem`)
+var badIfTrue = regexp.MustCompile(`Pressure|Fail|Unavailable|Limited|Suspended|DisruptionTarget|Pending|Resizing|Terminating|Degraded|Stalled|Error|Problem`)
 
 // stopped says what the failed containers of a pod run and how they stopped, or why
 // they cannot start.

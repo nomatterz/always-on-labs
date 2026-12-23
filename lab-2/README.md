@@ -9,12 +9,13 @@ flowchart TD
   E["Warning events<br>of all clusters"] --> W["<b>1. Watch</b><br>one record per resource"]
   W --> D["<b>2. Decide</b><br>small model and fixed rules"]
   M["Service map<br>measured from real traffic"] -->|who depends on it?| D
-  D -->|high severity: at once| I["<b>3. Investigate</b><br>large model with read-only tools"]
-  D -->|everything else| R["<b>4. Reflect</b><br>every 30 minutes, large model"]
+  D -->|high severity: at once| I["<b>3. Investigate</b><br>large model with tools"]
+  D -->|all open problems| R["<b>4. Reflect</b><br>every 30 minutes, large model"]
   R -->|picks up to 5| I
-  T["Kubernetes, GitHub,<br>Tempo"] -->|logs, releases, traces| I
-  I -->|cause and suggested fix| P["Web page, chat, voice,<br>MCP server for other agents"]
+  T["Read-only tools: Kubernetes,<br>GitHub releases, traces in Tempo"] --> I & C
+  I -->|cause and suggested fix| P["Web page,<br>MCP server for other agents"]
   R -->|health summary| P
+  P -->|what the agent knows| C["<b>Chat and voice</b><br>you ask, a model answers"]
 ```
 
 1. **Watch.** It receives the Warning events of the clusters and keeps one record per resource ([ADR 2](../docs/adr/0002-event-trigger.md)).

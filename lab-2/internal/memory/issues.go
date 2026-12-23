@@ -90,10 +90,10 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 			continue
 		}
 		if i.Kind == "Pod" {
-			workload := workloadName(resource(i))
-			if problems, err := m.countProblems(ctx, i.Cluster, i.Namespace, workload); err == nil {
+			service := servicemap.Service{Cluster: i.Cluster, Namespace: i.Namespace, Name: workloadName(resource(i))}
+			if problems, err := m.countProblems(ctx, service); err == nil {
 				m.mu.Lock()
-				m.problems[i.Cluster+" "+i.Namespace+"/"+workload] = problems
+				m.problems[service] = problems
 				m.mu.Unlock()
 			}
 		}

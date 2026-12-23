@@ -64,7 +64,8 @@ func TestPendingVolumeClaimIsExplained(t *testing.T) {
 func expectObject(t *testing.T, json, apiVersion, kind, namespace, name string, want ...string) {
 	t.Helper()
 	paths := map[string]string{"Pod": "/api/v1/namespaces/shop/pods/email", "Node": "/api/v1/nodes/n1",
-		"Job": "/apis/batch/v1/namespaces/shop/jobs/backup", "PersistentVolumeClaim": "/api/v1/namespaces/shop/persistentvolumeclaims/data"}
+		"Job": "/apis/batch/v1/namespaces/shop/jobs/backup", "PersistentVolumeClaim": "/api/v1/namespaces/shop/persistentvolumeclaims/data",
+		"PodDisruptionBudget": "/apis/policy/v1/namespaces/shop/poddisruptionbudgets/cart"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != paths[kind] || json == "" {
 			http.NotFound(w, r)
@@ -136,4 +137,8 @@ func expectStopped(t *testing.T, want string, status corev1.ContainerStatus) {
 	if want == "" && len(got) != 0 || want != "" && (len(got) != 1 || !strings.HasSuffix(got[0], want)) {
 		t.Errorf("got %q, want %q", got, want)
 	}
+}
+
+func TestHealthyDisruptionBudgetSaysNothing(t *testing.T) {
+	expectObject(t, `{"status":{"conditions":[{"type":"DisruptionAllowed","status":"True","reason":"SufficientPods"}]}}`, "policy/v1", "PodDisruptionBudget", "shop", "cart")
 }

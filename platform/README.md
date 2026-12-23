@@ -52,7 +52,7 @@ Why we chose these parts is in [ADR 13](../docs/adr/0013-platform.md), and for x
 ```mermaid
 flowchart LR
   B([Your browser]) --> GW["agentgateway<br>*.localhost"]
-  GW --> pages["All web pages"]
+  GW --> pages["Web pages of the agent, the shop,<br>Grafana, Phoenix, x-ray and others"]
   subgraph apps [What runs]
     S["Demo shop<br>about 20 services"]
     A["<b>The agent</b><br>from lab 2 or 4"]

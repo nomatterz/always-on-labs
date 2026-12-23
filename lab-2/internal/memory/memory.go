@@ -18,6 +18,7 @@ import (
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/lookup"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/pipeline"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 )
 
@@ -31,14 +32,14 @@ type Memory struct {
 	log      zerolog.Logger
 
 	mu       sync.Mutex
-	services map[string]string // text of the entry about each service, by title
-	problems map[string]string // the line in it that counts the issues
+	services map[servicemap.Service]string // text of the entry about each service
+	problems map[servicemap.Service]string // the line in it that counts the issues
 }
 
 // New returns the memory behind url, the MCP endpoint of a tenant.
 func New(url, token string, clusters map[string]kubernetes.Interface, log zerolog.Logger) *Memory {
 	return &Memory{url: url, client: &http.Client{Transport: bearer(token)}, clusters: clusters,
-		log: log.With().Str("component", "memory").Logger(), services: map[string]string{}, problems: map[string]string{}}
+		log: log.With().Str("component", "memory").Logger(), services: map[servicemap.Service]string{}, problems: map[servicemap.Service]string{}}
 }
 
 type bearer string
@@ -60,7 +61,7 @@ func (m *Memory) Investigate(next pipeline.InvestigateFunc, issues func() []stor
 		r.Facts = m.lookUp(ctx, r.Resource, apiVersion)
 
 		m.mu.Lock()
-		if known := m.services[r.Cluster+" "+r.Namespace+"/"+workloadName(r.Resource)]; known != "" {
+		if known := m.services[servicemap.Service{Cluster: r.Cluster, Namespace: r.Namespace, Name: workloadName(r.Resource)}]; known != "" {
 			r.Facts = append(r.Facts, known)
 		}
 		m.mu.Unlock()
