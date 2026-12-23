@@ -146,7 +146,7 @@ flowchart TD
 Why it is split like this ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)):
 
 - **The watcher cannot sleep,** because a suspended process sees no events. The whole agent as a task would never sleep either, and gain nothing from AX.
-- **Reasoning is rare,** but needs the most: a large model, many tools, and text from logs that nobody checked. It fits a sandbox that sleeps, reaches only the listed hosts and never has the real keys. That is why all of it is there: investigations, reflections and the chat.
+- **Reasoning is rare,** but needs the most: a reasoning model, many tools, and text from logs that nobody checked. It fits a sandbox that sleeps, reaches only the listed hosts and never has the real keys. That is why all of it is there: investigations, reflections and the chat.
 - **The decision model stays in the watcher,** because it decides whether the reasoner is worth waking.
 - **The memory is in the watcher too.** It saves the facts and sends those that fit along with each job. The reasoner can only search for more.
 - **The reasoner asks for its work,** because Substrate lets only AX call into a sandbox.

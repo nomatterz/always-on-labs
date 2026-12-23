@@ -24,7 +24,12 @@ If the Mac slept for long, tasks in AX can fail with `certificate has expired`. 
 kubectl --context kind-lab -n ate-system rollout restart deployment/atenet-egress
 ```
 
-If memory gets tight, `make pause` stops the demo shop and `make resume` starts it again.
+| I want to | Command |
+|---|---|
+| See if everything runs | `make status` |
+| Free memory: stop the demo shop, and start it again | `make pause`, `make resume` |
+| Stop the cluster for today, and go on later | `make stop`, `make start` |
+| Delete the cluster, but keep the downloaded images | `make down` |
 
 ## Web pages
 
