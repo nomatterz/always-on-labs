@@ -86,6 +86,16 @@ func TestFailingCallSurvivesRestart(t *testing.T) {
 	}
 }
 
+func TestEndOfIssueIsSaved(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	i.State, i.Resolved, i.Resolution = store.Resolved, monday.Add(time.Hour), "Pod db-0 is healthy again"
+	save(m, i)
+	if got := earlier(t, m, "db-0"); len(got) != 1 || !strings.Contains(got[0], "UTC: Pod db-0 is healthy again") {
+		t.Errorf("got %q, want how it ended", got)
+	}
+}
+
 func TestConclusionIsNotSaved(t *testing.T) {
 	i := quiet("db-0", monday)
 	i.Finding = "Root cause: the moon"

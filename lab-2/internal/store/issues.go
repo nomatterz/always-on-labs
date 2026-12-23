@@ -9,7 +9,7 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 )
 
-// openFor is how long an issue counts as open after a warning. Ongoing problems
+// openFor is how long an issue counts as open after a warning, unless it is resolved. Ongoing problems
 // repeat theirs about every 5 minutes.
 const openFor = 15 * time.Minute
 
@@ -17,9 +17,13 @@ const openFor = 15 * time.Minute
 type State string
 
 const (
-	Open  State = "open"
-	Quiet State = "quiet"
+	Open     State = "open"
+	Quiet    State = "quiet"
+	Resolved State = "resolved"
 )
+
+// states are ordered: the last one of any copy is that of the issue.
+var states = []State{Resolved, Quiet, Open}
 
 // Issue is a resource with warnings, or all copies of a pod with the same verdict.
 type Issue struct {
@@ -29,7 +33,9 @@ type Issue struct {
 	Name       string            `json:"name" jsonschema:"ends in -* if it stands for the copies of a pod or the runs of a CronJob"`
 	Severity   decision.Severity `json:"severity"`
 	Because    string            `json:"because,omitempty" jsonschema:"why the severity is high"`
-	State      State             `json:"state" jsonschema:"open, or quiet if there was no warning lately, which does not prove a fix"`
+	State      State             `json:"state" jsonschema:"open; resolved if Kubernetes says that the resource is healthy again or gone; or quiet if it does not say and there was no warning lately, which does not prove a fix"`
+	Resolved   time.Time         `json:"resolved,omitzero"`
+	Resolution string            `json:"resolution,omitempty" jsonschema:"how it was resolved"`
 	Resources  []string          `json:"resources" jsonschema:"names of the affected resources"`
 	Warnings   int               `json:"warnings" jsonschema:"number of warning events"`
 	Reasons    []string          `json:"reasons"`
@@ -54,8 +60,8 @@ func (s *Store) Issues() []Issue {
 	return slices.DeleteFunc(s.groups(), func(i Issue) bool { return !i.Attention })
 }
 
-// ToReflect returns the open issues and everything that was not investigated,
-// even if it went quiet or the decision model dismissed it.
+// ToReflect returns the open issues and everything that was not investigated, even if it
+// is over, because it can come back, or if the decision model dismissed it.
 func (s *Store) ToReflect() []Issue {
 	return slices.DeleteFunc(s.groups(), func(i Issue) bool { return !i.Open() && !i.Waiting })
 }
@@ -75,7 +81,7 @@ func (s *Store) groups() []Issue {
 		k := key{r.Resource.Group(), r.Verdict.Attention}
 		i, ok := groups[k]
 		if !ok {
-			i = Issue{Cluster: r.Cluster, Namespace: r.Namespace, Kind: r.Kind, Name: r.Name, Severity: r.Verdict.Severity, Because: r.Verdict.Because, Attention: r.Verdict.Attention, Service: s.withService(r).Service}
+			i = Issue{Cluster: r.Cluster, Namespace: r.Namespace, Kind: r.Kind, Name: r.Name, Severity: r.Verdict.Severity, Because: r.Verdict.Because, Attention: r.Verdict.Attention, State: Resolved, Service: s.withService(r).Service}
 		} else {
 			i.Name = r.Group
 		}
@@ -87,6 +93,12 @@ func (s *Store) groups() []Issue {
 		}
 		i.Resources = append(i.Resources, r.Name)
 		i.Warnings += r.Count
+		if state := r.state(); slices.Index(states, state) > slices.Index(states, i.State) {
+			i.State = state
+		}
+		if r.Resolved.After(i.Resolved) {
+			i.Resolved, i.Resolution = r.Resolved, r.Resolution
+		}
 		i.Waiting = i.Waiting || r.uninvestigated()
 		for _, w := range r.Warnings {
 			i.APIVersion = w.APIVersion
@@ -105,9 +117,8 @@ func (s *Store) groups() []Issue {
 	}
 	list := []Issue{}
 	for _, i := range groups {
-		i.State = Quiet
-		if time.Since(i.LastSeen) < openFor {
-			i.State = Open
+		if i.State != Resolved { // some copies can be
+			i.Resolved, i.Resolution = time.Time{}, ""
 		}
 		list = append(list, i)
 	}

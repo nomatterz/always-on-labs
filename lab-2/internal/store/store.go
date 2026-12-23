@@ -94,6 +94,10 @@ type Record struct {
 	Finding    *Finding      // nil until investigated
 	Failure    string        // why the last investigation failed, empty if it did not
 
+	Broken     time.Time `json:",omitzero"`  // when Kubernetes last said that the resource is broken
+	Resolved   time.Time `json:",omitzero"`  // when the problem was found to be over, zero after a new warning
+	Resolution string    `json:",omitempty"` // how
+
 	Trace trace.SpanContext `json:"-"` // its first step, which all later ones continue
 
 	Service *servicemap.Facts `json:",omitempty"` // its place among the services, set by Get and NextToInvestigate, nil if unknown
@@ -188,6 +192,9 @@ func (s *Store) Add(res Resource, w Warning) Record {
 			r.since = o.since
 		}
 	}
+	if w.LastSeen.After(r.Resolved) {
+		r.Resolved, r.Resolution = time.Time{}, ""
+	}
 	r.Activity = addActivity(r.Activity, w, oldest)
 	r.Count += w.Count
 	r.Warnings = slices.Clone(r.Warnings) // records already handed out must not change
@@ -209,12 +216,12 @@ func (s *Store) Add(res Resource, w Warning) Record {
 	return r
 }
 
-// dropExpired forgets the records without a warning since oldest, which it returns.
+// dropExpired forgets the records without a warning, or other sign of a problem, since oldest, which it returns.
 // s.mu must be held.
 func (s *Store) dropExpired() (oldest time.Time) {
 	oldest = time.Now().Add(-s.History - margin)
 	maps.DeleteFunc(s.records, func(_ Resource, r Record) bool {
-		return !slices.ContainsFunc(r.Warnings, func(w Warning) bool { return w.LastSeen.After(oldest) })
+		return !r.lastSign().After(oldest)
 	})
 	return oldest
 }
@@ -347,8 +354,38 @@ func (s *Store) rate(cluster, namespace string) []Resource {
 
 // failing reports whether the record has a problem that is still going on.
 func (r Record) failing() bool {
-	return r.Verdict.Attention && r.Verdict.Ongoing &&
-		slices.ContainsFunc(r.Warnings, func(w Warning) bool { return time.Since(w.LastSeen) < openFor })
+	return r.Verdict.Attention && r.Verdict.Ongoing && r.state() == Open
+}
+
+// Unresolved returns the records of a cluster that need attention and are not known to be over.
+func (s *Store) Unresolved(cluster string) []Record {
+	return slices.DeleteFunc(s.List(), func(r Record) bool {
+		return r.Cluster != cluster || r.Verdict == nil || !r.Verdict.Attention || !r.Resolved.IsZero()
+	})
+}
+
+// SetBroken stores that Kubernetes says that res is broken now, which counts like a warning.
+func (s *Store) SetBroken(res Resource) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.records[res]; ok {
+		r.Broken = time.Now()
+		s.records[res] = r
+	}
+}
+
+// SetResolved stores how the problem of res was found to be over at a time. It returns
+// false if there was a warning since.
+func (s *Store) SetResolved(res Resource, at time.Time, how string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.records[res]
+	if !ok || r.LastSeen().After(at) {
+		return false
+	}
+	r.Resolved, r.Resolution = at, how
+	s.records[res] = r
+	return true
 }
 
 // SetFinding stores the finding on investigated, which may since have been updated.
@@ -376,14 +413,32 @@ func (s *Store) SetFailure(group Resource, err error) {
 	}
 }
 
-// lastSeen returns the time of the latest warning, or the zero time.
-func (r Record) lastSeen() (last time.Time) {
+// LastSeen returns the time of the latest warning, or the zero time.
+func (r Record) LastSeen() (last time.Time) {
 	for _, w := range r.Warnings {
 		if w.LastSeen.After(last) {
 			last = w.LastSeen
 		}
 	}
 	return last
+}
+
+// lastSign returns the time of the latest sign of a problem.
+func (r Record) lastSign() time.Time {
+	if last := r.LastSeen(); last.After(r.Broken) {
+		return last
+	}
+	return r.Broken
+}
+
+func (r Record) state() State {
+	switch {
+	case !r.Resolved.IsZero():
+		return Resolved
+	case time.Since(r.lastSign()) < openFor:
+		return Open
+	}
+	return Quiet
 }
 
 // NextToInvestigate returns the record of group with the most reasons that
@@ -399,7 +454,7 @@ func (s *Store) NextToInvestigate(group Resource) (next Record, ok bool) {
 		if f := s.sharedFinding(r); f != nil {
 			r.Finding, r.Failure, r.investigatedReasons, r.chosen = f, "", len(r.Warnings), false
 			s.records[res] = r
-		} else if r.needsFinding() && cmp.Or(cmp.Compare(len(r.Warnings), len(next.Warnings)), r.lastSeen().Compare(next.lastSeen())) > 0 {
+		} else if r.needsFinding() && cmp.Or(cmp.Compare(len(r.Warnings), len(next.Warnings)), r.LastSeen().Compare(next.LastSeen())) > 0 {
 			next, ok = r, true
 		}
 	}

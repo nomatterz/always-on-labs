@@ -20,7 +20,7 @@ const (
 	maxSeen     = 20 // lines, as messages can differ each time
 )
 
-// Save saves each issue when it starts, changes and goes quiet, and what is new on the
+// Save saves each issue when it starts, changes and is over, and what is new on the
 // service map, until ctx is done. services can be nil.
 //
 // shortcut: entries stay until a person forgets them; delete old ones once x-ray holds thousands.
@@ -75,6 +75,9 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 				res.Name = object
 				lines = append(lines, m.lookUp(ctx, res, i.APIVersion)...)
 			}
+		}
+		if i.State == store.Resolved {
+			lines = append(lines, "At "+i.Resolved.UTC().Format(timeFormat)+" UTC: "+i.Resolution)
 		}
 		for _, line := range lines {
 			if line = "- " + line; !slices.Contains(s.seen[name], line) && len(s.seen[name]) < maxSeen {

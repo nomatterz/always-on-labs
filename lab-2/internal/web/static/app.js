@@ -172,6 +172,7 @@ function activity(events) {
 // why explains in one paragraph how a resource got its outcome.
 function why(r) {
   if (r.Finding) return r.Finding.Text.split("\n")[0] || limitNote;
+  if (r.Resolved) return r.Resolution + ".";
   if (r.Failure) return r.Failure;
   if (!r.Verdict) return "Not checked yet.";
   if (r.Reflection) return "The reflection loop says: " + r.Reflection;
@@ -199,14 +200,24 @@ const sorted = (groups, states) =>
 
 const bucket = 300; // seconds; the agent counts warnings per 5 minutes
 
-// openAt tells whether r had a warning in the 15 minutes before a time. Ongoing
-// problems repeat theirs about every 5 minutes.
-const openAt = (r, at) => Object.keys(r.Activity).some((from) => from <= at && Number(from) + bucket > at - 900);
+// openAt tells whether r had a warning in the 15 minutes before a time, or was still
+// broken, and was not resolved. Ongoing problems repeat their warnings about every 5 minutes.
+const openAt = (r, at) => !(r.Resolved && at >= Date.parse(r.Resolved) / 1000)
+  && (Object.keys(r.Activity).some((from) => from <= at && Number(from) + bucket > at - 900)
+    || Boolean(r.Broken) && at >= Date.parse(lastSeen(r)) / 1000 && at < Date.parse(r.Broken) / 1000 + 900);
+// openIn tells whether r was open at any time in the bucket before a time, so that the
+// chart also shows an issue that was soon resolved.
+const openIn = (r, at) => {
+  const resolved = Date.parse(r.Resolved) / 1000; // NaN if it is not
+  return openAt(r, resolved > at - bucket && resolved <= at ? resolved - 1 : at);
+};
+const isOver = (g) => g.state === "quiet" || g.state === "resolved";
 
 const issueStates = {
   new: { name: "new", color: "bad" },
   open: { name: "open", color: "flagged" },
-  quiet: { name: "went quiet", color: "found" },
+  quiet: { name: "went quiet", color: "idle" },
+  resolved: { name: "resolved", color: "found" },
 };
 
 // issueGroups returns the flagged resources, one group per issue, with their
@@ -216,14 +227,14 @@ function issueGroups(then) {
   return group(issues.filter(flagged), () => "").map((g) => {
     const isOpen = g.members.some((r) => openAt(r, now));
     const wasOpen = g.members.some((r) => openAt(r, then));
-    return { ...g, wasOpen, state: !isOpen ? "quiet" : wasOpen ? "open" : "new" };
+    return { ...g, wasOpen, state: !isOpen ? (g.members.every((r) => r.Resolved) ? "resolved" : "quiet") : wasOpen ? "open" : "new" };
   });
 }
 
 function trend(groups, then) {
   const now = seconds();
   const affected = (at) => issues.filter((r) => flagged(r) && openAt(r, at)).length;
-  const open = groups.filter((g) => g.state !== "quiet").length;
+  const open = groups.filter((g) => !isOver(g)).length;
   const before = groups.filter((g) => g.wasOpen).length;
   const change = open - before || affected(now) - affected(then); // more copies of the same issue is worse too
   const word = change > 0 ? "Worse" : change < 0 ? "Better" : "No change";
@@ -231,14 +242,14 @@ function trend(groups, then) {
   $("#change").className = change > 0 ? "bad" : change < 0 ? "found" : "idle";
   $("#change").replaceChildren(el("strong", "", word),
     ` compared to ${minutes(now - then)} ago: ${plural(before, "open issue")} on ${plural(affected(then), "resource")} then. `
-    + `${groups.filter((g) => g.state === "new").length} new, ${groups.filter((g) => g.state === "quiet").length} went quiet.`);
+    + `${groups.filter((g) => g.state === "new").length} new, ${groups.filter((g) => g.state === "resolved").length} resolved, ${groups.filter((g) => g.state === "quiet").length} went quiet.`);
 
   const step = bucket * Math.ceil(history / bucket / 60); // at most 60 columns
   const columns = [];
   for (let at = now - history + step; at <= now + 1; at += step) {
     let count = 0;
     for (let t = at; t > at - step; t -= bucket) {
-      count = Math.max(count, groups.filter((g) => g.members.some((r) => openAt(r, t))).length);
+      count = Math.max(count, groups.filter((g) => g.members.some((r) => openIn(r, t))).length);
     }
     columns.push({ at, count, known: at >= knownSince });
   }
@@ -286,7 +297,7 @@ function row({ key, state, members }, look) {
     el("strong", "", String(members.length)),
     el("div", "", single ? first.Name : first.Group, el("div", "muted", `${first.Kind} in ${first.Namespace || "cluster"} on ${first.Cluster}`)),
     el("div", "", el("div", "", el("span", "status", look[state].name),
-      el("span", "muted", (severity ? ` · ${severity} severity` : "") + ` · ${plural(events, "event")}`)), el("div", "why", ...prose(why(first)))),
+      el("span", "muted", (severity ? ` · ${severity} severity` : "") + ` · ${plural(events, "event")}` + (look !== issueStates && members.every((r) => r.Resolved) ? " · resolved" : ""))), el("div", "why", ...prose(why(first)))),
     el("div", "muted", age(newest)));
   line.dataset.key = key;
   if (single) {
@@ -349,7 +360,7 @@ function showOverview() {
     const then = Math.max(seconds() - history, knownSince);
     const groups = issueGroups(then);
     trend(groups, then);
-    showHealth(groups.some((g) => g.state !== "quiet"));
+    showHealth(groups.some((g) => !isOver(g)));
     const found = groups.filter((g) => g.members.some(matches));
     title = plural(found.length, "issue");
     lines = sorted(found, Object.keys(issueStates)).flatMap((g) => row(g, issueStates));
@@ -377,21 +388,27 @@ const failing = (share) => share >= 0.05;
 
 function showMap() {
   const focused = document.activeElement.closest("#map a")?.hash;
-  const { nodes, links, columns, height } = layout(connections);
+  const canvas = $("#canvas"), svg = $("#canvas svg");
+  canvas.style.minHeight = "";
+  const { nodes, links, height } = layout(connections, Math.max(280, canvas.clientWidth), canvas.clientHeight);
+  canvas.style.minHeight = height + "px";
   const chosen = nodes.find((n) => n.key === location.hash);
   $("#map-title").textContent = nodes.length ? `${plural(nodes.length, "service")}, ${plural(links.length, "connection")}` : "No service map yet";
   $("#legend").hidden = !nodes.length;
-  const step = columns > 1 ? Math.max(box.width + 50, ($("#canvas").clientWidth - box.width) / (columns - 1)) : 0;
-  const svg = $("#canvas svg");
-  $("#canvas nav").style.height = height + "px";
-  $("#canvas nav").style.width = (columns - 1) * step + box.width + "px";
-  svg.style.width = $("#canvas nav").style.width;
-  svg.style.height = height + "px";
+  for (const n of nodes) {
+    n.calls = n.in.reduce((sum, l) => sum + l.calls, 0);
+    n.failed = n.calls ? n.in.reduce((sum, l) => sum + l.calls * l.failed, 0) / n.calls : 0;
+    n.radius = Math.min(10, 5 + 2.5 * Math.log10(1 + n.calls));
+  }
   svg.replaceChildren(...links.toSorted((a, b) => a.failed - b.failed).map((l) => { // failing ones on top
-    l.line = document.createElementNS(svg.namespaceURI, "path");
-    l.line.setAttribute("d", curve(l, step));
+    l.line = document.createElementNS(svg.namespaceURI, "g");
     l.line.setAttribute("class", !l.calls ? "silent" : failing(l.failed) ? "bad" : "");
-    l.line.style.strokeWidth = Math.min(5, 1.5 + Math.log10(1 + l.calls));
+    connection(l).forEach((d, i) => {
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", i ? "arrow" : "");
+      l.line.append(path);
+    });
     return l.line;
   }));
 
@@ -408,17 +425,16 @@ function showMap() {
   const many = new Set(nodes.map((n) => n.service.Cluster)).size > 1;
   for (const n of nodes) {
     n.issues = issues.filter((r) => flagged(r) && r.On && serviceId(r.On) === n.key && openAt(r, seconds()));
-    n.calls = n.in.reduce((sum, l) => sum + l.calls, 0);
-    n.failed = n.calls ? n.in.reduce((sum, l) => sum + l.calls * l.failed, 0) / n.calls : 0;
     const bad = failing(n.failed) || n.issues.some((r) => r.Verdict.Severity === "high");
-    n.link = el("a", bad ? "bad" : n.issues.length ? "flagged" : "",
-      el("strong", "", n.service.Name),
-      el("span", "", n.issues.length ? `${n.issues.length} open` : n.in.length ? traffic(n.calls, n.failed) : "calls others"));
-    n.link.title = `${many ? n.service.Cluster + " / " : ""}${n.service.Namespace} / ${n.service.Name}`;
+    n.state = n.issues.length ? plural(n.issues.length, "open issue") : n.in.length ? traffic(n.calls, n.failed) : "calls others";
+    n.link = el("a", bad ? "bad" : n.issues.length ? "flagged" : "", el("i"), el("span", "", n.service.Name));
+    n.link.title = `${many ? n.service.Cluster + " / " : ""}${n.service.Namespace} / ${n.service.Name}: ${n.state}`;
+    n.link.setAttribute("aria-label", n.link.title);
     n.link.href = n === chosen ? "#map" : n.key;
     if (n === chosen) n.link.setAttribute("aria-current", "true");
-    n.link.style.left = n.column * step + "px";
+    n.link.style.left = n.x + "px";
     n.link.style.top = n.y + "px";
+    n.link.style.setProperty("--radius", n.radius + "px");
     n.link.addEventListener("mouseenter", () => highlight(n));
     n.link.addEventListener("mouseleave", () => highlight(chosen));
   }
@@ -432,14 +448,17 @@ function showMap() {
     return el("li", "", link, el("span", failing(l.failed) ? "status bad" : "muted", " " + traffic(l.calls, l.failed)));
   })) : el("p", "muted", "Nothing seen in the last 24 hours."));
   $("#service").replaceChildren(...(chosen ? [
-    el("h1", "", chosen.service.Name, el("span", "muted", ` in ${chosen.service.Namespace} on ${chosen.service.Cluster}`)),
+    el("h1", "", chosen.service.Name),
+    el("p", "", el("span", "muted", "Namespace "), chosen.service.Namespace),
+    el("p", "", el("span", "muted", "Cluster "), chosen.service.Cluster),
+    ...(chosen.in.length || chosen.issues.length ? [el("p", "", el("span", "muted", "Now "), el("span", chosen.link.className ? "status " + chosen.link.className : "", chosen.state))] : []),
     el("div", "sides", list("Called by", chosen.in, "from"), list("Calls", chosen.out, "to"),
       el("div", "", el("h2", "", "Open issues"), chosen.issues.length ? el("ul", "", ...chosen.issues.map((r) => {
         const link = el("a", "", r.Name);
         link.href = id(r);
         return el("li", "", link, " ", status(r));
       })) : el("p", "muted", "None."))),
-  ] : [el("p", "muted", nodes.length ? "Select a service to see its calls and issues. Measured from real traffic of the last 24 hours, so rarely used connections can be missing."
+  ] : [el("p", "muted", nodes.length ? "Click a dot to see its calls and issues. Measured from real traffic of the last 24 hours, so rarely used connections can be missing."
     : "The agent has not read any connections. It needs --metrics-url.")]));
 }
 
@@ -478,6 +497,7 @@ function showIssue() {
   const parts = [
     el("h1", "", r.Name),
     el("p", "muted", status(r), ` · ${r.Kind} in ${r.Namespace || "cluster"} on ${r.Cluster}`),
+    ...(r.Resolved ? [el("p", "note", `Resolved ${new Date(r.Resolved).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ${r.Resolution}.`)] : []),
     look,
     finding,
     el("section", "", el("h2", "", "Warnings"), el("ul", "warnings", ...r.Warnings.map((w) =>
@@ -647,7 +667,7 @@ function load(data) {
   connections = data.Connections ?? [];
   knownSince = Date.parse(data.KnownSince) / 1000 + 900 + bucket;
   const oldest = seconds() - history - 900 - bucket;
-  issues = data.Issues.filter((r) => warningsSince(r, oldest) > 0);
+  issues = data.Issues.filter((r) => warningsSince(r, oldest) > 0 || r.Broken && Date.parse(r.Broken) / 1000 > oldest);
   const clusters = new Set(issues.map((r) => r.Cluster)).size;
   $("#clusters").textContent = clusters > 1 ? clusters + " clusters" : issues[0]?.Cluster ?? "";
   showIssue();

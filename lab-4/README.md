@@ -48,7 +48,7 @@ The demo shop has [flags that break it](https://opentelemetry.io/docs/demo/featu
 make -C ../platform flag FLAG=emailMemoryLeak VALUE=10000x
 ```
 
-After a few minutes the issue is at http://triage.localhost, and `make recall` shows what the agent saved. Turn the flag off, and the entry says when the warnings ended 15 minutes after the last one:
+After a few minutes the issue is at http://triage.localhost, and `make recall` shows what the agent saved. Turn the flag off, and a few minutes later the entry also says when the pod was gone or healthy again:
 
 ```bash
 make -C ../platform flag FLAG=emailMemoryLeak VALUE=off
