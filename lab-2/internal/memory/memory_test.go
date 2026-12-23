@@ -471,6 +471,47 @@ func TestOnlyListedIssuesCanBeRead(t *testing.T) {
 	}
 }
 
+// oldAndNew returns the issues of two versions of a pod, of which the old one is gone.
+func oldAndNew() []store.Issue {
+	old, latest := quiet("cart-7884c5d44-x9tjv", monday), quiet("cart-6ccf8b5c49-twz2w", monday.Add(30*time.Minute))
+	old.State, old.Resolved, old.Resolution = store.Resolved, monday.Add(time.Hour), "Pod is gone"
+	latest.State, latest.Reasons, latest.Notes = store.Open, []string{"BackOff"}, []string{"restarting"}
+	return []store.Issue{latest, old}
+}
+
+func TestVersionsOfPodAreOneIssue(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	save(m, oldAndNew()...)
+	want := []Entry{{Cluster: "a", Resource: "shop/Pod/cart", First: monday, Last: monday.Add(90 * time.Minute), Reasons: []string{"BackOff", "Unhealthy"}}}
+	if got := listed(t, m); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestVersionsOfPodAreNotSavedAgain(t *testing.T) {
+	var log strings.Builder
+	m := newMemory(fakeXRay(t))
+	m.log = zerolog.New(&log)
+	s := newSaved()
+	for range 3 {
+		m.saveIssues(t.Context(), oldAndNew(), s)
+	}
+	if got := strings.Count(log.String(), `"message":"saved"`); got != 1 {
+		t.Errorf("saved %d times, want once:\n%s", got, log.String())
+	}
+}
+
+func TestForgottenVersionStaysInIssue(t *testing.T) {
+	m, s := newMemory(fakeXRay(t)), newSaved()
+	issues := oldAndNew()
+	m.saveIssues(t.Context(), issues, s)
+	issues[0].State = store.Quiet // a change, so that it is saved again
+	m.saveIssues(t.Context(), issues[:1], s)
+	if got := listed(t, m); len(got) != 1 || len(got[0].Reasons) != 2 {
+		t.Errorf("got %+v, want one issue with both reasons", got)
+	}
+}
+
 func TestLowIssueIsForTheReflectionOnly(t *testing.T) {
 	m := newMemory(fakeXRay(t))
 	m.saveLow(t.Context(), []store.Issue{quiet("db-0", time.Now())})

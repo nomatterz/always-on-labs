@@ -36,12 +36,7 @@ func newSaved() saved {
 
 func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) {
 	current := map[string]bool{}
-	for _, i := range issues {
-		if err := m.loadList(ctx, i.Cluster); err != nil { // or the new list would lack the old issues
-			m.log.Warn().Err(err).Msg("cannot read the memory, will retry")
-			continue
-		}
-		i = m.continued(i)
+	for _, i := range m.merged(ctx, issues) {
 		name, res := issueName(i), resource(i)
 		current[name] = true
 		if warnings, over := s.over[name]; over && warnings == i.Warnings {
@@ -100,6 +95,7 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 			m.mu.Unlock()
 		}
 		s.states[name] = state
+		s.before[name] = issueHead{i.Warnings, i.Reasons, i.Notes} // a version of the pod can be forgotten before the issue is over
 		m.log.Info().Str("issue", name).Str("state", string(i.State)).Msg("saved")
 	}
 	maps.DeleteFunc(s.states, func(name, _ string) bool { return !current[name] })
@@ -109,16 +105,59 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 	maps.DeleteFunc(s.before, func(name string, _ issueHead) bool { return !current[name] })
 }
 
-// saveLow lists issues of low severity, without asking Kubernetes about them, so that the
-// reflection loop can notice one that keeps coming back.
-func (m *Memory) saveLow(ctx context.Context, issues []store.Issue) {
-	changed := map[string][]Entry{}
+// merged returns one issue for all that belong to the same entry: those of one workload that
+// overlap, as after a rollout, when the pods of the old and the new version both have warnings.
+// It leaves out clusters whose list cannot be read, as a new list would lack the old issues.
+func (m *Memory) merged(ctx context.Context, issues []store.Issue) []store.Issue {
+	var all []store.Issue
 	for _, i := range issues {
 		if err := m.loadList(ctx, i.Cluster); err != nil {
 			m.log.Warn().Err(err).Msg("cannot read the memory, will retry")
 			continue
 		}
-		e := entryOf(m.continued(i))
+		all = append(all, m.continued(i))
+	}
+	slices.SortStableFunc(all, func(a, b store.Issue) int { return a.FirstSeen.Compare(b.FirstSeen) })
+	var merged []store.Issue
+	for _, i := range all {
+		now := entryOf(i)
+		n := slices.IndexFunc(merged, func(o store.Issue) bool {
+			e := entryOf(o)
+			return e.Cluster == now.Cluster && e.Resource == now.Resource && !now.First.After(e.Last)
+		})
+		if n < 0 {
+			merged = append(merged, i)
+		} else {
+			merged[n] = merge(merged[n], i)
+		}
+	}
+	return merged
+}
+
+// merge returns both issues as one, which is over once both are.
+func merge(a, b store.Issue) store.Issue {
+	if b.LastSeen.Before(a.LastSeen) {
+		a, b = b, a
+	}
+	b = issueHead{0, a.Reasons, a.Notes}.addTo(b)
+	b.Warnings += a.Warnings
+	b.Resources = slices.Concat(b.Resources, a.Resources) // the newest first
+	if a.FirstSeen.Before(b.FirstSeen) {
+		b.FirstSeen = a.FirstSeen
+	}
+	if a.State == store.Open || a.State == store.Quiet && b.State == store.Resolved ||
+		a.State == b.State && a.Resolved.After(b.Resolved) {
+		b.State, b.Resolved, b.Resolution = a.State, a.Resolved, a.Resolution
+	}
+	return b
+}
+
+// saveLow lists issues of low severity, without asking Kubernetes about them, so that the
+// reflection loop can notice one that keeps coming back.
+func (m *Memory) saveLow(ctx context.Context, issues []store.Issue) {
+	changed := map[string][]Entry{}
+	for _, i := range m.merged(ctx, issues) {
+		e := entryOf(i)
 		e.Low, e.End = true, ""
 		m.mu.Lock()
 		old, known := m.entries[i.Cluster][e.name()]
