@@ -5,7 +5,7 @@
 
 ## Context
 
-Lab 4 uses [AX](https://github.com/google/ax), which runs agents as Tasks in sandboxes on Agent Substrate. The mentor's environment, [abox](https://github.com/den-vasyliev/abox/tree/feat/ax-studio) (branch `feat/ax-studio`), installs both, plus x-ray and components we do not need, such as kagent and ego.
+Lab 4 uses [AX](https://github.com/google/ax), which runs agents as Tasks in sandboxes. Agent Substrate below it starts, suspends and resumes these sandboxes; AX adds the tasks, the allowed hosts and the keys, and is the only one that our agent talks to. The mentor's environment, [abox](https://github.com/den-vasyliev/abox/tree/feat/ax-studio) (branch `feat/ax-studio`), installs both, plus x-ray and components we do not need, such as kagent and ego.
 
 ## Decision
 
@@ -27,8 +27,7 @@ We also run a sample AX sandbox.
 - **The decision model stays in the watcher**, because it decides whether the reasoner is worth waking.
 - **The chat is in the reasoner**, because it is reasoning too: the same model and tools, and the same untrusted text from logs. We first left it in the watcher, which then still needed all keys and tools. It gets the issues that the watcher knows over MCP.
 - **The reasoner asks for work**, instead of being called. The router of Substrate only lets AX itself call into a sandbox, and we did not want to loosen that.
-- **Two Tasks**, because the two parts need different things. The investigator must reach Kubernetes, GitHub and traces, and reads logs that anyone can write to. The reflector decides what the memory keeps, and only reaches x-ray. Each can also have its own model and wakes only for its own work.
-- **The chat stays with the investigations**, because it uses the same tools.
+- **Two Tasks**, because the two parts need different things. The investigator, which also answers the chat, must reach Kubernetes, GitHub and traces, and reads logs that anyone can write to. The reflector decides what the memory keeps, and only reaches x-ray. Each can also have its own model and wakes only for its own work.
 
 ## Consequences
 

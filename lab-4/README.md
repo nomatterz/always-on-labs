@@ -1,6 +1,8 @@
 # Lab 4: the agent with a memory, in the cluster and in a sandbox
 
-This folder covers two labs: the one on x-ray's memory, and lab 4. It is the same agent as in [lab 2](../lab-2/README.md), on a [platform](../platform/README.md) with x-ray, Agent Substrate and AX. It has two steps: the agent gets a memory (part 1), and its reasoner moves into sandboxes that sleep until there is work (part 3). For a picture of what the memory adds to the pipeline, open [memory.html](memory.html) in a browser.
+This folder covers two labs: the one on x-ray's memory (part 1), and lab 4 (parts 2 and 3). It is the same agent as in [lab 2](../lab-2/README.md), which gets a memory, and then sandboxes that sleep until there is work.
+
+Open [memory.html](memory.html) in a browser to see what the memory adds.
 
 ## Before you start
 
@@ -20,9 +22,10 @@ make deploy
 
 ![Facts and the service map are saved in x-ray and given to later investigations; the reflection loop turns them into patterns; causes are not saved](../docs/images/memory.svg)
 
-x-ray runs in its multi-tenant mode: each agent has its own memory and its own token. `make xray` in the platform makes the two MCP calls that this takes, `tenant_create` and `agent_create` ([xray-agent.sh](../platform/xray-agent.sh)).
-
-`make deploy` deploys the agent as in lab 2, copies its token to its namespace, and sets the two parameters for the remote memory, `XRAY_MCP_URL` and `XRAY_TOKEN` ([agent-xray.yaml](agent-xray.yaml)). It then saves the facts about each issue in x-ray: what Kubernetes warned about, when, what is wrong with the affected object, what its Deployment runs and ran before, and which calls failed. Each investigation starts with these facts, and with recent issues of the services that the affected one calls. It does not save what a model concluded, as that can be wrong ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)). http://triage.localhost/#issues shows the saved issues by resource, under "earlier issues".
+- **Access:** in x-ray's multi-tenant mode, each agent has its own memory and token. `make xray` in the platform sets this up with two MCP calls, `tenant_create` and `agent_create` ([xray-agent.sh](../platform/xray-agent.sh)).
+- **Connection:** `make deploy` deploys the agent as in lab 2, and sets the two parameters `XRAY_MCP_URL` and `XRAY_TOKEN` ([agent-xray.yaml](agent-xray.yaml)).
+- **What is saved:** facts about each issue, never what a model concluded, as that can be wrong ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)). Later investigations start with these facts.
+- **Where to see it:** http://triage.localhost/#issues, under "earlier issues".
 
 ### The service map
 
@@ -82,9 +85,7 @@ make recall QUERY="test of a bad image"
 make forget QN="<the qn>"
 ```
 
-The model can only search the memory; only code writes to it.
-
-The agent also organizes its memory by itself. Its reflection loop looks for patterns in past issues, such as a service that fails again and again, and later investigations start with them. The facts about an issue are protected for 12 hours (`--reflection-protect-facts`). After that the loop decides whether they become part of a pattern or are dropped. A line about each issue stays. Issues of low severity only get such a line, and only for 12 hours ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)). The patterns are at http://triage.localhost/#issues.
+The agent also organizes its memory by itself. Its reflection loop looks for patterns in past issues, such as a service that fails again and again, and later investigations start with them. After 12 hours, the facts about an issue become part of a pattern or are dropped, and only a line stays. The patterns are at http://triage.localhost/#issues.
 
 ## 2. A sample sandbox in AX
 
@@ -122,24 +123,13 @@ The watcher stays a pod. The reasoner, the part of the agent that investigates, 
 
 ![The watcher wakes the investigator or the reflector, each in its sandbox, which reach models, tools and x-ray only through an AX gateway](../docs/images/sandbox.svg)
 
-Why it is split like this ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)):
+**AX** runs the tasks, and is what our agent talks to. **Agent Substrate** is the layer below, which starts, suspends and resumes the sandboxes.
 
-- **The watcher cannot sleep,** because a suspended process sees no events. The whole agent as a task would never sleep either, and gain nothing from AX.
-- **Reasoning is rare,** but needs the most: a reasoning model, many tools, and text from logs that nobody checked. It fits a sandbox that sleeps, reaches only the listed hosts and never has the real keys. That is why all of it is there: investigations, reflections and the chat.
-- **There are two tasks,** because they need different things. The *investigator* also answers the chat, and reaches Kubernetes, GitHub and traces. The *reflector* reviews and organizes the memory, and reaches only x-ray and its model.
-- **The decision model stays in the watcher,** because it decides whether the reasoner is worth waking.
-- **The memory is in the watcher too.** It saves the facts and sends those that fit along with each job. The reasoner can only search for more.
-- **The reasoner asks for its work,** because Substrate lets only AX call into a sandbox.
+- The **watcher** cannot sleep, because a suspended process sees no events. It also has the decision model and the memory.
+- The **investigator** looks for causes and answers the chat. It reaches Kubernetes, GitHub, traces and x-ray.
+- The **reflector** reviews and organizes the memory. It reaches only x-ray and its model.
 
-It is one image, and `--mode` says what it does:
-
-| Mode | What it does |
-|---|---|
-| `full` (default) | Everything in one pod, as in part 1 |
-| `watcher` | Leaves investigations, reflections and the chat to the reasoners in `--ax-investigation-task` and `--ax-reflection-task`. It has no voice |
-| `reasoner` | Only does the `--jobs` of the watcher at `--watcher-url`: `investigation`, `reflection`, `chat` |
-
-You choose between `full` and `watcher`. `reasoner` is only for the AX tasks: in another mode, it would watch the cluster a second time and save everything twice.
+[ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md) says why it is split like this.
 
 To split the agent:
 
@@ -147,7 +137,7 @@ To split the agent:
 make watcher
 ```
 
-This pushes the image to a registry next to the cluster, as AX only runs images from one, creates the tasks ([task.yaml](task.yaml)) and sets the mode of the pod ([watcher.yaml](watcher.yaml)). To see it work, break something and watch the tasks:
+This creates the tasks ([task.yaml](task.yaml)) and sets the mode of the pod ([watcher.yaml](watcher.yaml)). To see it work, break something and watch the tasks:
 
 ```bash
 kubectl --context kind-lab -n shop set image deployment/checkout checkout=ghcr.io/open-telemetry/demo:9.9.9-checkout
@@ -167,22 +157,16 @@ How it works:
 
 ![A change of an issue goes to the investigation queue, whose rule lets high severity and requests through; the job then waits until the task is awake and fetches it](../docs/images/queues.svg)
 
-- An investigation passes two queues in the watcher process. The **investigation queue** hears of every issue that changes, keeps those that are of high severity or that a person asked for, and tries again if one fails. The **jobs queue** holds the work for a sleeping task: it wakes the task, and the task fetches the job.
-- The watcher and the reasoner have the same secret in `JOBS_TOKEN`.
-- Investigations, reflections and the chat have a jobs queue each, so none waits for the others. While the reasoner writes, it sends the text so far to the watcher, which shows it on the page. It asks the watcher for the current issues and the service map over MCP.
-- Each task has its own gateway in [task.yaml](task.yaml). It lists all that the sandbox can reach, and adds the API keys to its requests. The task itself only has placeholders.
-- Each task has its own model in [task.yaml](task.yaml). `--investigation-model` for the investigator, `--reflection-model` for the reflector. The reflector has a stronger one, as good patterns need it. It allows only 20 free calls a day, so [watcher.yaml](watcher.yaml) sets `REFLECTION_INTERVAL` to 3 hours. To change either, edit the file and run `make watcher` again.
-- AX cannot change a task, and never deletes one. So `make watcher` owns them: it creates tasks only if the image or [task.yaml](task.yaml) changed, and after the rollout deletes the older ones, which it knows by their label. The watcher itself only resumes and suspends its tasks.
+- **Two queues.** The investigation queue keeps what is of high severity or was asked for, and tries again if it fails. The jobs queue wakes the task, which then fetches the job. Investigations, reflections and the chat have a jobs queue each, so none waits for the others.
+- **No real keys in the sandbox.** Each task has its own gateway in [task.yaml](task.yaml), which lists all that it can reach and adds the API keys to its requests.
+- **Own models.** They are set in [task.yaml](task.yaml). The reflector has a stronger one with only 20 free calls a day, so [watcher.yaml](watcher.yaml) lets it run every 3 hours. After a change, run `make watcher` again.
+- **New tasks for each version.** AX cannot change a task and never deletes one, so `make watcher` creates new ones and deletes the old ones.
 
 To do everything in one pod again:
 
 ```bash
 make full
 ```
-
-## Open points
-
-What we want to improve, measure and decide later, also about memory and sandboxes, is in [Next steps](../docs/next-steps.md).
 
 ## Common failures
 

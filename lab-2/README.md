@@ -11,9 +11,9 @@ An always-on agent that watches Kubernetes clusters, picks out the warnings that
 3. **Investigate.** For high severity, a reasoning model looks for the cause at once, and for the others when you click "Investigate", with read-only Kubernetes, GitHub and Tempo tools ([ADR 8](../docs/adr/0008-read-only-mcp-tools.md), [ADR 15](../docs/adr/0015-traces-for-investigations.md)).
 4. **Reflect.** From time to time the reasoning model reviews all past and open issues together. It finds patterns, and says what matters most now.
 
-Here all of this runs in one pod. [Lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) adds a memory, and can move steps 3 and 4 and the chat into a sandbox that sleeps until there is work.
+Here all of this runs in one pod. [Lab 4](../lab-4/README.md) adds a memory and sandboxes.
 
-Open [logic.html](logic.html) in a browser for the full flow, and [interfaces.html](interfaces.html) for the parts that can be replaced.
+Open [logic.html](logic.html) in a browser for the full flow with all rules, and [interfaces.html](interfaces.html) for the parts that can be replaced.
 
 ## What it can do
 
@@ -31,7 +31,7 @@ Open [logic.html](logic.html) in a browser for the full flow, and [interfaces.ht
 | It only notices problems that cause a Warning event | [ADR 2](../docs/adr/0002-event-trigger.md) |
 | A restart loses its findings; with [x-ray](../lab-4/README.md) it still knows and shows earlier problems | [ADR 20](../docs/adr/0020-memory-in-x-ray.md) |
 | "Resolved" means that Kubernetes says the resource is healthy again or gone. If it does not say, the issue only "went quiet" after 15 minutes without warnings, which does not prove a fix | [ADR 2](../docs/adr/0002-event-trigger.md) |
-| Problems of medium severity can wait 30 minutes or longer | [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) |
+| Problems of medium and low severity are only investigated when someone clicks "Investigate" | [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) |
 | It recommends fixes but cannot apply them | [ADR 8](../docs/adr/0008-read-only-mcp-tools.md) |
 | What it reads, including pod logs, goes to the model provider | [ADR 8](../docs/adr/0008-read-only-mcp-tools.md) |
 | The web page has no login, so it is only for a local test cluster | [ADR 9](../docs/adr/0009-embedded-web-ui.md) |
@@ -42,7 +42,7 @@ Open [logic.html](logic.html) in a browser for the full flow, and [interfaces.ht
 
 Start the [platform](../platform/README.md) first. The agent only needs its cluster and gateway (`make up gateway` there), not the monitoring or the shop. The commands below run in `lab-2`; `make` lists them all. To change or test the code, also install Go with `brew install go`.
 
-Put your key in `lab-2/.env`, which Git ignores:
+Put your keys in `lab-2/.env`, which Git ignores:
 
 ```
 GEMINI_API_KEY=...
@@ -61,35 +61,38 @@ This builds the agent and deploys three things to the test cluster:
 - [deploy/kubernetes-mcp.yaml](deploy/kubernetes-mcp.yaml): the Kubernetes MCP server, which gives the reasoning model its read-only tools. It cannot read Secrets.
 - [deploy/github-mcp.yaml](deploy/github-mcp.yaml): the GitHub MCP server, with read-only tools for releases, tags and files. It holds no token: the agent sends its own with each request.
 
-Run `make deploy` again after changing the code or `.env`. Then open the web page, at http://triage.localhost:
+Run `make deploy` again after changing the code or `.env`. `make logs` follows the logs.
+
+## The web page
 
 ```bash
 make ui
 ```
 
-The chat at http://triage.localhost/#chat answers questions about the whole cluster, such as "what is broken right now?" or "what depends on payment?". The button "Ask about this" on an issue opens it with that issue. "Talk" starts a spoken conversation in the same chat, with the live model of `VOICE_MODEL`, which answers from what the agent already knows. Only questions that take more, such as what is in a pod's log, go to the slower chat model. A conversation ends after `VOICE_MAX_DURATION` (10 minutes). The microphone needs Chrome or another browser that trusts `.localhost`.
+This opens http://triage.localhost, which only works on this Mac:
 
-Investigations and the chat can also count failed requests in the traces of the [platform](../platform/README.md), with the MCP server of Tempo (`--tempo-mcp-url`).
+| Pane | What it shows |
+|---|---|
+| **Activity** | What each part of the agent did in the last hour. Select a part of a bar to list those problems |
+| **Issues** | Whether things get better or worse: what is open, new or over, a chart, and what matters most now |
+| **Events** | The last 500 warning events, and what the agent did about each |
+| **Map** | Which service calls which, measured from real traffic. Click a dot for call rates and issues |
+| **Chat** | Answers questions such as "what is broken right now?" or "what depends on payment?" |
+| **Usage** | Requests and tokens of each model, next to their limits |
 
-To see what the agent itself does, with every prompt, tool call and token count, open http://phoenix.localhost and choose the project `triage-agent`.
+An issue has a severity, which decides what happens:
 
-The **map** draws each service as a dot, with arrows to what it calls. Services that belong together are close together, and failing connections and open issues stand out. Click a dot to see its callers, what it calls, call rates and issues.
-
-The page has three panes for warnings. **Activity** shows what the agent did in the last hour, with a row for each component: how many warning events the watcher caught and how many problems they are about, what the decision model said, how the investigations ended, and when the reflection loop ran. Select a part, such as "no cause found", to list those problems with the reason. All copies of the same pod count as one problem, also those that were replaced since. **Events** lists the last 500 warning events as they came in, with what the agent did about each. **Issues** shows whether the clusters are getting better or worse: what is open now, what is new, what is resolved or went quiet, and a chart of open issues over the same hour. Once a minute, the agent asks Kubernetes about the resources of these issues. An issue is **resolved** once its resource is gone, or healthy and without warnings for 2 minutes. It stays open while the resource says that it is broken. For a resource that does not report its health, the issue goes quiet about 15 minutes after the last warning, because ongoing problems repeat theirs about every 5 minutes. A new warning opens it again.
-
-Problems of **high severity are investigated at once**: ongoing ones of a node, in a critical namespace (`--critical-namespaces`), of at least 5 pods in one namespace (`--blast-radius`), or those that the decision model expects to affect users or other services, for which it gets the place of the service on the service map. The questions and rules are in [internal/decision](internal/decision). For everything else **you decide**: open the issue and click "Investigate".
-
-| Severity | Investigated | Remembered in [x-ray](../lab-4/README.md) (lab 4) |
+| Severity | Which problems | Investigated |
 |---|---|---|
-| High | At once | With facts |
-| Medium: needs attention, but none of the above | When you click "Investigate" | With facts |
-| Low: no action needed | When you click "Investigate" | One line, for 12 hours |
+| High | Ongoing ones of a node, in a critical namespace, of at least 5 pods in one namespace, or that affect users or other services | At once |
+| Medium | Others that need attention | When you click "Investigate" |
+| Low | No action needed | When you click "Investigate" |
 
-In the **reflection loop**, the reasoning model thinks about all open issues together, and writes the summary at the top of the issues pane. With x-ray it also reviews past issues and finds patterns in them. It cannot look into the cluster: finding causes is the job of an investigation. A pass runs every 30 minutes while there are open issues or new past ones (`--reflection-interval`). A new issue of high severity does not wait for that. A pass takes a few model requests.
+It is **resolved** once Kubernetes says that the resource is gone, or healthy and without warnings for 2 minutes. If the resource does not report its health, the issue **went quiet** 15 minutes after its last warning.
 
-The period is one hour because Kubernetes keeps events that long by default. To change it, add `--history=6h` or similar to `args` in [deploy/agent.yaml](deploy/agent.yaml). The page has no login and only answers on localhost. `make logs` follows the logs.
+"Ask about this" on an issue opens the chat with that issue. "Talk" starts a spoken conversation, which needs Chrome or another browser that trusts `.localhost` with the microphone.
 
-What the tools read, including pod logs, is sent to the model provider. On Gemini's free tier, Google also uses it to improve its products.
+To see every prompt, tool call and token of the agent, open http://phoenix.localhost and choose the project `triage-agent`.
 
 ## Try it
 
@@ -99,15 +102,19 @@ In a second terminal, create a pod that cannot start:
 make break
 ```
 
-`broken` appears on the page within seconds, then counts as "need attention". It is in the namespace `default`, which [deploy/agent.yaml](deploy/agent.yaml) makes critical for this lab, so its severity is high and it is investigated at once. Open it to read the finding and to ask questions about it.
+`broken` appears on the page within seconds. It is in the namespace `default`, which [deploy/agent.yaml](deploy/agent.yaml) makes critical for this lab, so it is investigated at once. Open it to read the finding.
 
-To see an issue of medium severity, create such a pod in another namespace. It is only investigated once you click "Investigate":
+In another namespace, such a pod has medium severity. It is only investigated once you click "Investigate":
 
 ```bash
 kubectl --context kind-lab -n shop run broken --image=nginx:no-such-tag
 ```
 
-The agent logs `warning recorded` lines for `broken`, with a rising `count`, then a `verdict` line with `attention` from the decision model and the `severity`, and a `finding` line from the reasoning model. The text of the finding and the tool calls are on the page, and in the logs at debug level only.
+Delete that one yourself, as `make fix` only deletes what `make break` and `make substrate` created:
+
+```bash
+kubectl --context kind-lab -n shop delete pod broken
+```
 
 ## The lab task: find the correct image version
 
@@ -117,7 +124,7 @@ Agent Substrate's `atecontroller` is deployed with a version that was never rele
 make substrate
 ```
 
-Like `broken`, it is investigated at once. The agent should see that the version does not exist, look up the real releases on GitHub, and name one to use. The finding for `ate-controller` is on the page, with the GitHub calls under "What the agent looked at". Compare it with the [releases](https://github.com/agent-substrate/substrate/releases). The agent only recommends a version: it cannot change the deployment.
+The agent should see that the version does not exist, look up the real [releases](https://github.com/agent-substrate/substrate/releases) on GitHub, and name one to use. The GitHub calls are under "What the agent looked at".
 
 In our run, it found that `v1.0.2` was never released, and suggested `v1.0.1` or `v1.1.0` (from an earlier version of the page):
 
@@ -173,38 +180,39 @@ make run ARGS="--decision-provider openai --decision-model gpt-6-luna --decision
 
 `--reasoning-api-key-env` and `--decision-api-key-env` name the env vars that hold the keys, which can be in `.env`. Without them, these endpoints get no key. For the agent in the cluster, add the same flags to `args` in [deploy/agent.yaml](deploy/agent.yaml).
 
-The settings say in their name what they are for. Each is a flag and an env var:
+The three models are set apart:
 
-| Flag | Env var | For |
-|---|---|---|
-| `--decision-model` | `DECISION_MODEL` | Rating warnings |
-| `--investigation-model` | `INVESTIGATION_MODEL` | Investigations and the chat |
-| `--reflection-model` | `REFLECTION_MODEL` | The reflection loop; the same as for investigations if not set |
-| `--reasoning-provider`, `--reasoning-base-url`, `--reasoning-api-key-env` | `REASONING_PROVIDER`, ... | Both reasoning models |
-| `--reflection-interval` | `REFLECTION_INTERVAL` | How often the reflection loop runs |
-| `--reflection-protect-facts` | `REFLECTION_PROTECT_FACTS` | How long it cannot drop facts |
-
-If the agent is split, as in [part 3 of lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep), the two reasoning models are set in [task.yaml](../lab-4/task.yaml).
+| Flag | For |
+|---|---|
+| `--decision-model` | Rating warnings |
+| `--investigation-model` | Investigations and the chat |
+| `--reflection-model` | The reflection loop; the same as for investigations if not set |
 
 ## Limit the cost
 
-Each investigation, reflection and chat question stops at `--reasoning-max-tool-calls` (default 10) and `--reasoning-max-model-calls` (default 8). The last model call can only give the answer. Searches of a saved tool result do not count, up to as many as there can be tool calls.
+| Setting | What it limits |
+|---|---|
+| `--reasoning-max-tool-calls` (10), `--reasoning-max-model-calls` (8) | One investigation, reflection or chat question |
+| `--reasoning-max-tool-result` (16000 bytes) | What the model gets of a tool result at once. It can [search the rest](../docs/adr/0019-large-tool-results.md) |
+| `MODEL_LIMITS` | Requests per minute (`rpm`), tokens per minute (`tpm`) and requests per day (`rpd`) of each model |
 
-Of a tool result over `--reasoning-max-tool-result` bytes (default 16000), the model gets the start, and [searches the rest](../docs/adr/0019-large-tool-results.md) if it needs it.
-
-## Settings
-
-`go run ./cmd/agent -h` lists all settings. `--mode` can stay at `full` here; [lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) uses the others. Each flag can also be set by an env var of the same name in capitals, such as `REASONING_MAX_TOOL_CALLS=20` for `--reasoning-max-tool-calls`. For the agent in the cluster, put them in `.env` and run `make deploy`. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there. The only exception is `KUBECONFIG`, which works as in `kubectl`.
-
-The default model, `gemini-3.5-flash-lite`, was chosen for development because of its larger free quota. The stronger `gemini-4-hydrogen` allows only 20 free requests a day (seen on 2026-12-22), and an investigation takes about 3. Copies of a pod with the same warnings share one investigation. Your limits are in [AI Studio](https://aistudio.google.com/rate-limit). The agent forgets its findings when it restarts, so every `make deploy` investigates again. When the quota is used up, the page shows the error and the agent keeps retrying. To use another model, add `--investigation-model=<name>` to `args` in [deploy/agent.yaml](deploy/agent.yaml).
-
-The agent also limits itself, so that it does not run into the quota. To change that, set the limits of a model in `.env` and run `make deploy`:
+For example, in `.env`:
 
 ```
 MODEL_LIMITS=gemini-3.5-flash-lite=rpm:10,tpm:200000,rpd:500 gemini-decision-1=rpm:60,rpd:2000
 ```
 
-These are requests per minute, tokens per minute and requests per day. `*` as the name stands for all other models, and a limit that is 0 or left out is unlimited. At a limit per minute the agent waits, and at the limit per day it stops calling that model until midnight UTC. http://triage.localhost/#usage shows how much is used.
+`*` as the name stands for all other models. At a limit per minute the agent waits, and at the limit per day it stops calling that model until midnight UTC ([ADR 17](../docs/adr/0017-model-limits.md)).
+
+The free tier of Gemini has its own limits, which you see in [AI Studio](https://aistudio.google.com/rate-limit). On 23 December 2026 it allowed 500 requests a day for the default model `gemini-3.5-flash-lite`, and 20 for the stronger `gemini-4-hydrogen`. An investigation takes about 3. The agent forgets its counts and findings when it restarts, so each `make deploy` investigates open problems of high severity again.
+
+On the free tier, Google also uses what is sent to improve its products.
+
+## Settings
+
+`go run ./cmd/agent -h` lists all settings. Each flag can also be set by an env var of the same name in capitals, such as `REASONING_MAX_TOOL_CALLS=20` for `--reasoning-max-tool-calls`.
+
+For the agent in the cluster, put env vars in `.env` and run `make deploy`. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there.
 
 ## Clean up
 
