@@ -13,7 +13,7 @@ We do not control what MCP servers return. One call for the releases of a GitHub
 - The model searches the saved result by regular expression, like grep, or reads on from a line, with the tool `agent_read_result`. One read returns at most about half of the limit.
 - These searches do not count towards the limits for tool calls and model calls, because they only read what the agent already has. So that a confused model cannot search forever, this holds for as many searches as `--reasoning-max-tool-calls` allows; further ones count.
 - JSON is saved with one line per value, such as `[3].tag_name = "v1.0.1"`, and the model is told the names of the fields. So the same search also queries JSON, by field, position or value.
-- Results are saved as files in the temporary folder, not in memory, which is limited to 256 MB. In the cluster that is an `emptyDir` volume; the rest of the container stays read-only. The files are deleted when the investigation, reflection or chat question ends.
+- Results are kept in memory until the investigation, reflection or chat question ends. They were files at first. But a workflow ([ADR 12](0012-lab-5-temporal-workflows.md)) can go on in another process, which does not have the files. It gets the results from Temporal instead.
 
 ## Alternatives
 
@@ -35,7 +35,6 @@ Drawbacks:
 - The tool and the hint add some tokens to each model call, also when no result is large.
 - Results just under the limit still go to the model in full, and again at each step.
 - The hook only sees a result once it is in memory. It saves tokens, but does not protect the agent from a server that returns hundreds of megabytes.
-- Tool results, such as pod logs, are on the disk of the node while the task runs. If the agent crashes, they stay until its pod is replaced.
-- If the files exceed the 256 MB of the volume, Kubernetes replaces the pod, and the agent loses what it has in memory. At 10 tool calls per task this is unlikely.
+- If the results exceed the 256 MB of the pod, Kubernetes restarts it. At 10 tool calls per task this is unlikely.
 
 Voice does not use the hook: its model gets only our own tools, whose results are small. What it passes on to `ask_agent` does.

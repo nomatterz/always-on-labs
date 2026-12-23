@@ -1,6 +1,6 @@
 # The agent of lab 2 in the mode reasoner, twice: the investigator investigates and answers the chat,
 # the reflector organizes the memory. Each asks the watcher for its jobs, and has its own model.
-# task.sh fills in VERSION and IMAGE.
+# task.sh fills in VERSION, IMAGE and TEMPORAL, which is empty without make durable.
 apiVersion: ax.io/v1alpha1
 kind: Gateway # all that the sandbox can reach; it also adds the keys, which the sandbox never sees
 metadata: {name: investigator-VERSION, atespace: default, labels: {app: triage-agent-reasoner}}
@@ -34,6 +34,9 @@ spec:
     - http:
         hostnames: [tempo.monitoring.svc.cluster.local]
         ports: {numbers: [3200]}
+    - http: # Temporal, only after make durable
+        hostnames: [temporal.temporal.svc.cluster.local]
+        ports: {numbers: [7233]}
     - http:
         hostnames: [phoenix.monitoring.svc.cluster.local]
         ports: {numbers: [6006]}
@@ -62,6 +65,7 @@ spec:
     - {name: GITHUB_TOKEN, value: placeholder}
     - {name: XRAY_TOKEN, value: placeholder}
     - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://phoenix.monitoring.svc.cluster.local:6006"}
+    - {name: TEMPORAL_ADDRESS, value: "TEMPORAL"}
     - {name: OTEL_SERVICE_NAME, value: triage-agent}
     - {name: OTEL_RESOURCE_ATTRIBUTES, value: openinference.project.name=triage-agent}
     - {name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT, value: SPAN_ONLY}
@@ -87,6 +91,9 @@ spec:
         effects:
           replaceHeaders:
             - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/triage-agent/XRAY_TOKEN"}
+    - http: # Temporal, only after make durable
+        hostnames: [temporal.temporal.svc.cluster.local]
+        ports: {numbers: [7233]}
     - http:
         hostnames: [phoenix.monitoring.svc.cluster.local]
         ports: {numbers: [6006]}
@@ -111,6 +118,7 @@ spec:
     - {name: GEMINI_API_KEY, value: placeholder}
     - {name: XRAY_TOKEN, value: placeholder}
     - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://phoenix.monitoring.svc.cluster.local:6006"}
+    - {name: TEMPORAL_ADDRESS, value: "TEMPORAL"}
     - {name: OTEL_SERVICE_NAME, value: triage-agent}
     - {name: OTEL_RESOURCE_ATTRIBUTES, value: openinference.project.name=triage-agent}
     - {name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT, value: SPAN_ONLY}

@@ -6,16 +6,12 @@ package reasoning
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/openai/openai-go/v3/option"
 	"google.golang.org/adk/v2/auth"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/model/gemini"
-	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/mcptoolset"
 	"google.golang.org/genai"
@@ -163,36 +159,6 @@ func New(ctx context.Context, c Config) (*Reasoner, error) {
 		r.xray = tool.FilterToolset(xray, tool.AllowedToolsPredicate([]string{"xray_recall", "xray_search_graph"}))
 	}
 	return r, nil
-}
-
-// newModel uses ADK's own Gemini client for Gemini, because its OpenAI one
-// drops the thought signatures that Gemini requires with tool calls.
-func newModel(ctx context.Context, c Config) (model.LLM, error) {
-	switch c.Provider {
-	case "gemini":
-		return gemini.NewModel(ctx, c.Model, &genai.ClientConfig{APIKey: c.APIKey, Backend: genai.BackendGeminiAPI})
-	case "openai":
-		return openaimodel.NewModel(ctx, c.Model, &openaimodel.ClientConfig{
-			BaseURL: c.BaseURL, API: openaimodel.APIChatCompletions,
-			// Not as APIKey: if that is empty, ADK sends OPENAI_API_KEY, whatever the endpoint.
-			Options: []option.RequestOption{option.WithAPIKey(c.APIKey), option.WithMiddleware(countRetries(c.Usage, c.Model))},
-		})
-	default:
-		return nil, fmt.Errorf("unknown LLM provider %q", c.Provider)
-	}
-}
-
-// countRetries counts the requests that the OpenAI client repeats by itself. The first
-// one is counted before the client is called.
-func countRetries(counter *usage.Counter, model string) option.Middleware {
-	return func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-		if req.Header.Get("X-Stainless-Retry-Count") != "0" {
-			if err := counter.Request(req.Context(), model); err != nil {
-				return nil, err
-			}
-		}
-		return next(req)
-	}
 }
 
 const toolRules = `Tools that start with github_ read public GitHub projects. Use them for facts about software that the cluster cannot tell, such as which versions were released.

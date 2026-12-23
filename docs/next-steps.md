@@ -111,6 +111,7 @@ grep -rn 'shortcut:' agent
 
 **Built, but not tested for real:**
 
+- [ ] A whole investigation and a whole reflection in Temporal. In the cluster, they were started, interrupted and joined again, but the quota of the model was used up before a result.
 - [ ] The whole way from an empty cluster to the running page. So far only the single steps ran.
 - [ ] `make -C platform stop`, then `start`.
 - [ ] A spoken conversation, since the chat moved to the reasoner.

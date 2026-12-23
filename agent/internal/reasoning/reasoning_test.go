@@ -428,7 +428,8 @@ func newReasoner(t *testing.T, maxTools, maxModel int, replies ...string) (*Reas
 		fmt.Fprintf(w, `{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"finish_reason":%q,"message":%s}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`, reason, reply)
 	}))
 	t.Cleanup(llm.Close)
-	m, err := newModel(t.Context(), Config{Provider: "openai", Model: "m", BaseURL: llm.URL, APIKey: "key"})
+	counter := &usage.Counter{}
+	m, err := newModel(t.Context(), Config{Provider: "openai", Model: "m", BaseURL: llm.URL, APIKey: "key", Usage: counter})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,5 +455,5 @@ func newReasoner(t *testing.T, maxTools, maxModel int, replies ...string) (*Reas
 		t.Fatal(err)
 	}
 
-	return &Reasoner{model: m, kubernetes: tools, maxToolCalls: maxTools, maxModelCalls: maxModel, maxToolResult: 16_000, usage: &usage.Counter{}}, &clusters, &request
+	return &Reasoner{model: m, kubernetes: tools, maxToolCalls: maxTools, maxModelCalls: maxModel, maxToolResult: 16_000, usage: counter}, &clusters, &request
 }

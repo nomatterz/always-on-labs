@@ -28,13 +28,14 @@ GITHUB_TOKEN=...
 
 For `GITHUB_TOKEN`, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to "Public repositories (read-only)" and no other permissions. Without it, the agent has no GitHub tools.
 
-There are three ways to deploy it, each with more than the one before:
+There are four ways to deploy it, each with more than the one before:
 
 | Command | What you get |
 |---|---|
 | `make deploy` | The agent in one pod, and its two MCP servers |
 | `make memory` | Also a memory in x-ray |
 | `make watcher` | Also its reasoner in two sandboxes that sleep until there is work |
+| `make durable` | Also its steps in Temporal, so that it goes on after a restart |
 
 Then open the page with `make ui`. `make` lists all other commands.
 
@@ -78,11 +79,12 @@ The agent is also a read-only MCP server, at http://triage.localhost/mcp. Its to
 | The provider of the decision model | `--decision-provider=openai` with `--decision-base-url`, for an endpoint with OpenAI's Decisions API. A chat model cannot take its place |
 | Their keys | `--reasoning-api-key-env`, `--decision-api-key-env`: the name of the env var with the key |
 | What is of high severity | `--critical-namespaces`, `--blast-radius` |
+| Whether work goes on after a restart | `--temporal-address`. Empty means off |
 | The clusters | The `clusters` kubeconfig in [deploy/agent.yaml](deploy/agent.yaml). Move it to a Secret if it will hold tokens |
 | The cost of one investigation or question | `--reasoning-max-tool-calls`, `--reasoning-max-model-calls`, `--reasoning-max-tool-result` |
 | The use of each model | `MODEL_LIMITS`, such as `gemini-3.5-flash-lite=rpm:10,tpm:200000,rpd:500`: requests and tokens per minute, and requests per day. `*` stands for all other models |
 
-The free tier of Gemini has [its own limits](https://aistudio.google.com/rate-limit). On 23 December 2026 it allowed 500 requests a day for `gemini-3.5-flash-lite`, the default, and 20 for `gemini-4-hydrogen`. An investigation takes about 3. The agent forgets its counts and findings when it restarts, so each deployment investigates open problems of high severity again.
+The free tier of Gemini has [its own limits](https://aistudio.google.com/rate-limit). On 23 December 2026 it allowed 500 requests a day for `gemini-3.5-flash-lite`, the default, and 20 for `gemini-4-hydrogen`. An investigation takes about 3. The agent forgets its counts and findings when it restarts, so each deployment investigates open problems of high severity again. After `make durable`, it uses findings from the last hour again.
 
 ## Key limitations
 
@@ -96,4 +98,4 @@ The free tier of Gemini has [its own limits](https://aistudio.google.com/rate-li
 | The web page has no login, so it is only for a local test cluster | [ADR 9](../docs/adr/0009-embedded-web-ui.md) |
 | The map only shows connections used in the last 24 hours | [ADR 14](../docs/adr/0014-service-map.md) |
 | Voice works only with Gemini, in Chrome, and while everything runs in one pod | [ADR 18](../docs/adr/0018-voice.md) |
-| A restart loses its findings; the memory keeps the facts | [ADR 20](../docs/adr/0020-memory-in-x-ray.md) |
+| A restart loses its findings, except for the last hour with `make durable`; the memory keeps the facts | [ADR 20](../docs/adr/0020-memory-in-x-ray.md), [ADR 12](../docs/adr/0012-lab-5-temporal-workflows.md) |

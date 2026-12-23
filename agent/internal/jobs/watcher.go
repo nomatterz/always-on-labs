@@ -66,9 +66,8 @@ func NewQueue(token string, counter *usage.Counter, investigator, reflector Sand
 
 // Investigate has the reasoner look for the cause of the warnings in rec.
 func (q *Queue) Investigate(ctx context.Context, rec store.Record) (f store.Finding, err error) {
-	j := job{}
-	j.setRecord(rec)
-	err = q.do(ctx, investigation, j, nil, &f)
+	sent := store.Send(rec)
+	err = q.do(ctx, investigation, job{Record: &sent}, nil, &f)
 	return f, err
 }
 
@@ -83,14 +82,11 @@ func (q *Queue) Reflect(ctx context.Context, in store.ReflectionInput) (r store.
 func (q *Queue) Answer(ctx context.Context, rec *store.Record, messages []string, progress func(text, toolCall string)) (f store.Finding, err error) {
 	j := job{Chat: messages, Clusters: q.Clusters}
 	if rec != nil {
-		j.setRecord(*rec)
+		sent := store.Send(*rec)
+		j.Record = &sent
 	}
 	err = q.do(ctx, chat, j, progress, &f)
 	return f, err
-}
-
-func (j *job) setRecord(rec store.Record) {
-	j.Record, j.Facts, j.Earlier, j.Dependencies = &rec, rec.Facts, rec.Earlier, rec.Dependencies
 }
 
 // do has the reasoner do j, and stores what it returns in value. ctx must have a deadline.

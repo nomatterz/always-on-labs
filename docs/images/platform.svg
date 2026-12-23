@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 284" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 354" role="img">
 <title>The namespaces of the kind cluster and what is in each</title>
 <style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
 <defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
-<rect x=".5" y=".5" width="999" height="283" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
-<rect x="14" y="12" width="972" height="260" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="500.0" y="31" class="f">kind cluster, 3 nodes</text>
+<rect x=".5" y=".5" width="999" height="353" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<rect x="14" y="12" width="972" height="330" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="500.0" y="31" class="f">kind cluster, 3 nodes</text>
 <rect x="32" y="46" width="228" height="94" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="146.0" y="80" class="t">triage</text>
 <text x="146.0" y="99" class="s">the agent,</text>
 <text x="146.0" y="117" class="s">Kubernetes MCP, GitHub MCP</text>
@@ -22,7 +22,9 @@
 <text x="382.0" y="227" class="s">suspends and resumes them</text>
 <rect x="504" y="156" width="228" height="94" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="618.0" y="199" class="t">ate-workers</text>
 <text x="618.0" y="218" class="s">the sandboxes</text>
-<rect x="740" y="156" width="228" height="94" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="854.0" y="190" class="t">agentgateway-system</text>
-<text x="854.0" y="209" class="s">web pages</text>
-<text x="854.0" y="227" class="s">*.localhost</text>
+<rect x="740" y="156" width="228" height="94" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="854.0" y="190" class="t">temporal</text>
+<text x="854.0" y="209" class="s">Temporal: keeps</text>
+<text x="854.0" y="227" class="s">workflows</text>
+<rect x="32" y="266" width="936" height="58" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="500.0" y="291" class="t">agentgateway-system</text>
+<text x="500.0" y="310" class="s">web pages at *.localhost</text>
 </svg>

@@ -78,8 +78,10 @@ func (w Worker) runLane(ctx context.Context, lane string, reported *reported) {
 func (w Worker) do(ctx context.Context, j job) result {
 	ctx, cancel := context.WithDeadline(propagation.TraceContext{}.Extract(ctx, j.Trace), j.Deadline)
 	defer cancel()
+	var rec *store.Record
 	if j.Record != nil {
-		j.Record.Facts, j.Record.Earlier, j.Record.Dependencies = j.Facts, j.Earlier, j.Dependencies
+		r := j.Record.Record()
+		rec = &r
 	}
 	if len(j.Chat) == 0 { // a chat notices it with its progress
 		go w.watch(ctx, cancel, j)
@@ -88,13 +90,13 @@ func (w Worker) do(ctx context.Context, j job) result {
 	var err error
 	switch {
 	case len(j.Chat) > 0:
-		value, err = w.Answer(ctx, j.Clusters, j.Record, j.Chat, func(text, toolCall string) {
+		value, err = w.Answer(ctx, j.Clusters, rec, j.Chat, func(text, toolCall string) {
 			if _, err := w.call(ctx, http.MethodPost, progressPath+chat, progress{ID: j.ID, Text: text, ToolCall: toolCall}, nil); errors.Is(err, errGone) {
 				cancel() // the user left
 			}
 		})
-	case j.Record != nil:
-		value, err = w.Investigate(ctx, *j.Record)
+	case rec != nil:
+		value, err = w.Investigate(ctx, *rec)
 	case j.Reflect != nil:
 		value, err = w.Reflect(ctx, *j.Reflect)
 	default:
@@ -142,8 +144,10 @@ func (r *reported) begin(today map[string]usage.Model) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.active == 0 { // else the other job has requests that the watcher does not know yet
+		known, now := r.last, r.counter.Today()
 		r.counter.Set(today)
 		r.last = r.counter.Today()
+		r.counter.Add(known, now) // of a workflow that went on after its job
 	}
 	r.active++
 }

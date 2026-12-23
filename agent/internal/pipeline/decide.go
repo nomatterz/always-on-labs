@@ -39,7 +39,7 @@ func Decide(ctx context.Context, queue Queue, records *store.Store, model decisi
 		}
 		ctx, cancel := context.WithTimeout(ctx, 90*time.Second) // enough to wait for our limit per minute
 		defer cancel()
-		input, err := r.Summary()
+		input, err := r.Summary(time.Now())
 		if err != nil {
 			return err
 		}

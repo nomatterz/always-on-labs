@@ -44,9 +44,7 @@ type job struct {
 	Chat     []string `json:",omitempty"`
 	Clusters []string `json:",omitempty"` // that the chat is about
 
-	Record                       *store.Record `json:",omitempty"`
-	Facts, Earlier, Dependencies []string      `json:",omitempty"` // of the record, whose JSON for the web page leaves them out
-
+	Record  *store.Sent            `json:",omitempty"`
 	Reflect *store.ReflectionInput `json:",omitempty"`
 }
 

@@ -8,7 +8,7 @@ export
 export GITHUB_TOKEN TEXT QUERY QN # also if they are not set
 
 .DEFAULT_GOAL := help
-.PHONY: help build deploy memory watcher full ui logs run break substrate fix remember recall forget test
+.PHONY: help build deploy memory watcher durable full ui logs run break substrate fix remember recall forget test
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / {printf "%-11s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -36,6 +36,9 @@ memory: deploy ## Deploy it with its memory in x-ray
 watcher: memory ## Deploy it with its memory, and its reasoner in two AX tasks that sleep until needed
 	$(MAKE) -C ../platform registry
 	@CLUSTER=$(CLUSTER) sh deploy/ax/task.sh
+
+durable: export TEMPORAL_ADDRESS := temporal.temporal.svc.cluster.local:7233
+durable: watcher ## Like make watcher, and keep each step in Temporal, to go on after a restart; make watcher turns it off
 
 full: ## After make watcher: do everything in one pod again
 	$(KUBECTL) set env deployment/triage-agent MODE=full AX_INVESTIGATION_TASK- AX_REFLECTION_TASK- REFLECTION_INTERVAL- GITHUB_TOKEN-

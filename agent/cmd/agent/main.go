@@ -26,6 +26,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/nomatterz/always-on-labs/agent/internal/decision"
+	"github.com/nomatterz/always-on-labs/agent/internal/durable"
 	"github.com/nomatterz/always-on-labs/agent/internal/jobs"
 	"github.com/nomatterz/always-on-labs/agent/internal/mcpserver"
 	"github.com/nomatterz/always-on-labs/agent/internal/memory"
@@ -115,8 +116,12 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 		return reasoner.For(clusters).Answer(ctx, rec, messages, progress)
 	}
 	g, ctx := errgroup.WithContext(ctx)
+	investigate, reflect, err := background(ctx, g, c, reasoner, log)
+	if err != nil {
+		return err
+	}
 	g.Go(func() error {
-		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Lanes: splitList(c.jobs), Investigate: reasoner.Investigate, Reflect: reasoner.Reflect, Answer: answer,
+		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Lanes: splitList(c.jobs), Investigate: investigate, Reflect: reflect, Answer: answer,
 			Usage: c.reasoning.Usage, Log: log}.Run(ctx)
 		return nil
 	})
@@ -126,6 +131,23 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 	serve(ctx, g, c.addr, mux, log)
 	log.Info().Str("component", "agent").Str("mode", c.mode).Str("watcher", c.watcherURL).Msg("agent started")
 	return g.Wait()
+}
+
+// background returns what reasoner does without a person who waits for it. With --temporal-address,
+// it goes on after a restart.
+func background(ctx context.Context, g *errgroup.Group, c config, reasoner *reasoning.Reasoner, log zerolog.Logger) (pipeline.InvestigateFunc, pipeline.ReflectFunc, error) {
+	if c.temporalAddress == "" {
+		return reasoner.Investigate, reasoner.Reflect, nil
+	}
+	d, err := durable.New(c.temporalAddress, reasoner, splitList(c.jobs), log)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid --temporal-address: %w", err)
+	}
+	g.Go(func() error {
+		d.Run(ctx)
+		return nil
+	})
+	return d.Investigate, d.Reflect, nil
 }
 
 // runWatcher runs everything, but leaves all reasoning to AX tasks in modeWatcher.
@@ -180,7 +202,10 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		if err != nil {
 			return err
 		}
-		investigate, reflect, answer, talk = reasoner.Investigate, reasoner.Reflect, reasoner.Answer, reasoner.Talk
+		if investigate, reflect, err = background(ctx, g, c, reasoner, log); err != nil {
+			return err
+		}
+		answer, talk = reasoner.Answer, reasoner.Talk
 	}
 	var remembered web.Memory
 	var due func() bool

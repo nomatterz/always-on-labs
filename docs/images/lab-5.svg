@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 308" role="img">
+<title>What lab 5 added to the cluster</title>
+<style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
+<defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
+<rect x=".5" y=".5" width="999" height="307" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<rect x="14" y="12" width="972" height="248" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="500.0" y="31" class="f">kind cluster</text>
+<rect x="32.0" y="42" width="228.0" height="92" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="146.0" y="75" class="t">temporal</text>
+<text x="146.0" y="94" class="s">Temporal: keeps each step</text>
+<text x="146.0" y="112" class="s">of the agent&#x27;s work</text>
+<rect x="268.0" y="42" width="228.0" height="92" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="382.0" y="75" class="t">ate-workers</text>
+<text x="382.0" y="94" class="s">the sandboxes:</text>
+<text x="382.0" y="112" class="s">investigator, reflector</text>
+<rect x="504.0" y="42" width="228.0" height="92" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="618.0" y="75" class="t">triage</text>
+<text x="618.0" y="94" class="s">the agent,</text>
+<text x="618.0" y="112" class="s">Kubernetes MCP, GitHub MCP</text>
+<rect x="740.0" y="42" width="228.0" height="92" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="854.0" y="75" class="t">xray</text>
+<text x="854.0" y="94" class="s">x-ray:</text>
+<text x="854.0" y="112" class="s">the memory of the agent</text>
+<rect x="32.0" y="144" width="228.0" height="92" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="146.0" y="177" class="t">ax-system, ate-system</text>
+<text x="146.0" y="196" class="s">AX and</text>
+<text x="146.0" y="214" class="s">Agent Substrate</text>
+<rect x="268.0" y="144" width="228.0" height="92" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="382.0" y="177" class="t">shop</text>
+<text x="382.0" y="196" class="s">demo shop,</text>
+<text x="382.0" y="214" class="s">about 20 services</text>
+<rect x="504.0" y="144" width="228.0" height="92" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="618.0" y="177" class="t">monitoring</text>
+<text x="618.0" y="196" class="s">Beyla, VictoriaMetrics,</text>
+<text x="618.0" y="214" class="s">Tempo, Grafana, Phoenix</text>
+<rect x="740.0" y="144" width="228.0" height="92" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="854.0" y="177" class="t">agentgateway-system</text>
+<text x="854.0" y="196" class="s">web pages</text>
+<text x="854.0" y="214" class="s">*.localhost</text>
+<rect x="34" y="276" width="16" height="16" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="58" y="289" class="l">added in lab 5</text>
+<rect x="190" y="276" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="214" y="289" class="l">was there before</text>
+
+</svg>

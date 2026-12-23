@@ -3,7 +3,6 @@ package reasoning
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -27,7 +26,7 @@ func TestModelCanSearchLargeToolResult(t *testing.T) {
 }
 
 func TestReadStopsAtLimitAndSaysWhereToGoOn(t *testing.T) {
-	o := saved(t, 100, strings.Repeat("0123456789\n", 50))
+	o := saved(100, strings.Repeat("0123456789\n", 50))
 	got, err := o.read(readArgs{ResultID: 1, FromLine: 3})
 	if err != nil || !strings.HasPrefix(got, "3: ") || !strings.HasSuffix(got, "go on with from_line 7.") {
 		t.Errorf("got %q, %v", got, err)
@@ -35,7 +34,7 @@ func TestReadStopsAtLimitAndSaysWhereToGoOn(t *testing.T) {
 }
 
 func TestMatchInLongLineIsShown(t *testing.T) {
-	o := saved(t, 16_000, strings.Repeat("x", 5000)+"needle"+strings.Repeat("x", 5000))
+	o := saved(16_000, strings.Repeat("x", 5000)+"needle"+strings.Repeat("x", 5000))
 	got, err := o.read(readArgs{ResultID: 1, Pattern: "needle"})
 	if err != nil || !strings.Contains(got, "needle") || len(got) > 500 {
 		t.Errorf("got %d bytes, %v, want the part with the match", len(got), err)
@@ -43,7 +42,7 @@ func TestMatchInLongLineIsShown(t *testing.T) {
 }
 
 func TestUnknownResultIsAnError(t *testing.T) {
-	if _, err := saved(t, 100, "text").read(readArgs{ResultID: 2}); err == nil {
+	if _, err := saved(100, "text").read(readArgs{ResultID: 2}); err == nil {
 		t.Error("got no error")
 	}
 }
@@ -100,23 +99,9 @@ func TestEndlessSearchesStop(t *testing.T) {
 	}
 }
 
-func TestSavedResultsAreDeleted(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
-	requestAfter(t, `{"context":"a"}`)
-	if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
-		t.Errorf("got %v, %v, want an empty folder", left, err)
-	}
-}
-
 // saved returns an offloaded with text as result 1.
-func saved(t *testing.T, limit int, text string) *offloaded {
-	t.Helper()
-	o := &offloaded{limit: limit, dir: t.TempDir()}
-	if err := os.WriteFile(o.path(1), []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return o
+func saved(limit int, text string) *offloaded {
+	return &offloaded{limit: limit, saved: []string{text}}
 }
 
 // requestAfter returns the last request to the model after it called a tool that

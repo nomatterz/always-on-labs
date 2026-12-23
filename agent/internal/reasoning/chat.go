@@ -3,6 +3,7 @@ package reasoning
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
 )
@@ -26,7 +27,7 @@ func (r Reasoner) For(clusters []string) *Reasoner {
 func (r *Reasoner) Answer(ctx context.Context, rec *store.Record, messages []string, progress func(text, toolCall string)) (store.Finding, error) {
 	input, session := "Clusters: "+strings.Join(r.clusters, ", "), "general"
 	if rec != nil {
-		summary, err := rec.Summary()
+		summary, err := rec.Summary(time.Now())
 		if err != nil {
 			return store.Finding{}, err
 		}

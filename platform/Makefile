@@ -4,12 +4,12 @@ HELM    := helm --kube-context kind-$(CLUSTER) upgrade --install
 AX      := $(HOME)/.ax/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help all tools axtools up cache registry gateway deploy xray ax sample studio token certs map load flag shop pause resume status stop start down
+.PHONY: help all tools axtools up cache registry gateway deploy xray ax temporal sample studio token certs map load flag shop pause resume status stop start down
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / {printf "%-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-all: up gateway deploy xray ax shop ## Create the cluster and everything in it
+all: up gateway deploy xray ax temporal shop ## Create the cluster and everything in it
 
 tools: axtools ## Install kind, kubectl, Helm, Docker CLI and colima and Go (Homebrew), ax and AX Studio
 	brew install kind kubernetes-cli helm docker colima go
@@ -64,6 +64,10 @@ ax: ## Deploy Agent Substrate and AX, which run tasks in sandboxes
 	$(KUBECTL) -n otel-system delete deployment,service jaeger prometheus --ignore-not-found # we have Tempo and VictoriaMetrics
 	$(KUBECTL) -n otel-system rollout restart deployment/opentelemetry-collector
 	$(KUBECTL) -n otel-system rollout status deployment/opentelemetry-collector --timeout 2m
+
+temporal: ## Deploy Temporal, which keeps workflows across restarts
+	$(KUBECTL) apply -f temporal.yaml
+	$(KUBECTL) -n temporal rollout status deployment/temporal --timeout 5m
 
 sample: ## Start a sample sandbox in AX, look inside, and suspend it
 	$(AX)/ax --context kind-$(CLUSTER) get task sample >/dev/null 2>&1 || $(AX)/ax --context kind-$(CLUSTER) apply -f sample.yaml

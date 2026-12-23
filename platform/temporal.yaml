@@ -1,0 +1,105 @@
+# Temporal keeps workflows, which go on after a restart of the program that runs them.
+# This is its development server: one pod, SQLite on a volume, no login. Only for a local cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: temporal
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: temporal
+  namespace: temporal
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal
+  namespace: temporal
+spec:
+  strategy: {type: Recreate} # its database allows only one at a time
+  selector:
+    matchLabels: {app: temporal}
+  template:
+    metadata:
+      labels: {app: temporal}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false # else TEMPORAL_PORT is set to an address
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: temporal
+          image: temporalio/temporal:1.10.2
+          args: [server, start-dev, --ip=0.0.0.0, --ui-ip=0.0.0.0, --db-filename=/data/temporal.db, --log-level=warn]
+          ports:
+            - {name: grpc, containerPort: 7233}
+            - {name: http, containerPort: 8233} # the page
+          readinessProbe:
+            initialDelaySeconds: 10 # a failed probe is a Warning, which the agent would triage
+            tcpSocket: {port: grpc}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: temporal}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal
+  namespace: temporal
+spec:
+  selector: {app: temporal}
+  ports:
+    - {name: grpc, port: 7233, targetPort: grpc}
+    - {name: http, port: 8233, targetPort: http}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: temporal
+  namespace: temporal
+spec:
+  parentRefs: [{name: web, namespace: agentgateway-system}]
+  hostnames: [temporal.localhost]
+  rules:
+    - backendRefs: [{name: temporal, port: 8233}]
+---
+# It has no login, so only the agent and the gateway of the web pages reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: temporal
+  namespace: temporal
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: triage}
+          podSelector:
+            matchLabels: {app: triage-agent}
+        - namespaceSelector: # the sandboxes of AX, whose own rules say who may
+            matchLabels: {kubernetes.io/metadata.name: ate-system}
+          podSelector:
+            matchLabels: {app: atenet-egress}
+      ports: [{port: grpc}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: agentgateway-system}
+      ports: [{port: http}]
