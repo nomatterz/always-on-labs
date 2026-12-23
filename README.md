@@ -2,48 +2,38 @@
 
 An always-on agent that watches Kubernetes clusters, decides which warnings matter, and finds the cause of the serious ones. You see the results on a web page and can ask it questions. It explains problems and suggests fixes, but never changes the cluster.
 
-This repo is the work for the certificate labs 2, 4 and 5 of the course on always-on agents. All labs build on the same agent, written in Go.
+This repo is the work for the labs of the course on always-on agents. All of them build on the same agent, written in Go.
 
 ## The labs, for review
 
-| Lab | State | Start here |
-|---|---|---|
-| **Lab 2:** own agent, with Kubernetes and GitHub MCP | Done | [lab-2/README.md](lab-2/README.md) |
-| **Lab on x-ray:** remote memory | Done | [lab-4/README.md, part 1](lab-4/README.md#1-the-agent-as-a-pod-with-its-memory-in-x-ray) |
-| **Lab 4:** agent in the cluster, AX and sandboxes | Done; MAX partly | [lab-4/README.md, parts 2 and 3](lab-4/README.md#2-a-sample-sandbox-in-ax) |
-| **Lab 5** | Open, due Dec 24, 2026 | |
+Each row is a requirement from the lab texts, with its number there.
 
-### Lab 2
+| Task | Requirement | State and result | Where to find it |
+|---|---|---|---|
+| **Lab 2** | | **Done** | [lab-2](lab-2/README.md) |
+| 1 | Set up an environment, and build an agent or start the ready one | ✅ Our own agent in Go, on a local cluster | [Agent](lab-2/README.md), [cluster](platform/README.md) |
+| 2 | Add the Kubernetes and GitHub MCP servers | ✅ Both run in the cluster, with read-only tools | [kubernetes-mcp.yaml](lab-2/deploy/kubernetes-mcp.yaml), [github-mcp.yaml](lab-2/deploy/github-mcp.yaml) |
+| 2 | The igi task: find the correct image version of Substrate's `atecontroller` | ✅ The agent found it: `v1.0.2` was never released, use `v1.0.1` or `v1.1.0` | [Screenshot](#the-answer-to-the-igi-task), [how to repeat it](lab-2/README.md#the-lab-task-find-the-correct-image-version) |
+| **Memory with x-ray,** the lab before lab 4 | | **Done** | [lab-4, part 1](lab-4/README.md#1-the-agent-as-a-pod-with-its-memory-in-x-ray) |
+| 1 | Run it on Codespaces or own infrastructure | ✅ x-ray runs in our cluster | [xray.yaml](platform/xray.yaml) |
+| 2 | Auth for x-ray in multi-tenant mode, with two MCP calls | ✅ `tenant_create` and `agent_create` | [xray-agent.sh](platform/xray-agent.sh) |
+| 3 | Connect an agent to the remote memory, with two parameters | ✅ `XRAY_MCP_URL` and `XRAY_TOKEN` | [agent-xray.yaml](lab-4/agent-xray.yaml) |
+| 4 | Try to remember, analyze and forget | ✅ All three. The agent also saves facts about each problem by itself, and uses them in the next investigation | [Steps](lab-4/README.md#remember-analyze-forget), [code](lab-2/internal/memory) |
+| 5 | Compare with another memory tool, if one is in use | ➖ Does not apply: the agent had no memory before | |
+| **Lab 4** | | **Done, MAX partly** | [lab-4](lab-4/README.md) |
+| 1 | Run in abox, and fix the agent's access to x-ray and the Kubernetes and GitHub MCP servers | ✅ The agent uses all three, from its pod and from a sandbox. We use our own cluster instead of abox | [Try it](lab-4/README.md#remember-analyze-forget), [rules of the sandbox](lab-4/task.yaml) |
+| 2 | Get to know AX and AX Studio | ✅ Both installed and used | [Part 2](lab-4/README.md#2-a-sample-sandbox-in-ax) |
+| 3 | Start a sample sandbox, and see what AX can do | ✅ Started, looked inside, suspended and resumed | [Part 2](lab-4/README.md#2-a-sample-sandbox-in-ax), [sample.yaml](lab-4/sample.yaml) |
+| MAX | The agent manages actors | ✅ Its reasoning part is an AX task, which it wakes for work and suspends after a minute without | [Part 3](lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps), [code](lab-2/internal/jobs) |
+| MAX | The agent schedules tasks: "cluster report in 5 min" | ❌ Not on request. While there are problems, it sums up the health of the cluster every 30 minutes | [ADR 6](docs/adr/0006-two-stage-model-pipeline.md#reflection-loop) |
+| Optional | Codelab on Agent Substrate | ➖ Not part of this repo | |
+| **Lab 5** | | **Open** | |
 
-| Task | What we did | Where |
-|---|---|---|
-| Own environment and agent | A local cluster, and our own agent instead of the ready one | [platform](platform/README.md), [lab-2](lab-2/README.md) |
-| Add the Kubernetes and GitHub MCP servers | Both run in the cluster, with read-only tools | [kubernetes-mcp.yaml](lab-2/deploy/kubernetes-mcp.yaml), [github-mcp.yaml](lab-2/deploy/github-mcp.yaml) |
-| The igi task: find the correct image version of `atecontroller` | Solved by the agent: `v1.0.2` was never released, use `v1.0.1` or `v1.1.0` | [How to repeat it](lab-2/README.md#the-lab-task-find-the-correct-image-version) |
+### The answer to the igi task
 
-The answer of the agent on its web page, with the GitHub calls that led to it:
+The agent's web page, with the GitHub calls that led to the answer:
 
 ![The finding for ate-controller: version v1.0.2 was never released, use v1.0.1 or v1.1.0](docs/images/finding.jpg)
-
-### Lab on x-ray
-
-| Task | What we did | Where |
-|---|---|---|
-| Run it on own infrastructure | x-ray runs in our cluster | [platform](platform/README.md) |
-| Auth for x-ray in multi-tenant mode | The two MCP calls, `tenant_create` and `agent_create` | [xray-agent.sh](platform/xray-agent.sh) |
-| Connect the agent to the remote memory | The two parameters, `XRAY_MCP_URL` and `XRAY_TOKEN` | [agent-xray.yaml](lab-4/agent-xray.yaml) |
-| Try to remember, analyze and forget | `make remember`, a question in the chat, `make forget` | [Steps](lab-4/README.md#remember-analyze-forget) |
-| Beyond the task | The agent saves facts about each problem by itself, and starts the next investigation with them | [ADR 20](docs/adr/0020-memory-in-x-ray.md) |
-
-### Lab 4
-
-| Task | What we did | Where |
-|---|---|---|
-| Access of the agent to x-ray and the Kubernetes and GitHub MCP servers | It works from the pod and from the sandbox. We use our own cluster instead of abox | [Part 1](lab-4/README.md#1-the-agent-as-a-pod-with-its-memory-in-x-ray), [task.yaml](lab-4/task.yaml) |
-| AX and AX Studio | Both installed; AX Studio opens with `make -C platform studio` | [Part 2](lab-4/README.md#2-a-sample-sandbox-in-ax) |
-| A sample sandbox | Started, looked inside, suspended and resumed | [sample.yaml](lab-4/sample.yaml) |
-| MAX: manage actors | Done. The reasoning part of the agent is an AX task: the agent wakes it for work, and suspends it after a minute without | [Part 3](lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps), [code](lab-2/internal/jobs) |
-| MAX: schedule tasks, "cluster report in 5 min" | Not on request. The agent sums up the health of the cluster every 30 minutes while there are problems (`--reflection-interval`) | [ADR 6](docs/adr/0006-two-stage-model-pipeline.md#reflection-loop) |
 
 ### Questions you may have
 
