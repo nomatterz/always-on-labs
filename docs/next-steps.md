@@ -19,7 +19,7 @@ These are why the agent is built as it is. They do not depend on Kubernetes.
 | Something cheap runs always, something expensive only when needed | Most signals are harmless, and a reasoning model for each is slow and costly | [ADR 6](adr/0006-two-stage-model-pipeline.md) |
 | React to events instead of asking all the time | It is faster, and costs nothing while all is well | [ADR 2](adr/0002-event-trigger.md) |
 | Code sets the severity, models only answer narrow questions | Rules can be tested and explained. Narrow questions got more right than one broad one | [ADR 6](adr/0006-two-stage-model-pipeline.md) |
-| Investigation and reflection are separate | One finds the cause of one problem, the other sees what many have in common. They need different tools, models and timing | [ADR 6](adr/0006-two-stage-model-pipeline.md), [ADR 11](adr/0011-lab-4-in-cluster-and-ax.md) |
+| Watcher, investigator and reflection loop each have one job | The watcher filters, the investigator finds the cause of one problem, the reflection loop sees what many have in common. They need different tools, models and timing, and react to events instead of calling each other | [ADR 6](adr/0006-two-stage-model-pipeline.md), [ADR 11](adr/0011-lab-4-in-cluster-and-ax.md) |
 | The memory keeps facts and patterns, never causes | A wrong cause would mislead the next investigation. A pattern names its issues, so it can be checked | [ADR 20](adr/0020-memory-in-x-ray.md) |
 | Models propose, code checks | A model once wanted to drop the facts of all 20 issues at once. Code refused | [ADR 20](adr/0020-memory-in-x-ray.md) |
 | Relations are measured, never guessed | How bad a problem is depends on who needs the service | [ADR 14](adr/0014-service-map.md) |
@@ -35,9 +35,9 @@ So far we have single examples, not measurements. **The first step is a fixed se
 | Do patterns help, or do they mislead? | They come from a model, and an investigation reads them first | Same failures with facts only, with patterns only, and with both. Add a wrong pattern on purpose |
 | Which model for reflection? | The light `gemini-3.5-flash-lite` wrote "fails repeatedly". `gemini-4-hydrogen` saw that three services failed right after a wrong image. That was one pass each | Same past issues, several models, several passes. A person rates the patterns |
 | Which model for investigations? | They run more often, so the price matters more | Same failures: right causes for the money |
-| How often to reflect? | Every 3 hours was chosen to fit into 20 free calls a day, not because it is best. One pass used 2 calls, 33,500 input and 6,800 output tokens, about $0.10 if paid | Compare 30 minutes, 3 hours and once a day: new patterns per pass, and how long problems of medium severity wait |
+| How often to reflect? | Every 3 hours was chosen to fit into 20 free calls a day, not because it is best. One pass used 2 calls, 33,500 input and 6,800 output tokens, about $0.10 if paid | Compare 30 minutes, 3 hours and once a day: new patterns per pass, and how old the headline gets |
 | Are 12 hours the right protection for facts? | It is a guess. Too short loses details, too long makes each pass more expensive | Look at dropped facts after a few weeks: did a later investigation miss them? |
-| How often is the decision model wrong? | What it dismisses is not saved, so nobody notices a wrong "harmless" | Save a sample of what it dismisses, and let a person check it |
+| How often is the decision model wrong? | What it rates low is only shown for an hour and listed for 12, so a wrong "harmless" is easy to miss | Save a sample of what it rates low, and let a person check it |
 | How much context is enough? | An investigation gets 5 earlier issues, and the last day of the services it calls. More costs more, and can distract | Vary both, and compare causes and tokens |
 
 ## Questions to decide
@@ -54,10 +54,15 @@ So far we have single examples, not measurements. **The first step is a fixed se
 **Reflection**
 
 - It wakes by the clock. Should it wake after a number of new issues instead? That saves calls in quiet times.
-- Without it, only problems of high severity are investigated. What should happen if its model is not available: a second model, or simple rules?
+- What should happen if its model is not available: a second model, or simple rules for the headline?
+
+**Telling people**
+
+- The agent only shows what it found. How should it reach someone who does not have the page open: a chat message, a page to whoever is on call? Only for high severity, or also for a medium one that lasts or keeps coming back? Too many messages are ignored.
 
 **Investigations**
 
+- Medium severity waits for a person. If people click "Investigate" for most of them, the rules for high severity are too narrow.
 - Several at the same time: AX can run several tasks, but our code hands out one at a time, and the limit of 10 model calls a minute allows about 3 investigations a minute. Raise that limit first.
 - Should the agent ever fix something itself? Today it cannot. A first step could be to propose a pull request that a person merges.
 

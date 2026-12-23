@@ -1,6 +1,7 @@
-// Package reasoning investigates records with a reasoning model and read-only
-// Kubernetes, GitHub, Tempo and x-ray tools. It is the only package that knows ADK: to replace
-// it, rewrite this package and keep New, Investigate, Answer, Talk and Reflect.
+// Package reasoning does all that needs a reasoning model: investigations and chat with
+// read-only tools, reflections with tools for the memory, and spoken conversations. It is the
+// only package that knows ADK: to replace it, rewrite this package and keep New, Investigate,
+// Answer, Talk and Reflect.
 package reasoning
 
 import (

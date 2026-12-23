@@ -471,6 +471,34 @@ func TestOnlyListedIssuesCanBeRead(t *testing.T) {
 	}
 }
 
+func TestLowIssueIsForTheReflectionOnly(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	m.saveLow(t.Context(), []store.Issue{quiet("db-0", time.Now())})
+	m = restarted(m)
+	page := listed(t, m)
+	if in := reflectAgain(t, m, store.Reflection{}); len(in.Past) != 1 || in.Past[0].Severity != "low" || len(page) != 0 {
+		t.Errorf("the reflection got %+v, the page got %+v", in.Past, page)
+	}
+}
+
+func TestOldLowIssueIsForgotten(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	m.saveLow(t.Context(), []store.Issue{quiet("db-0", monday)})
+	if got := len(m.entries["a"]); got != 0 {
+		t.Errorf("got %d issues, want none", got)
+	}
+}
+
+func TestIssueThatNeededAttentionStaysSo(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", time.Now())
+	save(m, i)
+	m.saveLow(t.Context(), []store.Issue{i})
+	if got := listed(t, m); len(got) != 1 {
+		t.Errorf("got %+v, want the issue", got)
+	}
+}
+
 func listed(t *testing.T, m *Memory) []Entry {
 	t.Helper()
 	if err := m.loadList(t.Context(), "a"); err != nil {

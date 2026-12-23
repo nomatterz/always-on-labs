@@ -9,21 +9,12 @@ import (
 
 // Reflection is what the reasoning model concludes from all warnings and past issues together.
 type Reflection struct {
-	Headline  string // what matters most now
-	Resources []int  // that the headline is about, as indexes among the issues
-	FirstStep string // for the engineer, empty if there is nothing to do
-	Opinions  []Opinion
+	Headline  string    // what matters most now
+	Resources []int     // that the headline is about, as indexes among the issues
+	FirstStep string    // for the engineer, empty if there is nothing to do
 	Patterns  []Pattern // new and changed ones
 	Remove    []string  // keys of patterns
 	Drop      []string  // ids of past issues whose facts are not worth keeping
-}
-
-// Opinion says what to do about a resource that was not investigated. The model submits it as
-// JSON, so the tags are part of its prompt.
-type Opinion struct {
-	ID          int    `json:"id" jsonschema:"id of the resource in the input"` // its index among the issues
-	Reason      string `json:"reason" jsonschema:"one sentence"`
-	Investigate bool   `json:"investigate"`
 }
 
 // Health is the result of the last reflection.
@@ -44,7 +35,7 @@ type Health struct {
 func Fingerprint(issues []Issue) string {
 	var lines []string
 	for _, i := range issues {
-		lines = append(lines, fmt.Sprint(i.Cluster, "/", i.Namespace, "/", i.Kind, "/", i.Name, i.Severity, i.Reasons, i.Attention, i.Waiting))
+		lines = append(lines, fmt.Sprint(i.Cluster, "/", i.Namespace, "/", i.Kind, "/", i.Name, i.Severity, i.Reasons))
 	}
 	slices.Sort(lines)
 	return strings.Join(lines, "\n")
@@ -52,7 +43,7 @@ func Fingerprint(issues []Issue) string {
 
 // Health returns the result of the last reflection, and whether it is outdated.
 func (s *Store) Health() Health {
-	now := Fingerprint(s.ToReflect())
+	now := Fingerprint(s.OpenIssues())
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := s.health
@@ -61,9 +52,8 @@ func (s *Store) Health() Health {
 	return h
 }
 
-// SetReflection stores a reflection on issues. It returns the groups that it
-// wants to have investigated.
-func (s *Store) SetReflection(issues []Issue, result Reflection) []Resource {
+// SetReflection stores a reflection on issues, and when the next one is planned.
+func (s *Store) SetReflection(issues []Issue, result Reflection, next time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.health = Health{Headline: result.Headline, FirstStep: result.FirstStep, At: time.Now(), about: Fingerprint(issues), Patterns: s.health.Patterns}
@@ -75,34 +65,7 @@ func (s *Store) SetReflection(issues []Issue, result Reflection) []Resource {
 			}
 		}
 	}
-	s.passes = append(s.recentPasses(), time.Now())
-	var chosen []Resource
-	for _, o := range result.Opinions {
-		if o.ID < 0 || o.ID >= len(issues) || !issues[o.ID].Waiting {
-			continue // the model made it up
-		}
-		i := issues[o.ID]
-		group := Resource{i.Cluster, i.Namespace, i.Kind, i.Name}.Group()
-		known := slices.Contains(chosen, group) // the model can repeat itself
-		investigate := o.Investigate && (known || len(chosen) < s.MaxInvestigations)
-		for res, r := range s.records {
-			if res.Group() != group || r.Verdict == nil || r.Verdict.Attention != i.Attention || !r.uninvestigated() {
-				continue
-			}
-			r.Reflection = o.Reason
-			if investigate {
-				v := *r.Verdict // records already handed out must not change
-				r.Overruled = r.Overruled || !v.Attention
-				v.Attention, r.chosen, r.Chosen = true, true, true
-				r.Verdict = &v
-			}
-			s.records[res] = r
-		}
-		if investigate && !known {
-			chosen = append(chosen, group)
-		}
-	}
-	return chosen
+	s.passes, s.next = append(s.recentPasses(), time.Now()), next
 }
 
 // Reflections says when the reflection loop ran.
@@ -113,15 +76,15 @@ type Reflections struct {
 
 // Reflections returns when the reflection loop ran.
 func (s *Store) Reflections() Reflections {
-	waiting := len(s.ToReflect()) > 0
+	open := len(s.OpenIssues()) > 0
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	passes := s.recentPasses()
 	r := Reflections{Runs: len(passes)}
 	if len(passes) > 0 {
 		r.Last = passes[len(passes)-1]
-		if waiting {
-			r.Next = r.Last.Add(s.ReflectionInterval)
+		if open {
+			r.Next = s.next
 		}
 	}
 	return r

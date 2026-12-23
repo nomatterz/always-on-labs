@@ -18,6 +18,9 @@ import (
 
 var pod = store.Resource{Cluster: "a", Namespace: "default", Kind: "Pod", Name: "web"}
 
+// critical makes ongoing problems of pod severe.
+var critical = decision.Rules{CriticalNamespaces: []string{pod.Namespace}, FailingPods: 5}
+
 type modelFunc func(context.Context, string) (decision.Answers, error)
 
 func (f modelFunc) Decide(ctx context.Context, input string) (decision.Answers, error) {
@@ -70,17 +73,16 @@ func TestLateDecisionReplacesAssumption(t *testing.T) {
 
 func TestDecisionOnDroppedRecordIsIgnored(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		records, queue, flagged := store.New(time.Hour), NewQueue(time.Second), NewQueue(time.Second)
-		defer flagged.ShutDown()
+		records, queue := store.New(time.Hour), newQueue(time.Second)
 		records.Add(pod, store.Warning{Reason: "BackOff", Count: 1, LastSeen: time.Now()})
 		time.Sleep(2 * time.Hour)
 		queue.Add(pod)
 		ctx, cancel := context.WithCancel(t.Context())
-		Decide(ctx, queue, flagged, records, modelFunc(func(context.Context, string) (decision.Answers, error) {
+		Decide(ctx, queue, records, modelFunc(func(context.Context, string) (decision.Answers, error) {
 			records.Add(store.Resource{Name: "new"}, store.Warning{Reason: "BackOff", Count: 1, LastSeen: time.Now()}) // drops the old one
 			cancel()
 			return decision.Answers{}, nil
-		}), zerolog.Nop())
+		}), critical, zerolog.Nop())
 		if r := records.Get(pod); r.Count != 0 {
 			t.Errorf("got record %+v, want none", r)
 		}
@@ -123,10 +125,26 @@ func TestLaterDecisionContinuesTraceOfFirst(t *testing.T) {
 	}
 }
 
-func TestLessSevereRecordWaitsForReflection(t *testing.T) {
+func TestLessSevereRecordIsLeftToAPerson(t *testing.T) {
 	if got := findingAfter(t, decision.Answers{Harm: true}); got != nil {
 		t.Errorf("got finding %+v", got)
 	}
+}
+
+func TestRequestedRecordIsInvestigated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		records := store.New(time.Hour)
+		records.SetVerdict(records.Add(pod, store.Warning{Reason: "BackOff", Count: 1, LastSeen: time.Now()}), store.Verdict{})
+		ctx, cancel := context.WithCancel(t.Context())
+		go Investigate(ctx, NewInvestigationQueue(records), records, find, zerolog.Nop())
+		records.Request(pod)
+		time.Sleep(time.Minute)
+		cancel()
+		synctest.Wait()
+		if records.Get(pod).Finding == nil {
+			t.Error("got no finding")
+		}
+	})
 }
 
 func TestUnflaggedRecordIsNotInvestigated(t *testing.T) {
@@ -159,11 +177,11 @@ func TestFindingClearsEarlierFailure(t *testing.T) {
 
 func TestSevereProblemThatResumesIsInvestigated(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		records, queue, flagged := store.New(time.Hour), NewQueue(time.Second), NewQueue(time.Second)
-		records.Rules.CriticalNamespaces = []string{pod.Namespace}
+		records, queue := store.New(time.Hour), newQueue(time.Second)
+		investigations := NewInvestigationQueue(records)
 		ctx, cancel := context.WithCancel(t.Context())
-		go Decide(ctx, queue, flagged, records, modelFunc(flag), zerolog.Nop())
-		go Investigate(ctx, flagged, records, find, zerolog.Nop())
+		go Decide(ctx, queue, records, modelFunc(flag), critical, zerolog.Nop())
+		go Investigate(ctx, investigations, records, find, zerolog.Nop())
 		warn := func(count int, ago time.Duration) store.Record {
 			records.Add(pod, store.Warning{Reason: "BackOff", Count: count, LastSeen: time.Now().Add(-ago)})
 			queue.Add(pod)
@@ -223,27 +241,26 @@ func TestCopiesOfPodAreInvestigatedOnce(t *testing.T) {
 	}
 }
 
-// triage runs both stages for a (simulated) minute on one warning about each
+// triage runs both stages for three (simulated) minutes on one warning about each
 // of these pods in a critical namespace, or about pod if there are none. It returns the record of pod.
 func triage(t *testing.T, decide modelFunc, investigate func(context.Context, store.Record) (store.Finding, error), names ...string) store.Record {
 	t.Helper()
 	records := store.New(time.Hour)
-	records.Rules.CriticalNamespaces = []string{pod.Namespace}
 	if len(names) == 0 {
 		names = []string{pod.Name}
 	}
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
-		queue, flagged := NewQueue(time.Second), NewQueue(time.Second)
+		queue, investigations := newQueue(time.Second), NewInvestigationQueue(records)
 		for _, name := range names {
 			p := pod
 			p.Name = name
 			records.Add(p, store.Warning{Reason: "BackOff", Count: 1, LastSeen: time.Now()})
 			queue.Add(p)
 		}
-		go Decide(ctx, queue, flagged, records, decide, zerolog.Nop())
-		go Investigate(ctx, flagged, records, investigate, zerolog.Nop())
-		time.Sleep(time.Minute)
+		go Decide(ctx, queue, records, decide, critical, zerolog.Nop())
+		go Investigate(ctx, investigations, records, investigate, zerolog.Nop())
+		time.Sleep(3 * time.Minute)
 		cancel()
 		synctest.Wait()
 	})

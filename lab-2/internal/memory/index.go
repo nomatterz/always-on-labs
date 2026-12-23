@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ type Entry struct {
 	Reasons           []string  // of the warnings
 	End               string    `json:",omitempty"` // how it was over, if that is known
 	NoFacts           bool      `json:",omitempty"` // the reflection loop dropped them, only this is left
+	Low               bool      `json:"-"`          // no attention needed; only listed, and not for long
 }
 
 func (e Entry) name() string { // as issueName
@@ -37,7 +39,7 @@ const listName = "problematic-resources"
 
 var (
 	listedResource = regexp.MustCompile(`^- (\S+): \d+ issues?$`)
-	listedIssue    = regexp.MustCompile(`^  - from (.{16}) until (.{16}) UTC \(([^)]*)\)( without facts)?(?:: (.*))?$`)
+	listedIssue    = regexp.MustCompile(`^  - from (.{16}) until (.{16}) UTC \(([^)]*)\)( without facts| of low severity)?(?:: (.*))?$`)
 )
 
 // listText is the list with the entries of a cluster.
@@ -62,7 +64,9 @@ func listText(cluster string, entries []Entry) string {
 		fmt.Fprintf(&b, "- %s: %d issue%s\n", r, len(byResource[r]), plural)
 		for _, e := range byResource[r] {
 			fmt.Fprintf(&b, "  - from %s until %s UTC (%s)", e.First.Format(timeFormat), e.Last.Format(timeFormat), strings.Join(e.Reasons, ", "))
-			if e.NoFacts {
+			if e.Low {
+				b.WriteString(" of low severity")
+			} else if e.NoFacts {
 				b.WriteString(" without facts")
 			}
 			if e.End != "" {
@@ -85,7 +89,7 @@ func parseList(cluster, text string) []Entry {
 			first, err1 := time.Parse(timeFormat, found[1])
 			last, err2 := time.Parse(timeFormat, found[2])
 			if err1 == nil && err2 == nil {
-				entries = append(entries, Entry{Cluster: cluster, Resource: res, First: first, Last: last, Reasons: strings.Split(found[3], ", "), NoFacts: found[4] != "", End: found[5]})
+				entries = append(entries, Entry{Cluster: cluster, Resource: res, First: first, Last: last, Reasons: strings.Split(found[3], ", "), NoFacts: found[4] != "", Low: found[4] == " of low severity", End: found[5]})
 			}
 		}
 	}
@@ -114,15 +118,19 @@ func (m *Memory) loadList(ctx context.Context, cluster string) error {
 	return nil
 }
 
-// addToList saves the list of a cluster, which must be loaded, with an issue that is new or has changed.
-func (m *Memory) addToList(ctx context.Context, e Entry) error {
+// addToList saves the list of a cluster, which must be loaded, with issues that are new or have
+// changed. Issues of low severity are taken off once they are old.
+func (m *Memory) addToList(ctx context.Context, cluster string, changed ...Entry) error {
 	m.saving.Lock() // a slow older list must not replace a newer one
 	defer m.saving.Unlock()
 	m.mu.Lock()
-	m.entries[e.Cluster][e.name()] = e
-	entries := newestFirst(m.entries[e.Cluster])
+	for _, e := range changed {
+		m.entries[cluster][e.name()] = e
+	}
+	maps.DeleteFunc(m.entries[cluster], func(_ string, e Entry) bool { return e.Low && time.Since(e.Last) > m.protect })
+	entries := newestFirst(m.entries[cluster])
 	m.mu.Unlock()
-	return m.xray.Save(ctx, e.Cluster, listName, e.Cluster+" problematic resources", listText(e.Cluster, entries))
+	return m.xray.Save(ctx, cluster, listName, cluster+" problematic resources", listText(cluster, entries))
 }
 
 func newestFirst(byName map[string]Entry) []Entry {
@@ -140,7 +148,7 @@ func newestFirst(byName map[string]Entry) []Entry {
 // longer ago than what Kubernetes still knows after a restart.
 func (m *Memory) continued(i store.Issue) store.Issue {
 	now := entryOf(i)
-	for _, e := range m.issuesOf(i.Cluster, now.Resource) {
+	for _, e := range m.listed(func(e Entry) bool { return e.Cluster == i.Cluster && e.Resource == now.Resource }) {
 		if !e.First.After(now.Last) && !now.First.After(e.Last) {
 			i.FirstSeen = e.First // the last one is the oldest
 		}
@@ -157,27 +165,30 @@ func (m *Memory) ended(i store.Issue) bool {
 	return e.End != "" && !now.Last.After(e.Last)
 }
 
-// issuesOf returns the listed issues of a resource, the newest first.
-func (m *Memory) issuesOf(cluster, resource string) []Entry {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return slices.DeleteFunc(newestFirst(m.entries[cluster]), func(e Entry) bool { return e.Resource != resource })
-}
-
-// Earlier returns the saved issues that are not among the current ones, the newest of each
-// cluster first. It does not ask x-ray.
-func (m *Memory) Earlier(current []store.Issue) []Entry {
-	now := map[string]bool{}
-	for _, i := range current {
-		now[i.Cluster+" "+issueName(m.continued(i))] = true
-	}
+// listed returns the issues on the lists that match, the newest of each cluster first.
+func (m *Memory) listed(match func(Entry) bool) []Entry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entries := []Entry{}
 	for _, byName := range m.entries {
 		entries = append(entries, newestFirst(byName)...)
 	}
-	return slices.DeleteFunc(entries, func(e Entry) bool { return now[e.Cluster+" "+e.name()] })
+	return slices.DeleteFunc(entries, func(e Entry) bool { return !match(e) })
+}
+
+// issuesOf returns the listed issues of a resource that needed attention, the newest first.
+func (m *Memory) issuesOf(cluster, resource string) []Entry {
+	return m.listed(func(e Entry) bool { return !e.Low && e.Cluster == cluster && e.Resource == resource })
+}
+
+// Earlier returns the saved issues that needed attention and are not among the current ones, the newest of each
+// cluster first. It does not ask x-ray.
+func (m *Memory) Earlier(current []store.Issue) []Entry {
+	now := map[string]bool{}
+	for _, i := range current {
+		now[i.Cluster+" "+issueName(m.continued(i))] = true
+	}
+	return m.listed(func(e Entry) bool { return !e.Low && !now[e.Cluster+" "+e.name()] })
 }
 
 // Facts returns all that is saved about an issue on the list.

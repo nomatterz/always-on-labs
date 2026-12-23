@@ -65,30 +65,29 @@ function toolCalls(f) {
 
 const limitNote = "Stopped at the call limit, so this can be incomplete.";
 
-const urgent = (r) => flagged(r) && r.Verdict.Severity === "high"; // investigated without the reflection loop
+const urgent = (r) => flagged(r) && r.Verdict.Severity === "high"; // investigated at once
+const investigated = (r) => r.Finding || r.Failure; // or at least tried
+const pending = (r) => !investigated(r) && (urgent(r) || r.Requested);
 
 // filters are the parts of the rows. Selecting one shows its problems. Hatched parts
 // are not done yet.
 const filters = {
   all: { name: "problems", color: "seen", test: () => true },
-  attention: { name: "need attention", color: "flagged", test: (r) => flagged(r) && !r.Overruled },
+  attention: { name: "need attention", color: "flagged", test: flagged },
   unchecked: { name: "waiting for a check", color: "idle hatched", test: (r) => !r.Verdict },
-  dismissed: { name: "no action needed", color: "idle", test: (r) => r.Verdict && (!flagged(r) || r.Overruled) },
-  chosen: { name: "chosen to investigate", color: "checked", test: (r) => r.Chosen },
-  waiting: { name: "waiting for the next run", color: "idle hatched", test: (r) => r.Verdict && !urgent(r) && !r.Chosen && !r.Reflection && !r.Finding },
-  declined: { name: "not chosen", color: "idle", test: (r) => !urgent(r) && !r.Chosen && r.Reflection },
-  found: { name: "root cause found", color: "found", test: (r) => flagged(r) && r.Finding?.RootCause },
-  unexplained: { name: "no cause found", color: "flagged", test: (r) => flagged(r) && r.Finding && !r.Finding.RootCause },
-  failed: { name: "failed, will retry", color: "bad", test: (r) => flagged(r) && !r.Finding && r.Failure },
-  queued: { name: "waiting or running", color: "idle hatched", test: (r) => flagged(r) && !r.Finding && !r.Failure && (urgent(r) || r.Chosen) },
+  dismissed: { name: "no action needed", color: "idle", test: (r) => r.Verdict && !flagged(r) },
+  found: { name: "root cause found", color: "found", test: (r) => r.Finding?.RootCause },
+  unexplained: { name: "no cause found", color: "flagged", test: (r) => r.Finding && !r.Finding.RootCause },
+  failed: { name: "failed, will retry", color: "bad", test: (r) => !r.Finding && r.Failure },
+  queued: { name: "waiting or running", color: "idle hatched", test: pending },
+  yours: { name: "left to you", color: "idle", test: (r) => flagged(r) && !investigated(r) && !pending(r) },
 };
 // The parts of a row. A problem is in the first one that fits any of its resources.
 const rows = {
   decisions: ["attention", "unchecked", "dismissed"],
-  reflections: ["chosen", "waiting", "declined"],
-  investigations: ["found", "unexplained", "failed", "queued"],
+  investigations: ["found", "unexplained", "failed", "queued", "yours"],
 };
-const outcomes = [...rows.investigations, "unchecked", "waiting", "declined", "dismissed"]; // what the table says about a problem
+const outcomes = [...rows.investigations, "unchecked", "dismissed"]; // what the table says about a problem
 
 // recent returns the resources with a warning within the history.
 const recent = () => issues.filter((r) => warningsSince(r, seconds() - history) > 0);
@@ -125,7 +124,7 @@ function activityRow(who, number, unit, segments, parts, ...notes) {
   bar.setAttribute("aria-hidden", "true"); // the parts say the same
   return el("section", "step",
     el("div", "", el("h2", "", who), el("strong", "number", number.toLocaleString()), " " + unit),
-    el("div", "", bar, el("p", "muted", ...notes)),
+    el("div", "", segments.length ? bar : "", el("p", "muted", ...notes)),
     el("div", "parts", ...parts));
 }
 
@@ -145,19 +144,16 @@ function activity(events) {
     size: g.members.reduce((sum, r) => sum + warningsSince(r, seconds() - history), 0) })).sort((a, b) => b.size - a.size);
   const noisy = all.length > 50 ? [{ size: 1, color: "seen", title: "" }] // more would be too thin to see
     : all.map(({ name, size }) => ({ size, color: "seen", title: `${name}: ${plural(size, "event")}` }));
-  const decided = countOf("decisions"), reflected = countOf("reflections"), investigated = countOf("investigations");
+  const decided = countOf("decisions"), looked = countOf("investigations");
   const flaggedNow = problems(["attention"]).filter((g) => g.state);
   const severe = flaggedNow.filter((g) => g.members.some(urgent)).length;
-  const added = problems(["chosen"]).filter((g) => g.state && g.members.some((r) => r.Overruled)).length;
-  const investigations = problems(rows.investigations).filter((g) => g.state);
-  const byLoop = investigations.filter((g) => g.members.some((r) => r.Chosen)).length;
 
   const runs = [];
   if (reflections.Runs) runs.push("last run ", age(reflections.Last));
   else runs.push("no run in this time");
   if (health.failure) runs.push(" · the last try failed and will be repeated");
   else if (reflections.Runs && Date.parse(reflections.Next) > 0) runs.push(` · next in ${minutes(Math.max(60, Date.parse(reflections.Next) / 1000 - seconds()))}`);
-  if (added) runs.push(` · ${added} chosen although the decision model said no`);
+  if (health.patterns?.length) runs.push(` · keeps ${plural(health.patterns.length, "pattern")}`);
 
   return [
     activityRow("Watcher", events, events === 1 ? "warning event" : "warning events", noisy,
@@ -165,9 +161,9 @@ function activity(events) {
       all.length ? `on ${plural(recent().length, "resource")}${all.length > 1 ? " · one segment for each problem, the noisiest first" : ""}` : "nothing to do"),
     activityRow("Decision model", total(decided) - decided.unchecked, "checked", segments(decided), parts(decided),
       severe ? `${severe} of high severity, investigated at once` : ""),
-    activityRow("Reflection loop", reflections.Runs, reflections.Runs === 1 ? "run" : "runs", segments(reflected), parts(reflected), ...runs),
-    activityRow("Investigations", total(investigated), total(investigated) === 1 ? "problem to investigate" : "problems to investigate", segments(investigated), parts(investigated),
-      investigations.length ? `${investigations.length - byLoop} at once · ${byLoop} chosen by the reflection loop` : ""),
+    activityRow("Investigator", total(looked) - looked.yours, total(looked) - looked.yours === 1 ? "problem to investigate" : "problems to investigate", segments(looked), parts(looked),
+      looked.yours ? "high severity at once, others when you ask for it" : ""),
+    activityRow("Reflection loop", reflections.Runs, reflections.Runs === 1 ? "run" : "runs", [], [], ...runs),
   ];
 }
 
@@ -177,7 +173,6 @@ function why(r) {
   if (r.Resolved) return r.Resolution + ".";
   if (r.Failure) return r.Failure;
   if (!r.Verdict) return "Not checked yet.";
-  if (r.Reflection) return "The reflection loop says: " + r.Reflection;
   const v = r.Verdict;
   if (v.Assumed) return "The decision model has not answered yet, so this counts as an ongoing problem until it does.";
   return `The decision model says: ${v.Ongoing ? "still happening" : "not happening any more"}, `
@@ -502,7 +497,7 @@ function showOverview() {
     const shown = new Set(problems(inRow).filter((g) => filter === "all" || g.state === filter).map((g) => g.key));
     const list = problems(outcomes).filter((g) => shown.has(g.key) && g.members.some(matches));
     title = list.length === 1 && filter === "all" ? "1 problem" : `${list.length.toLocaleString()} ${filters[filter].name}`;
-    lines = sorted(list, ["unexplained", "failed", "found", "queued", "waiting", "unchecked", "declined", "dismissed"]).flatMap((g) => row(g, filters));
+    lines = sorted(list, ["unexplained", "failed", "found", "queued", "yours", "unchecked", "dismissed"]).flatMap((g) => row(g, filters));
   }
   showPatterns(words);
   showEarlier(words);
@@ -609,27 +604,36 @@ function showIssue() {
   const finding = el("section", "", el("h2", "", "Finding"));
   if (f) {
     finding.append(el("p", "prose", ...prose(f.Text || "No answer yet.")));
+    if (f.Why) finding.append(el("p", "note", `Investigated because ${f.Why}.`));
     if (f.LimitReached) finding.append(el("p", "note", limitNote));
     if (f.Source !== r.Name) finding.append(el("p", "note", `Found on ${f.Source}, another copy or run with the same warnings.`));
   } else {
     finding.append(el("p", "muted", !r.Verdict ? "Waiting for the first check."
-      : r.Verdict.Attention ? (r.Verdict.Severity === "high" ? "Investigating. " : "Waits for the next pass of the reflection loop, because the severity is not high. " + (health.failure ? "The last pass failed and will be repeated. " : "")) + (r.Reflection ? "The reflection loop says: " + r.Reflection : "")
+      : pending(r) ? "Investigating."
+      : flagged(r) ? "Not investigated, because the severity is not high."
       : "Not investigated, because it does not need attention. " + why(r)));
   }
-  if (flagged(r) && f && r.Reflection) finding.append(el("p", "note", "The reflection loop says: " + r.Reflection));
   if (r.Failure) finding.append(el("p", "note", `The last try failed and will be repeated. ${r.Failure}`));
-  const look = el("button", "look", "Look into this");
+  const start = el("button", "look", "Investigate");
+  start.addEventListener("click", async () => {
+    start.disabled = true;
+    const { Cluster, Namespace, Kind, Name } = r;
+    const res = await fetch("api/investigate", { method: "POST", body: JSON.stringify({ Cluster, Namespace, Kind, Name }) }).catch(() => ({}));
+    if (!res.ok) return start.replaceWith(el("p", "note", "Could not start it. Reload the page and try again."));
+    r.Requested = true; // until the next poll says so
+    if (location.hash === id(r)) showIssue();
+  });
+  const look = el("button", "look", "Ask about this");
   look.disabled = Boolean(chat.waiting);
   look.addEventListener("click", () => {
     chat.about = r;
     location.hash = "#chat";
-    ask(`Look into ${r.Name}: what is wrong, what does it affect, and what should I do?`);
   });
   const parts = [
     el("h1", "", r.Name),
     el("p", "muted", status(r), ` · ${r.Kind} in ${r.Namespace || "cluster"} on ${r.Cluster}`),
     ...(r.Resolved ? [el("p", "note", `Resolved ${new Date(r.Resolved).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ${r.Resolution}.`)] : []),
-    look,
+    el("p", "actions", ...(r.Verdict && !investigated(r) && !pending(r) ? [start, " "] : []), look),
     finding,
     el("section", "", el("h2", "", "Warnings"), el("ul", "warnings", ...r.Warnings.map((w) =>
       el("li", "", el("strong", "", w.Reason), el("span", "muted", ` · ${times(w.Count)}, `, age(w.LastSeen)), el("div", "", w.Note))))),

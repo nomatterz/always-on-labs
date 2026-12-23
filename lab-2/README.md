@@ -8,8 +8,8 @@ An always-on agent that watches Kubernetes clusters, picks out the warnings that
 
 1. **Watch.** It receives the Warning events of the clusters and keeps one record per resource ([ADR 2](../docs/adr/0002-event-trigger.md)).
 2. **Decide.** A decision model and fixed rules set the severity. It is a system one model: made for quick, cheap decisions, not for reasoning. They also look at which services depend on the broken one ([ADR 6](../docs/adr/0006-two-stage-model-pipeline.md), [ADR 14](../docs/adr/0014-service-map.md)).
-3. **Investigate.** For high severity, a reasoning model looks for the cause at once, with read-only Kubernetes, GitHub and Tempo tools ([ADR 8](../docs/adr/0008-read-only-mcp-tools.md), [ADR 15](../docs/adr/0015-traces-for-investigations.md)).
-4. **Reflect.** From time to time the reasoning model reviews all past issues and current warnings together. It finds patterns, says what matters most now, and can ask for more investigations.
+3. **Investigate.** For high severity, a reasoning model looks for the cause at once, and for the others when you click "Investigate", with read-only Kubernetes, GitHub and Tempo tools ([ADR 8](../docs/adr/0008-read-only-mcp-tools.md), [ADR 15](../docs/adr/0015-traces-for-investigations.md)).
+4. **Reflect.** From time to time the reasoning model reviews all past and open issues together. It finds patterns, and says what matters most now.
 
 Here all of this runs in one pod. [Lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) adds a memory, and can move steps 3 and 4 and the chat into a sandbox that sleeps until there is work.
 
@@ -67,7 +67,7 @@ Run `make deploy` again after changing the code or `.env`. Then open the web pag
 make ui
 ```
 
-The chat at http://triage.localhost/#chat answers questions about the whole cluster, such as "what is broken right now?" or "what depends on payment?". The button "Look into this" on an issue opens it with that issue. "Talk" starts a spoken conversation in the same chat, with the live model of `VOICE_MODEL`, which answers from what the agent already knows. Only questions that take more, such as what is in a pod's log, go to the slower chat model. A conversation ends after `VOICE_MAX_DURATION` (10 minutes). The microphone needs Chrome or another browser that trusts `.localhost`.
+The chat at http://triage.localhost/#chat answers questions about the whole cluster, such as "what is broken right now?" or "what depends on payment?". The button "Ask about this" on an issue opens it with that issue. "Talk" starts a spoken conversation in the same chat, with the live model of `VOICE_MODEL`, which answers from what the agent already knows. Only questions that take more, such as what is in a pod's log, go to the slower chat model. A conversation ends after `VOICE_MAX_DURATION` (10 minutes). The microphone needs Chrome or another browser that trusts `.localhost`.
 
 Investigations and the chat can also count failed requests in the traces of the [platform](../platform/README.md), with the MCP server of Tempo (`--tempo-mcp-url`).
 
@@ -75,9 +75,17 @@ To see what the agent itself does, with every prompt, tool call and token count,
 
 The **map** draws each service as a dot, with arrows to what it calls. Services that belong together are close together, and failing connections and open issues stand out. Click a dot to see its callers, what it calls, call rates and issues.
 
-The page has three panes for warnings. **Activity** shows what the agent did in the last hour, with a row for each component: how many warning events the watcher caught and how many problems they are about, what the decision model said, when the reflection loop ran and what it chose, and how the investigations ended. Select a part, such as "no cause found", to list those problems with the reason. All copies of the same pod count as one problem, also those that were replaced since. **Events** lists the last 500 warning events as they came in, with what the agent did about each. **Issues** shows whether the clusters are getting better or worse: what is open now, what is new, what is resolved or went quiet, and a chart of open issues over the same hour. Once a minute, the agent asks Kubernetes about the resources of these issues. An issue is **resolved** once its resource is gone, or healthy and without warnings for 2 minutes. It stays open while the resource says that it is broken. For a resource that does not report its health, the issue goes quiet about 15 minutes after the last warning, because ongoing problems repeat theirs about every 5 minutes. A new warning opens it again.
+The page has three panes for warnings. **Activity** shows what the agent did in the last hour, with a row for each component: how many warning events the watcher caught and how many problems they are about, what the decision model said, how the investigations ended, and when the reflection loop ran. Select a part, such as "no cause found", to list those problems with the reason. All copies of the same pod count as one problem, also those that were replaced since. **Events** lists the last 500 warning events as they came in, with what the agent did about each. **Issues** shows whether the clusters are getting better or worse: what is open now, what is new, what is resolved or went quiet, and a chart of open issues over the same hour. Once a minute, the agent asks Kubernetes about the resources of these issues. An issue is **resolved** once its resource is gone, or healthy and without warnings for 2 minutes. It stays open while the resource says that it is broken. For a resource that does not report its health, the issue goes quiet about 15 minutes after the last warning, because ongoing problems repeat theirs about every 5 minutes. A new warning opens it again.
 
-Problems of **high severity are investigated at once**: ongoing ones of a node, in a critical namespace (`--critical-namespaces`, default `kube-system`), of at least 5 pods in one namespace (`--blast-radius`), or those that the decision model expects to affect users or other services, for which it gets the place of the service on the service map. The questions and rules are in [internal/decision](internal/decision). Everything else waits for the **reflection loop**, in which the reasoning model thinks about all warnings together, including those that the decision model dismissed. It decides which ones to investigate (at most 5 per pass, `--reflection-max-investigations`), says why the others can wait, and writes the summary at the top of the issues pane. With [x-ray](../lab-4/README.md) it also reviews past issues and finds patterns in them. It cannot look into the cluster: finding causes is the job of an investigation. A pass runs every 30 minutes while there is something to think about (`--reflection-interval`). A new issue of high severity does not wait for that. A pass takes a few model requests.
+Problems of **high severity are investigated at once**: ongoing ones of a node, in a critical namespace (`--critical-namespaces`), of at least 5 pods in one namespace (`--blast-radius`), or those that the decision model expects to affect users or other services, for which it gets the place of the service on the service map. The questions and rules are in [internal/decision](internal/decision). For everything else **you decide**: open the issue and click "Investigate".
+
+| Severity | Investigated | Remembered in [x-ray](../lab-4/README.md) (lab 4) |
+|---|---|---|
+| High | At once | With facts |
+| Medium: needs attention, but none of the above | When you click "Investigate" | With facts |
+| Low: no action needed | When you click "Investigate" | One line, for 12 hours |
+
+In the **reflection loop**, the reasoning model thinks about all open issues together, and writes the summary at the top of the issues pane. With x-ray it also reviews past issues and finds patterns in them. It cannot look into the cluster: finding causes is the job of an investigation. A pass runs every 30 minutes while there are open issues or new past ones (`--reflection-interval`). A new issue of high severity does not wait for that. A pass takes a few model requests.
 
 The period is one hour because Kubernetes keeps events that long by default. To change it, add `--history=6h` or similar to `args` in [deploy/agent.yaml](deploy/agent.yaml). The page has no login and only answers on localhost. `make logs` follows the logs.
 
@@ -91,7 +99,13 @@ In a second terminal, create a pod that cannot start:
 make break
 ```
 
-`broken` appears on the page within seconds, then counts as "need attention". Its severity is medium, so it waits for the next pass of the reflection loop: a minute after the agent started, or else up to 30 minutes. To start one now, restart the agent with `kubectl --context kind-lab -n triage rollout restart deployment/triage-agent`. Open it to read the finding and to ask questions about it.
+`broken` appears on the page within seconds, then counts as "need attention". It is in the namespace `default`, which [deploy/agent.yaml](deploy/agent.yaml) makes critical for this lab, so its severity is high and it is investigated at once. Open it to read the finding and to ask questions about it.
+
+To see an issue of medium severity, create such a pod in another namespace. It is only investigated once you click "Investigate":
+
+```bash
+kubectl --context kind-lab -n shop run broken --image=nginx:no-such-tag
+```
 
 The agent logs `warning recorded` lines for `broken`, with a rising `count`, then a `verdict` line with `attention` from the decision model and the `severity`, and a `finding` line from the reasoning model. The text of the finding and the tool calls are on the page, and in the logs at debug level only.
 
@@ -103,14 +117,14 @@ Agent Substrate's `atecontroller` is deployed with a version that was never rele
 make substrate
 ```
 
-Like `broken`, it is investigated in the next pass of the reflection loop. The agent should see that the version does not exist, look up the real releases on GitHub, and name one to use. The finding for `ate-controller` is on the page, with the GitHub calls under "What the agent looked at". Compare it with the [releases](https://github.com/agent-substrate/substrate/releases). The agent only recommends a version: it cannot change the deployment.
+Like `broken`, it is investigated at once. The agent should see that the version does not exist, look up the real releases on GitHub, and name one to use. The finding for `ate-controller` is on the page, with the GitHub calls under "What the agent looked at". Compare it with the [releases](https://github.com/agent-substrate/substrate/releases). The agent only recommends a version: it cannot change the deployment.
 
 ## Ask from another agent
 
 The agent is also an MCP server, at `/mcp` on the same address as the page. Its read-only tools are:
 
 - `get_issues`: what needs attention, with the findings; filtered by cluster, namespace, name, severity or state;
-- `get_events`: all recent warnings, including dismissed ones; filtered by cluster, namespace, kind, name or reason;
+- `get_events`: all recent warnings, also of low severity; filtered by cluster, namespace, kind, name or reason;
 - `get_health`: the number of open issues, what matters most and what to do first, and the patterns from the reflection loop;
 - `get_services`: which service calls which, measured from real traffic in the last 24 hours, with request and error rates;
 - `get_dependencies`: what one service depends on and what depends on it, up to 3 calls away;
@@ -176,7 +190,7 @@ Of a tool result over `--reasoning-max-tool-result` bytes (default 16000), the m
 
 ## Settings
 
-`go run ./cmd/agent -h` lists all settings. `--mode` can stay at `full` here; [lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) uses the others. Each flag can also be set by an env var of the same name in capitals, such as `REFLECTION_MAX_INVESTIGATIONS=10` for `--reflection-max-investigations`. For the agent in the cluster, put them in `.env` and run `make deploy`. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there. The only exception is `KUBECONFIG`, which works as in `kubectl`.
+`go run ./cmd/agent -h` lists all settings. `--mode` can stay at `full` here; [lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) uses the others. Each flag can also be set by an env var of the same name in capitals, such as `REASONING_MAX_TOOL_CALLS=20` for `--reasoning-max-tool-calls`. For the agent in the cluster, put them in `.env` and run `make deploy`. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there. The only exception is `KUBECONFIG`, which works as in `kubectl`.
 
 The default model, `gemini-3.5-flash-lite`, was chosen for development because of its larger free quota. The stronger `gemini-4-hydrogen` allows only 20 free requests a day (seen on 2026-12-22), and an investigation takes about 3. Copies of a pod with the same warnings share one investigation. Your limits are in [AI Studio](https://aistudio.google.com/rate-limit). The agent forgets its findings when it restarts, so every `make deploy` investigates again. When the quota is used up, the page shows the error and the agent keeps retrying. To use another model, add `--investigation-model=<name>` to `args` in [deploy/agent.yaml](deploy/agent.yaml).
 

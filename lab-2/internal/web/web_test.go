@@ -41,6 +41,20 @@ func TestPageLearnsThatThereIsNoVoice(t *testing.T) {
 	expect(t, request("GET", "/api/issues", ""), 200, `"Voice":false`)
 }
 
+func TestInvestigationIsRequested(t *testing.T) {
+	expect(t, request("POST", "/api/investigate", `{"Cluster":"a","Namespace":"default","Kind":"Pod","Name":"web"}`), 202, "")
+}
+
+func TestInvestigationOfUnknownIssueIsNotFound(t *testing.T) {
+	expect(t, request("POST", "/api/investigate", `{"Cluster":"a","Name":"other"}`), 404, "")
+}
+
+func TestOtherSitesCannotStartInvestigation(t *testing.T) {
+	req := request("POST", "/api/investigate", `{"Cluster":"a","Namespace":"default","Kind":"Pod","Name":"web"}`)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	expect(t, req, 403, "")
+}
+
 func TestChatReturnsAnswer(t *testing.T) {
 	expect(t, request("POST", "/api/chat", question), 200, "answer to why?")
 }

@@ -143,8 +143,8 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		return err
 	}
 	records := store.New(c.history)
-	records.Rules = decision.Rules{CriticalNamespaces: splitList(c.criticalNamespaces), FailingPods: c.blastRadius}
-	records.Map, records.MaxInvestigations, records.ReflectionInterval = serviceMap, c.maxInvestigations, c.reflectionInterval
+	records.Map = serviceMap
+	rules := decision.Rules{CriticalNamespaces: splitList(c.criticalNamespaces), FailingPods: c.blastRadius}
 
 	known := mcpserver.New(records, c.reasoning.Usage, serviceMap)
 	clusters := slices.Sorted(maps.Keys(clients))
@@ -195,24 +195,18 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 			return nil
 		})
 	}
-	queue := pipeline.NewQueue(time.Second)
-	flagged := pipeline.NewQueue(30 * time.Second) // investigations cost more, so retry later
-	add := func(res store.Resource, w store.Warning) store.Record {
-		r := records.Add(res, w)
-		queue.AddAfter(res, 5*time.Second) // one decision per burst of events
-		return r
-	}
+	decisions, add := pipeline.NewDecisionQueue(records)
+	investigations := pipeline.NewInvestigationQueue(records)
 	g.Go(func() error {
-		pipeline.Decide(ctx, queue, flagged, records, model, log)
+		pipeline.Decide(ctx, decisions, records, model, rules, log)
 		return nil
 	})
 	g.Go(func() error {
-		pipeline.Investigate(ctx, flagged, records, investigate, log)
+		pipeline.Investigate(ctx, investigations, records, investigate, log)
 		return nil
 	})
-
 	g.Go(func() error {
-		pipeline.Reflect(ctx, flagged, records, c.reflectionInterval, due, reflect, log)
+		pipeline.Reflect(ctx, records, c.reflectionInterval, due, reflect, log)
 		return nil
 	})
 

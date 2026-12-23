@@ -137,6 +137,18 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 		}
 		writeJSON(w, facts)
 	})
+	mux.HandleFunc("POST /api/investigate", func(w http.ResponseWriter, req *http.Request) {
+		var res store.Resource
+		if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4<<10)).Decode(&res); err != nil {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if !records.Request(res) {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
 	mux.HandleFunc("POST /api/chat", func(w http.ResponseWriter, req *http.Request) {
 		var in chatRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 256<<10)).Decode(&in); err != nil || len(in.Chat) == 0 {

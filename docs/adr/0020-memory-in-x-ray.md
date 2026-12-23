@@ -15,6 +15,7 @@ Our code saves facts in x-ray, and the reflection loop turns them into patterns.
 
 - **Issues:** when Kubernetes warned about a resource, its messages, what the status of the affected object says is wrong, why containers stopped, what the Deployment runs and ran before, which calls to and from the service failed meanwhile, and how and when it was over. Our code writes this, not a model. Root causes and suggested fixes are not saved.
 - **A list of problems:** one entry per cluster with every resource that had issues, and for each issue its time, the warning reasons and how it was over.
+- **Issues of low severity:** one line on that list, with "of low severity", and no facts, so they cost no lookups. Only the reflection loop reads them. Our code deletes the line after 12 hours, as there are many of them.
 - **Patterns:** what at least two issues have in common, such as a service that fails after each new image, with the list of these issues. The reflection loop finds them ([ADR 6](0006-two-stage-model-pipeline.md)). Code checks that the issues exist, so everyone can look up what a pattern is based on. It cannot check the wording.
 - **Services over time:** one entry per service with every service that it was ever seen to call or be called by, since when, and since when that is missing. It also counts the problems so far, by warning reason. The agent compares it with its live map ([ADR 14](0014-service-map.md)) every minute and saves only what changed. The live map says what is true now, x-ray what we learned over time.
 - **A picture of the map:** `make map` in the platform saves it as a map that x-ray can draw and follow. The agent only reads it.
@@ -41,7 +42,7 @@ We run x-ray's tenant memory server, where each agent has its own memory and tok
 
 - After a restart, open problems are investigated again.
 - The list of problems is rewritten with every change. 1000 issues are about 100 KB, which x-ray saves in half a second. With many more, it needs one list per month.
-- The decision model still chooses what counts as an issue, so what it dismisses is not saved.
+- The decision model still chooses what needs attention. Of the rest only the line is saved, so a wrong "low" loses the facts about it.
 - Warning events stay the only trigger. When one needs attention, our code looks up the affected object, of any kind. After that it only looks at this object again until the issue is over ([ADR 2](0002-event-trigger.md)).
 - The time of a change comes from the ReplicaSets that Kubernetes keeps. After a rollback the exact time is unknown. Changes of StatefulSets and DaemonSets are not shown.
 - The agent has the same read-only access as the Kubernetes MCP server: the role `view`, which excludes Secrets, and nodes. It saves only the status, images, memory limits and whether there is a readiness probe, never environment variables, which can contain secrets.

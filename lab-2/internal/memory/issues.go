@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
@@ -85,7 +86,7 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 		}
 		err := m.xray.Save(ctx, i.Cluster, name, issueTitle(resource(i)), issueText(i, s.seen[name]))
 		if err == nil {
-			err = m.addToList(ctx, entryOf(i))
+			err = m.addToList(ctx, i.Cluster, entryOf(i))
 		}
 		if err != nil {
 			m.log.Warn().Err(err).Str("issue", name).Msg("cannot save, will retry")
@@ -106,6 +107,32 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 	maps.DeleteFunc(s.warnings, func(name string, _ int) bool { return !current[name] })
 	maps.DeleteFunc(s.over, func(name string, _ int) bool { return !current[name] })
 	maps.DeleteFunc(s.before, func(name string, _ issueHead) bool { return !current[name] })
+}
+
+// saveLow lists issues of low severity, without asking Kubernetes about them, so that the
+// reflection loop can notice one that keeps coming back.
+func (m *Memory) saveLow(ctx context.Context, issues []store.Issue) {
+	changed := map[string][]Entry{}
+	for _, i := range issues {
+		if err := m.loadList(ctx, i.Cluster); err != nil {
+			m.log.Warn().Err(err).Msg("cannot read the memory, will retry")
+			continue
+		}
+		e := entryOf(m.continued(i))
+		e.Low, e.End = true, ""
+		m.mu.Lock()
+		old, known := m.entries[i.Cluster][e.name()]
+		m.mu.Unlock()
+		if known && (!old.Low || slices.Equal(old.Reasons, e.Reasons) && e.Last.Sub(old.Last) < 15*time.Minute) {
+			continue // it needed attention before, or there is hardly anything new
+		}
+		changed[i.Cluster] = append(changed[i.Cluster], e)
+	}
+	for cluster, entries := range changed {
+		if err := m.addToList(ctx, cluster, entries...); err != nil {
+			m.log.Warn().Err(err).Msg("cannot save the issues of low severity")
+		}
+	}
 }
 
 // issueHead is what Kubernetes warned about, as issueText writes it.

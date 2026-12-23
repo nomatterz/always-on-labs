@@ -1,4 +1,5 @@
-// Package store keeps one record per Kubernetes resource that has warnings.
+// Package store keeps one record per Kubernetes resource that has warnings, and tells who
+// registered that an issue changed. It has no rules about what to do with them: those are in pipeline.
 package store
 
 import (
@@ -29,17 +30,17 @@ const maxEvents = 500
 type Store struct {
 	// Read-only once in use.
 	History time.Duration
-	Rules   decision.Rules
 	Map     *servicemap.Map // can be nil
-
-	MaxInvestigations  int           // that one reflection can start
-	ReflectionInterval time.Duration // for Reflections
+	// OnChange is told about the group of an issue that is new, was judged again or changed its
+	// severity, or that a person wants investigated. It must return at once and not call the store.
+	OnChange func(group Resource)
 
 	mu      sync.Mutex
 	records map[Resource]Record
 	events  []Event // the last ones, in the order of arrival
 	health  Health
 	passes  []time.Time // of the reflection loop within the history
+	next    time.Time   // of them
 }
 
 // margin is kept on top of the history, because it takes up to 20 minutes of
@@ -48,7 +49,7 @@ const margin = 20 * time.Minute
 
 // New returns a store that drops a record once it had no warning for history.
 func New(history time.Duration) *Store {
-	return &Store{History: history, Rules: decision.Rules{FailingPods: 5}, MaxInvestigations: 5, records: make(map[Resource]Record)}
+	return &Store{History: history, records: make(map[Resource]Record)}
 }
 
 // Add merges w into the record of res and returns the result.
@@ -167,21 +168,31 @@ func (s *Store) List() []Record {
 }
 
 // SetVerdict stores the verdict on decided, which may since have been updated.
-// It returns the groups in the same namespace to investigate now, because one
-// more failing pod can raise the severity of the others.
-func (s *Store) SetVerdict(decided Record, v Verdict) []Resource {
+func (s *Store) SetVerdict(decided Record, v Verdict) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.records[decided.Resource]
 	if !ok {
-		return nil // dropped in the meantime
+		return // dropped in the meantime
 	}
-	v.Attention = v.Attention || r.Overruled
-	// Failure rates lag, so a second opinion on the same problem can look better than it is.
-	v.Critical = v.Critical || r.Verdict != nil && r.Verdict.Critical && r.failing()
-	r.Verdict, r.decidedCount, r.decidedReasons = &v, decided.Count, len(decided.Warnings)
+	r.Verdict, r.DecidedCount, r.DecidedReasons = &v, decided.Count, len(decided.Warnings)
 	s.records[decided.Resource] = r
-	return s.rate(decided.Cluster, decided.Namespace)
+	s.changed(decided.Resource)
+}
+
+// SetSeverity changes the severity of res, which has a verdict.
+func (s *Store) SetSeverity(res Resource, severity decision.Severity, because string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.records[res]
+	if !ok || r.Verdict == nil || r.Verdict.Severity == severity && r.Verdict.Because == because {
+		return
+	}
+	v := *r.Verdict // records already handed out must not change
+	v.Severity, v.Because = severity, because
+	r.Verdict = &v
+	s.records[res] = r
+	s.changed(res)
 }
 
 // SetTrace remembers the first step taken for res, unless there is one already.
@@ -194,56 +205,29 @@ func (s *Store) SetTrace(res Resource, first trace.SpanContext) {
 	}
 }
 
-// Assume treats res as an ongoing problem until the decision model answers, so
-// that the fixed rules and the reflection loop work without it. It returns the
-// groups to investigate now, and does nothing if there is a verdict already.
-func (s *Store) Assume(res Resource) []Resource {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.records[res]
-	if !ok || r.Verdict != nil {
-		return nil
+// changed tells OnChange about the issue of res. s.mu must be held.
+func (s *Store) changed(res Resource) {
+	if s.OnChange != nil {
+		s.OnChange(res.Group())
 	}
-	r.Verdict = &Verdict{Attention: true, Ongoing: true, Assumed: true}
-	s.records[res] = r
-	return s.rate(res.Cluster, res.Namespace)
 }
 
-// Rate applies the rules again to all records in the namespace of res, because a problem
-// can start again after it was quiet. It returns the groups to investigate now.
-func (s *Store) Rate(res Resource) []Resource {
+// Request asks for an investigation of res and its copies, whatever their severity. It
+// returns false if res is unknown.
+func (s *Store) Request(res Resource) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.rate(res.Cluster, res.Namespace)
-}
-
-// rate sets the severity of all records in a namespace. It returns the groups to
-// investigate now. s.mu must be held.
-func (s *Store) rate(cluster, namespace string) []Resource {
-	var records []Record
-	failing := 0
-	for _, r := range s.records {
-		if r.Cluster != cluster || r.Namespace != namespace || r.Verdict == nil {
-			continue
-		}
-		records = append(records, r)
-		if r.Kind == "Pod" && r.failing() {
-			failing++
+	if _, ok := s.records[res]; !ok {
+		return false
+	}
+	for other, r := range s.records {
+		if other.Group() == res.Group() && r.Uninvestigated() {
+			r.Requested = true
+			s.records[other] = r
 		}
 	}
-	urgent := map[Resource]bool{}
-	for _, r := range records {
-		v := *r.Verdict // records already handed out must not change
-		v.Severity, v.Because = s.Rules.Rate(decision.Problem{
-			Kind: r.Kind, Namespace: namespace, Attention: v.Attention, Failing: r.failing(), Critical: v.Critical, FailingPods: failing,
-		})
-		r.Verdict = &v
-		s.records[r.Resource] = r
-		if r.needsFinding() {
-			urgent[r.Resource.Group()] = true
-		}
-	}
-	return slices.Collect(maps.Keys(urgent))
+	s.changed(res)
+	return true
 }
 
 // Unresolved returns the records of a cluster that need attention and are not known to be over.
@@ -281,12 +265,11 @@ func (s *Store) SetResolved(res Resource, at time.Time, how string) bool {
 func (s *Store) SetFinding(investigated Record, f Finding) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f.Source, f.At = investigated.Name, time.Now()
 	r, ok := s.records[investigated.Resource]
 	if !ok {
 		return // dropped in the meantime
 	}
-	r.Finding, r.Failure, r.investigatedReasons, r.chosen = &f, "", len(investigated.Warnings), false
+	r.Finding, r.Failure, r.InvestigatedReasons, r.Requested = &f, "", len(investigated.Warnings), false
 	s.records[investigated.Resource] = r
 }
 
@@ -295,47 +278,18 @@ func (s *Store) SetFailure(group Resource, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for res, r := range s.records {
-		if res.Group() == group && r.needsFinding() {
+		if res.Group() == group && r.Uninvestigated() {
 			r.Failure = err.Error()
 			s.records[res] = r
 		}
 	}
 }
 
-// NextToInvestigate returns the record of group with the most reasons that needs a finding,
-// and of several the one with the latest warning, as the others can be gone. Flagged records
-// that another copy's recent finding covers get that finding instead, at once and whatever
-// their severity.
-func (s *Store) NextToInvestigate(group Resource) (next Record, ok bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for res, r := range s.records {
-		if res.Group() != group || r.Verdict == nil || !r.Verdict.Attention || !r.uninvestigated() {
-			continue
-		}
-		if f := s.sharedFinding(r); f != nil {
-			r.Finding, r.Failure, r.investigatedReasons, r.chosen = f, "", len(r.Warnings), false
-			s.records[res] = r
-		} else if r.needsFinding() && cmp.Or(cmp.Compare(len(r.Warnings), len(next.Warnings)), r.LastSeen().Compare(next.LastSeen())) > 0 {
-			next, ok = r, true
-		}
+// Copies returns the records of group, which are copies of the same pod or runs of the same CronJob.
+func (s *Store) Copies(group Resource) []Record {
+	copies := slices.DeleteFunc(s.List(), func(r Record) bool { return r.Resource.Group() != group })
+	for i, r := range copies {
+		copies[i] = s.withService(r)
 	}
-	return s.withService(next), ok
-}
-
-// sharedFinding returns a finding from the last hour on another copy of r that
-// had all the reasons of r, or nil. A finding without text helps nobody. s.mu must be held.
-func (s *Store) sharedFinding(r Record) *Finding {
-	for res, other := range s.records {
-		if other.Finding == nil || other.Finding.Text == "" || time.Since(other.Finding.At) > time.Hour || res.Group() != r.Resource.Group() {
-			continue
-		}
-		investigated := other.Warnings[:other.investigatedReasons]
-		if !slices.ContainsFunc(r.Warnings, func(w Warning) bool {
-			return !slices.ContainsFunc(investigated, func(i Warning) bool { return i.Reason == w.Reason })
-		}) {
-			return other.Finding
-		}
-	}
-	return nil
+	return copies
 }

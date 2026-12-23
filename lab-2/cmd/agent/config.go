@@ -36,7 +36,6 @@ type config struct {
 
 	reflectionInterval time.Duration
 	protectFacts       time.Duration
-	maxInvestigations  int
 
 	decisionProvider, decisionModel string
 	decisionBaseURL, decisionKeyEnv string // for openai
@@ -93,7 +92,6 @@ func (c *config) addFlags(flags *flag.FlagSet) {
 	flags.IntVar(&c.blastRadius, "blast-radius", 5, "this many failing pods in one namespace are of high severity")
 	flags.DurationVar(&c.reflectionInterval, "reflection-interval", 30*time.Minute, "time between two passes of the reflection loop; new issues of high severity do not wait for it")
 	flags.DurationVar(&c.protectFacts, "reflection-protect-facts", 12*time.Hour, "how long after the last warning the facts about an issue stay in x-ray; then the reflection loop makes them part of a pattern or drops them")
-	flags.IntVar(&c.maxInvestigations, "reflection-max-investigations", 5, "how many investigations one pass can start; the rest waits for the next pass")
 	flags.StringVar(&c.decisionProvider, "decision-provider", "gemini", "`provider` of the decision model: gemini (key in GEMINI_API_KEY) or openai (any endpoint with OpenAI's Decisions API)")
 	flags.StringVar(&c.decisionModel, "decision-model", "gemini-decision-1", "decision model `name`, such as gpt-6-luna for --decision-provider=openai")
 	flags.StringVar(&c.decisionBaseURL, "decision-base-url", "", "endpoint `URL` for --decision-provider=openai, such as https://api.openai.com/v1/")
@@ -162,9 +160,6 @@ func (c *config) validate() error {
 	}
 	if c.blastRadius < 1 {
 		return errors.New("--blast-radius must be at least 1")
-	}
-	if c.maxInvestigations < 0 {
-		return errors.New("--reflection-max-investigations must not be negative")
 	}
 	if c.history < 30*time.Minute { // an issue counts as open for 15 minutes after a warning
 		return errors.New("--history must be at least 30m")

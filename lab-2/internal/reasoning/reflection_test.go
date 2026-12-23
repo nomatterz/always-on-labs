@@ -10,10 +10,15 @@ import (
 )
 
 func TestReflectionIsReadFromSubmitTool(t *testing.T) {
-	got := reflect(t, []store.Issue{{Cluster: "a", Waiting: true}},
-		toolCall("submit_reflection", `{"headline":"s","opinions":[{"id":0,"reason":"It lasts.","investigate":true}]}`))
-	if want := (store.Opinion{ID: 0, Reason: "It lasts.", Investigate: true}); len(got.Opinions) != 1 || got.Opinions[0] != want {
-		t.Errorf("got %+v, want %+v", got.Opinions, want)
+	got := reflect(t, []store.Issue{{Cluster: "a"}}, toolCall("submit_reflection", `{"headline":"s","first_step":"Check the disk."}`))
+	if got.FirstStep != "Check the disk." {
+		t.Errorf("got %q", got.FirstStep)
+	}
+}
+
+func TestEmptyHeadlineIsAskedForAgain(t *testing.T) {
+	if got := reflect(t, nil, submit(""), submit("s")); got.Headline != "s" {
+		t.Errorf("got %q", got.Headline)
 	}
 }
 
@@ -33,17 +38,9 @@ func TestSevereIssueIsAddedToResources(t *testing.T) {
 
 func TestUnknownFieldInReflectionIsIgnored(t *testing.T) {
 	got := reflect(t, []store.Issue{{Cluster: "a"}},
-		toolCall("submit_reflection", `{"headline":"s","opinions":[],"remember_keys":[]}`))
+		toolCall("submit_reflection", `{"headline":"s","remember_keys":[]}`))
 	if got.Headline != "s" {
 		t.Errorf("got %q", got.Headline)
-	}
-}
-
-func TestMissingOpinionIsAskedForOnce(t *testing.T) {
-	complete := toolCall("submit_reflection", `{"headline":"s","opinions":[{"id":0,"reason":"r","investigate":false}]}`)
-	got := reflect(t, []store.Issue{{Cluster: "a", Waiting: true}}, submit("s"), complete)
-	if len(got.Opinions) != 1 {
-		t.Errorf("got %d opinions, want 1", len(got.Opinions))
 	}
 }
 
@@ -61,7 +58,7 @@ func reflect(t *testing.T, issues []store.Issue, replies ...string) store.Reflec
 }
 
 func submit(headline string) string {
-	return toolCall("submit_reflection", fmt.Sprintf(`{"headline":%q,"opinions":[]}`, headline))
+	return toolCall("submit_reflection", fmt.Sprintf(`{"headline":%q}`, headline))
 }
 
 func toolCall(name, arguments string) string {

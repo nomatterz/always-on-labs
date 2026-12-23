@@ -2,16 +2,13 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
 	"github.com/rs/zerolog"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
-	"github.com/nomatterz/always-on-labs/lab-2/internal/tracing"
 )
 
 const (
@@ -20,14 +17,13 @@ const (
 	reflectLimit = 5 * time.Minute
 )
 
-// ReflectFunc thinks about all warnings and past issues together.
+// ReflectFunc organizes the memory and says what matters most now.
 type ReflectFunc func(context.Context, store.ReflectionInput) (store.Reflection, error)
 
 // Reflect runs the reflection loop until ctx is done. A pass starts every
-// interval while there are warnings, and earlier for a new issue of high severity.
-// It also runs without warnings if due says that there are past issues to decide about; due can be nil.
-// What a pass wants investigated is queued in flagged.
-func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval time.Duration, due func() bool, reflect ReflectFunc, log zerolog.Logger) {
+// interval while there are open issues, and earlier for a new issue of high severity.
+// It also runs without them if due says that there are past issues to decide about; due can be nil.
+func Reflect(ctx context.Context, records *store.Store, interval time.Duration, due func() bool, reflect ReflectFunc, log zerolog.Logger) {
 	log = log.With().Str("component", "reflection").Logger()
 	started := time.Now()
 	var done, last string // fingerprints at the last pass and at the last tick
@@ -42,7 +38,7 @@ func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval 
 			return
 		case <-ticker.C:
 		}
-		issues := records.ToReflect()
+		issues := records.OpenIssues()
 		now := store.Fingerprint(issues)
 		if now != last {
 			if last == done {
@@ -87,32 +83,9 @@ func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval 
 			log.Warn().Err(err).Str("trigger", trigger).Dur("retry_in", delay).Msg("failed, will retry")
 			continue
 		}
-		chosen := records.SetReflection(issues, result)
-		traceOpinions(ctx, issues, result.Opinions, records)
-		for _, group := range chosen {
-			flagged.Add(group)
-		}
+		records.SetReflection(issues, result, time.Now().Add(interval))
 		done, passedAt, failures, knownHigh = now, time.Now(), 0, high
-		log.Info().Str("trigger", trigger).Int("resources", len(issues)).Int("opinions", len(result.Opinions)).
-			Int("investigate", len(chosen)).Int("patterns", len(result.Patterns)).Int("drop", len(result.Drop)).Msg("reflected")
-	}
-}
-
-// traceOpinions adds what the reflection says about each resource to the trace of that
-// resource, because the reflection itself has a trace of its own.
-func traceOpinions(ctx context.Context, issues []store.Issue, opinions []store.Opinion, records *store.Store) {
-	for _, o := range opinions {
-		if o.ID < 0 || o.ID >= len(issues) || !issues[o.ID].Waiting {
-			continue // the model made it up
-		}
-		i := issues[o.ID]
-		for _, name := range i.Resources {
-			res := store.Resource{Cluster: i.Cluster, Namespace: i.Namespace, Kind: i.Kind, Name: name}
-			if first := records.Get(res).Trace; first.IsValid() {
-				_, end := tracing.Start(trace.ContextWithRemoteSpanContext(ctx, first), tracing.Chain, "reflection", res.String(), "")
-				end(fmt.Sprintf("investigate: %t. %s", o.Investigate, o.Reason), nil)
-			}
-		}
+		log.Info().Str("trigger", trigger).Int("open_issues", len(issues)).Int("patterns", len(result.Patterns)).Int("remove", len(result.Remove)).Int("drop", len(result.Drop)).Msg("reflected")
 	}
 }
 

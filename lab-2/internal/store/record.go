@@ -21,13 +21,13 @@ type Warning struct {
 // Verdict is the decision model's opinion of a record.
 type Verdict struct {
 	Attention bool              // worth investigating
-	Severity  decision.Severity // set by the store, see rate
+	Severity  decision.Severity // what the rules make of it
 	Because   string            // why the severity is high
 
 	Ongoing, Broken, Harm bool // the answers behind Attention
 	Critical              bool // the answer that can make the severity high
 
-	Assumed bool // the decision model has not answered yet, see Assume
+	Assumed bool // the decision model has not answered yet
 }
 
 // Finding is the result of an investigation by the reasoning model.
@@ -38,23 +38,22 @@ type Finding struct {
 	LimitReached bool // stopped early, so Text can be incomplete or empty
 
 	Source string // name of the resource that was investigated, maybe another copy of the pod
+	Why    string // it was investigated
 	At     time.Time
 }
 
 // Record holds all that is known about one resource.
 type Record struct {
 	Resource
-	Group      string    // name shared by all copies of the pod or runs of the CronJob
-	Workload   string    // name shared by the pods of all its versions
-	Warnings   []Warning // one per reason
-	Count      int
-	Activity   map[int64]int // warnings per 5 minutes within the history, by Unix time
-	Verdict    *Verdict      // nil until decided
-	Reflection string        // what the reflection loop says about it while it is not investigated
-	Chosen     bool          // the reflection loop wanted it investigated, now or before
-	Overruled  bool          // and the decision model had dismissed it
-	Finding    *Finding      // nil until investigated
-	Failure    string        // why the last investigation failed, empty if it did not
+	Group     string    // name shared by all copies of the pod or runs of the CronJob
+	Workload  string    // name shared by the pods of all its versions
+	Warnings  []Warning // one per reason
+	Count     int
+	Activity  map[int64]int // warnings per 5 minutes within the history, by Unix time
+	Verdict   *Verdict      // nil until decided
+	Requested bool          // a person wants it investigated
+	Finding   *Finding      // nil until investigated
+	Failure   string        // why the last investigation failed, empty if it did not
 
 	Broken     time.Time `json:",omitzero"`  // when Kubernetes last said that the resource is broken
 	Resolved   time.Time `json:",omitzero"`  // when the problem was found to be over, zero after a new warning
@@ -62,31 +61,21 @@ type Record struct {
 
 	Trace trace.SpanContext `json:"-"` // its first step, which all later ones continue
 
-	Service *servicemap.Facts `json:",omitempty"` // its place among the services, set by Get and NextToInvestigate, nil if unknown
+	Service *servicemap.Facts `json:",omitempty"` // its place among the services, set by Get and Copies, nil if unknown
 
 	// From the memory, for an investigation.
 	Facts        []string `json:"-"` // how the pod stopped, and what its Deployment runs and ran before
 	Earlier      []string `json:"-"` // earlier issues of the workload
 	Dependencies []string `json:"-"` // recent issues of the services that it calls
 
-	since                                             time.Time // start of the issue, which can be that of an earlier copy
-	chosen                                            bool      // the reflection loop wants it investigated
-	decidedCount, decidedReasons, investigatedReasons int
+	DecidedCount, DecidedReasons int `json:"-"` // when the verdict was made
+	InvestigatedReasons          int `json:"-"` // number of warnings that the finding covers
+
+	since time.Time // start of the issue, which can be that of an earlier copy
 }
 
-// NeedsVerdict reports whether the record is new, has a new reason or has
-// doubled its count since the last verdict. Other repeats cost no model call.
-func (r Record) NeedsVerdict() bool {
-	return r.Count > 0 && r.Count >= 2*r.decidedCount || len(r.Warnings) > r.decidedReasons
-}
-
-// needsFinding reports whether to investigate the record now: it has a reason
-// that was not investigated yet, and is severe or chosen by the reflection loop.
-func (r Record) needsFinding() bool {
-	return r.uninvestigated() && r.Verdict != nil && r.Verdict.Attention && (r.Verdict.Severity == decision.High || r.chosen)
-}
-
-func (r Record) uninvestigated() bool { return len(r.Warnings) > r.investigatedReasons }
+// Uninvestigated reports whether the record has a warning reason that no investigation covered.
+func (r Record) Uninvestigated() bool { return len(r.Warnings) > r.InvestigatedReasons }
 
 // Summary describes the record to a model, with ages because models are poor at date arithmetic.
 func (r Record) Summary() (string, error) {
@@ -111,8 +100,8 @@ func (r Record) Summary() (string, error) {
 	return string(data), err
 }
 
-// failing reports whether the record has a problem that is still going on.
-func (r Record) failing() bool {
+// Failing reports whether the record has a problem that is still going on.
+func (r Record) Failing() bool {
 	return r.Verdict.Attention && r.Verdict.Ongoing && r.state() == Open
 }
 

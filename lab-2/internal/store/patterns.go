@@ -1,6 +1,10 @@
 package store
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
+)
 
 // Pattern is what several past issues have in common, as the reflection loop found it.
 type Pattern struct {
@@ -12,12 +16,13 @@ type Pattern struct {
 
 // PastIssue is an issue in the memory.
 type PastIssue struct {
-	ID      string   `json:"id"` // cluster, resource and start
-	Last    string   `json:"last_warning"`
-	Reasons []string `json:"reasons"`
-	End     string   `json:"end,omitempty"`
-	Facts   string   `json:"facts,omitempty"`
-	Decide  bool     `json:"decide_now,omitempty"` // the facts are not protected any more
+	ID       string            `json:"id"` // cluster, resource and start
+	Last     string            `json:"last_warning"`
+	Reasons  []string          `json:"reasons"`
+	End      string            `json:"end,omitempty"`
+	Severity decision.Severity `json:"severity,omitempty"` // only if low
+	Facts    string            `json:"facts,omitempty"`
+	Decide   bool              `json:"decide_now,omitempty"` // the facts are not protected any more
 }
 
 // ReflectionInput is what the reflection loop thinks about.

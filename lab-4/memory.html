@@ -48,7 +48,7 @@
   <text x="170" y="22">pipeline of lab 2</text><text x="580" y="22">added: code in the watcher, no model</text><text x="895" y="22">outside the agent</text>
   <g><rect x="20" y="40" width="300" height="66"/><text class="name" x="170" y="68">Watcher</text><text x="170" y="89">Warning events are the only trigger</text></g>
   <g><rect x="20" y="160" width="300" height="66"/><text class="name" x="170" y="188">Decision</text><text x="170" y="209">a model: does it need attention?</text></g>
-  <g><rect x="20" y="375" width="300" height="66"/><text class="name" x="170" y="403">Investigation queue</text><text x="170" y="424">high at once, the rest after reflection</text></g>
+  <g><rect x="20" y="375" width="300" height="66"/><text class="name" x="170" y="403">Investigation queue</text><text x="170" y="424">high severity, or a person asked</text></g>
   <g><rect x="20" y="530" width="300" height="66"/><text class="name" x="170" y="558">Investigation</text><text x="170" y="579">the reasoner finds the root cause</text></g>
   <g><rect x="20" y="640" width="300" height="66"/><text class="name" x="170" y="668">Finding</text><text x="170" y="689">on the web page, never in the memory</text></g>
   <g class="new"><rect x="450" y="150" width="260" height="110"/><text class="name" x="580" y="190">Save the facts</text><text x="580" y="211">when the issue starts, changes</text><text x="580" y="231">or is over</text></g>
@@ -58,7 +58,7 @@
   <g><rect x="800" y="418" width="190" height="66"/><text class="name" x="895" y="446">Kubernetes</text><text x="895" y="467">the object right now</text></g>
   <path d="M170 106 V158"/><text class="start" x="182" y="137">warnings of one object</text>
   <path d="M320 193 H448"/><text x="384" y="184">attention: yes</text>
-  <path d="M170 226 V373"/><text class="start" x="182" y="296">severity: high, medium</text>
+  <path d="M170 226 V373"/><text class="start" x="182" y="296">severity: high, or on request</text>
   <path d="M800 170 H712"/><text x="756" y="161">look up</text>
   <path d="M710 240 H798"/><text x="754" y="231">save</text>
   <path d="M320 408 H448"/><text x="384" y="399">issue</text>
@@ -112,7 +112,7 @@ Earlier
 <div class="wide"><table>
 <tr><th>Part</th><th>Saves</th><th>Reads</th></tr>
 <tr><td><b>Watcher</b>, always on</td><td>All facts</td><td>What fits the problem, before each investigation</td></tr>
-<tr><td><b>Reflection loop</b>, in the reasoner</td><td>Patterns, through the watcher. It also decides which facts are dropped</td><td>All past issues and patterns</td></tr>
+<tr><td><b>Reflection loop</b>, in the reasoner</td><td>Patterns, through the watcher. It also decides which facts are dropped</td><td>All past issues and patterns, and the lines of low severity</td></tr>
 <tr><td><b>Investigation</b>, in the reasoner</td><td>Nothing</td><td>What the watcher sends along. It can search for more</td></tr>
 <tr><td><b>Chat</b>, in the reasoner</td><td>Nothing</td><td>The issues that the watcher knows. It can search for more</td></tr>
 </table></div>
@@ -129,7 +129,7 @@ Earlier
 
 <h2>Limits</h2>
 <div class="wide"><table>
-<tr><th scope="row">Dismissed warnings</th><td>What the decision model dismisses is neither looked up nor saved.</td></tr>
+<tr><th scope="row">Low severity</th><td>What the decision model rates low is not looked up. It gets one line on the list, for the reflection loop only, and code deletes it after 12 hours.</td></tr>
 <tr><th scope="row">Changes</th><td>Only Deployments show what ran before. After a rollback the exact time is unknown.</td></tr>
 <tr><th scope="row">Conditions</th><td>Whether one is a problem is judged by its name: <code>MemoryPressure</code> is bad if true, <code>Ready</code> if false. Custom resources can differ, or be out of reach.</td></tr>
 <tr><th scope="row">End of an issue</th><td>If the agent restarts meanwhile, the entry can keep "until at least" and the last time that was saved.</td></tr>

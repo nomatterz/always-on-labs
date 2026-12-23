@@ -11,7 +11,7 @@ Logs and the web page show what the agent decided, but not why: which prompt a m
 
 - [Phoenix](https://arize.com/docs/phoenix) runs in the platform, at http://phoenix.localhost.
 - The agent sends OpenTelemetry traces, so another tool that understands them can replace Phoenix. The standard `OTEL_*` env vars configure it, and without `OTEL_EXPORTER_OTLP_ENDPOINT` nothing is sent.
-- There is one trace for each resource with warnings: the first decision, later ones, what the reflection loop says about it, and the investigation. It ends when the agent forgets the resource or restarts. A reflection is about all resources, so it has its own trace, as chat answers do. Phoenix groups all traces of a resource as a session. ADK records the model and tool calls in them. A decision shows how likely the model found each answer.
+- There is one trace for each resource with warnings: the first decision, later ones, and the investigation. It ends when the agent forgets the resource or restarts. A reflection is about all resources, so it has its own trace, as chat answers do. Phoenix groups all traces of a resource as a session. ADK records the model and tool calls in them. A decision shows how likely the model found each answer.
 - The package `tracing` is the only one that knows the exporter.
 - Prompts, tool results and answers are recorded too (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`).
 

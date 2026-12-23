@@ -41,13 +41,12 @@ func TestBrokenResourceIsKeptAfterTheHistory(t *testing.T) {
 	expectState(t, s, Open)
 }
 
-func TestResolvedIssueStillWaitsForReflection(t *testing.T) {
-	if got := resolved("web").ToReflect(); len(got) != 1 {
-		t.Errorf("got %d issues, want 1, because it can come back", len(got))
+func TestResolvedIssueIsNotOpen(t *testing.T) {
+	if got := resolved("web").OpenIssues(); len(got) != 0 {
+		t.Errorf("got %d open issues, want none", len(got))
 	}
 }
 
-// resolved returns a store with the resolved issue of a pod.
 func resolved(name string) *Store {
 	s := New(time.Hour)
 	res := pod

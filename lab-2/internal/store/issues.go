@@ -46,7 +46,6 @@ type Issue struct {
 	Finding    string            `json:"finding,omitempty" jsonschema:"result of the investigation, empty if there is none yet"`
 	RootCause  bool              `json:"root_cause_found"`
 	Attention  bool              `json:"needs_attention"`
-	Waiting    bool              `json:"waiting" jsonschema:"has warnings that were not investigated"`
 
 	Service *servicemap.Facts `json:"service,omitempty" jsonschema:"its place among the services, measured from real traffic"`
 }
@@ -60,10 +59,14 @@ func (s *Store) Issues() []Issue {
 	return slices.DeleteFunc(s.groups(), func(i Issue) bool { return !i.Attention })
 }
 
-// ToReflect returns the open issues and everything that was not investigated, even if it
-// is over, because it can come back, or if the decision model dismissed it.
-func (s *Store) ToReflect() []Issue {
-	return slices.DeleteFunc(s.groups(), func(i Issue) bool { return !i.Open() && !i.Waiting })
+// LowIssues returns the others, which need no attention as far as the events show.
+func (s *Store) LowIssues() []Issue {
+	return slices.DeleteFunc(s.groups(), func(i Issue) bool { return i.Attention })
+}
+
+// OpenIssues returns the issues that need attention and are still going on, in the same order.
+func (s *Store) OpenIssues() []Issue {
+	return slices.DeleteFunc(s.groups(), func(i Issue) bool { return !i.Open() })
 }
 
 // groups returns an issue for each resource or group of copies with a verdict, the most
@@ -99,7 +102,6 @@ func (s *Store) groups() []Issue {
 		if r.Resolved.After(i.Resolved) {
 			i.Resolved, i.Resolution = r.Resolved, r.Resolution
 		}
-		i.Waiting = i.Waiting || r.uninvestigated()
 		for _, w := range r.Warnings {
 			i.APIVersion = w.APIVersion
 			if !slices.Contains(i.Reasons, w.Reason) {

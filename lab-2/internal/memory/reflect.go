@@ -5,12 +5,13 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/pipeline"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 )
 
 const (
-	maxPast = 100 // past issues that a reflection sees, besides those to decide about
+	maxPast = 100 // past issues that a reflection sees, besides those to decide about, and as many of low severity
 	maxDue  = 20  // to decide about in one reflection
 	maxNew  = 20  // past issues that a reflection gets with their facts, besides those
 )
@@ -28,6 +29,7 @@ func (m *Memory) past(current []store.Issue) (all, due []Entry) {
 }
 
 // Due reports whether there are past issues that no reflection saw yet, or facts to decide about.
+// Issues of low severity are not worth a pass of their own.
 func (m *Memory) Due(records *store.Store) bool {
 	all, due := m.past(records.Issues())
 	m.mu.Lock()
@@ -63,11 +65,15 @@ func (m *Memory) Reflect(next pipeline.ReflectFunc, records *store.Store) pipeli
 			}
 			in.Past = append(in.Past, past)
 		}
+		low := m.listed(func(e Entry) bool { return e.Low })
+		for _, e := range low[:min(maxPast, len(low))] {
+			in.Past = append(in.Past, store.PastIssue{ID: e.id(), Last: e.Last.Format(timeFormat), Reasons: e.Reasons, Severity: decision.Low})
+		}
 		result, err := next(ctx, in)
 		if err != nil {
 			return result, err
 		}
-		if err := m.organize(ctx, in.Patterns, all, due, result, records); err != nil {
+		if err := m.organize(ctx, in.Patterns, append(all, low...), due, result, records); err != nil {
 			m.log.Warn().Err(err).Msg("cannot organize the memory, will retry")
 			return result, nil // the rest of it still counts
 		}
@@ -119,5 +125,5 @@ func (m *Memory) dropFacts(ctx context.Context, e Entry) error {
 		}
 	}
 	e.NoFacts = true
-	return m.addToList(ctx, e)
+	return m.addToList(ctx, e.Cluster, e)
 }

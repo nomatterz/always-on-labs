@@ -133,10 +133,8 @@ func New(records *store.Store, counter *usage.Counter, m *servicemap.Map) *mcp.S
 		Annotations: readOnly,
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		h := health{OpenIssues: map[decision.Severity]int{}, Health: records.Health()}
-		for _, i := range records.ToReflect() {
-			if i.Open() {
-				h.OpenIssues[i.Severity]++
-			}
+		for _, i := range records.OpenIssues() {
+			h.OpenIssues[i.Severity]++
 		}
 		return nil, h, nil
 	})

@@ -79,6 +79,7 @@ func (m *Memory) Save(ctx context.Context, records *store.Store, services *servi
 			return
 		case <-ticker.C:
 			m.saveIssues(ctx, records.Issues(), s)
+			m.saveLow(ctx, records.LowIssues())
 			if services != nil {
 				connections, _ := services.Connections()
 				m.saveServices(ctx, connections, time.Now())

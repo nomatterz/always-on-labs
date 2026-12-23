@@ -106,7 +106,7 @@ input { padding: 8px 12px; border: 1px solid var(--muted); border-radius: 2px; b
 #talk.on { border-color: var(--bad); color: var(--bad); }
 #about { flex-basis: 100%; overflow-wrap: anywhere; }
 #about button { border: 0; background: none; padding: 0; color: var(--seen); text-decoration: underline; cursor: pointer; }
-.look { margin-top: 16px; }
+.actions { margin-top: 16px; }
 
 #map { max-width: 1500px; }
 #map h1 { font-weight: 700; }
