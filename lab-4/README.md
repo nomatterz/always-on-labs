@@ -2,6 +2,8 @@
 
 Two labs in one: the memory with x-ray, and lab 4 with AX. It is the same [agent](../agent/README.md) as in [lab 2](../lab-2/README.md).
 
+![Lab 4 added the namespaces xray, ax-system, ate-system and ate-workers](../docs/images/lab-4.svg)
+
 Start the [platform](../platform/README.md) with `make all`, and put your keys in `agent/.env`. All commands below run in `agent`, except those marked with *platform*.
 
 ## The memory

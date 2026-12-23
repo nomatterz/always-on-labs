@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 520" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 556" role="img">
 <title>The reasoner in two sandboxes</title>
 <style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
 <defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
-<rect x=".5" y=".5" width="999" height="519" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<rect x=".5" y=".5" width="999" height="555" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
 <rect x="360" y="75" width="206" height="150" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="463.0" y="94" class="f">sandbox, asleep without work</text>
 <rect x="360" y="245" width="206" height="150" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="463.0" y="264" class="f">sandbox, asleep without work</text>
 <path d="M115 76 L115 110" class="a" marker-end="url(#e)"/>
@@ -21,14 +21,14 @@
 <path d="M198 390 L198 470 L899 470 L899 392" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
 <rect x="20" y="20" width="190" height="56" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="115.0" y="44" class="t">Kubernetes</text>
 <text x="115.0" y="63" class="s">warnings, service map</text>
-<rect x="20" y="110" width="190" height="280" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="115.0" y="228" class="t">Watcher</text>
+<rect x="20" y="110" width="190" height="280" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="115.0" y="228" class="t">Watcher</text>
 <text x="115.0" y="247" class="s">a pod, always on:</text>
 <text x="115.0" y="265" class="s">severity, context,</text>
 <text x="115.0" y="283" class="s">queues, web page</text>
-<rect x="376" y="107" width="174" height="102" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="463.0" y="145" class="t">Investigator</text>
+<rect x="376" y="107" width="174" height="102" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="463.0" y="145" class="t">Investigator</text>
 <text x="463.0" y="164" class="s">an AX task:</text>
 <text x="463.0" y="182" class="s">investigations, chat</text>
-<rect x="376" y="277" width="174" height="102" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="463.0" y="306" class="t">Reflector</text>
+<rect x="376" y="277" width="174" height="102" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="463.0" y="306" class="t">Reflector</text>
 <text x="463.0" y="325" class="s">an AX task:</text>
 <text x="463.0" y="343" class="s">reviews and organizes</text>
 <text x="463.0" y="361" class="s">the memory</text>
@@ -38,22 +38,24 @@
 <text x="285" y="304" class="l" text-anchor="middle">1. wakes it (AX)</text>
 <text x="285" y="331" class="l" text-anchor="middle">2. asks for a job,</text>
 <text x="285" y="347" class="l" text-anchor="middle">3. sends the result</text>
-<rect x="612" y="107" width="144" height="102" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="684.0" y="145" class="t">AX gateway</text>
+<rect x="612" y="107" width="144" height="102" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="684.0" y="145" class="t">AX gateway</text>
 <text x="684.0" y="164" class="s">only listed hosts,</text>
 <text x="684.0" y="182" class="s">adds the real keys</text>
-<rect x="612" y="277" width="144" height="102" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="684.0" y="315" class="t">AX gateway</text>
+<rect x="612" y="277" width="144" height="102" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="684.0" y="315" class="t">AX gateway</text>
 <text x="684.0" y="334" class="s">fewer hosts,</text>
 <text x="684.0" y="352" class="s">adds the real keys</text>
 <rect x="818" y="85" width="162" height="76" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="899.0" y="110" class="t">Tools: read-only</text>
 <text x="899.0" y="129" class="s">Kubernetes,</text>
 <text x="899.0" y="147" class="s">GitHub, Tempo</text>
-<rect x="818" y="212" width="162" height="62" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="899.0" y="239" class="t">Reasoning model</text>
+<rect x="818" y="212" width="162" height="62" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="899.0" y="239" class="t">Reasoning model</text>
 <text x="899.0" y="258" class="s">one for each task</text>
 <rect x="818" y="330" width="162" height="62" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="899.0" y="357" class="t">x-ray</text>
 <text x="899.0" y="376" class="s">the memory</text>
 <text x="786" y="380" class="l" text-anchor="middle">search</text>
-<rect x="20" y="442" width="150" height="58" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="95.0" y="467" class="t">Decision model</text>
+<rect x="20" y="442" width="150" height="58" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="95.0" y="467" class="t">Decision model</text>
 <text x="95.0" y="486" class="s">system one</text>
 <text x="105" y="420" class="l" text-anchor="start">how severe?</text>
 <text x="560" y="461" class="l" text-anchor="middle">saves facts and patterns, reads</text>
+<rect x="34" y="526" width="16" height="16" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="58" y="539" class="l">added in lab 4</text>
+<rect x="190" y="526" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="214" y="539" class="l">was there before</text>
 </svg>
