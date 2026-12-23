@@ -4,6 +4,7 @@ const $ = (selector) => document.querySelector(selector);
 let chat = { messages: [] }; // also { about, waiting, draft, looked }; kept until the page is closed
 const open = new Set(); // groups whose members are shown
 let issues = []; // resources with a warning within the history, or shortly before
+let events = []; // the last warnings as they came in, the newest first
 let earlier = []; // issues that only the memory still knows, the newest of each cluster first
 let connections = []; // of the service map
 let usage = {}; // by model
@@ -29,7 +30,7 @@ const id = (r) => "#" + [r.Cluster, r.Namespace, r.Kind, r.Name].map(encodeURICo
 const lastSeen = (r) => r.Warnings.map((w) => w.LastSeen).reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b));
 const selected = () => issues.find((r) => id(r) === location.hash);
 const flagged = (r) => r.Verdict?.Attention;
-const page = () => ({ "#issues": "issues", "#chat": "chat", "#usage": "usage" })[location.hash] ?? (/^#map(\/|$)/.test(location.hash) ? "map" : "activity");
+const page = () => ({ "#events": "events", "#issues": "issues", "#chat": "chat", "#usage": "usage" })[location.hash] ?? (/^#map(\/|$)/.test(location.hash) ? "map" : "activity");
 const seconds = () => Date.now() / 1000;
 const minutes = (s) => (s < 3570 ? Math.round(s / 60) + " min" : Number((s / 3600).toFixed(1)) + " h");
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
@@ -245,7 +246,7 @@ function trend(groups, then) {
   const ended = past(then, now);
   const change = open - before || affected(now) - affectedThen; // more copies of the same issue is worse too
   const word = change > 0 ? "Worse" : change < 0 ? "Better" : "No change";
-  $("#events").replaceChildren(el("strong", "", String(open)), `open issue${open === 1 ? "" : "s"} on ${plural(affected(now), "resource")}`);
+  $("#headline").replaceChildren(el("strong", "", String(open)), `open issue${open === 1 ? "" : "s"} on ${plural(affected(now), "resource")}`);
   $("#change").className = change > 0 ? "bad" : change < 0 ? "found" : "idle";
   $("#change").replaceChildren(el("strong", "", word),
     ` compared to ${minutes(now - then)} ago: ${plural(before, "open issue")} on ${plural(affectedThen, "resource")} then. `
@@ -342,6 +343,19 @@ function fold(key, line, content) {
   return node;
 }
 
+// eventRow shows one event, and what the agent did about its resource r.
+function eventRow(e, r) {
+  const outcome = filters[outcomes.find((key) => r && filters[key].test(r))];
+  const line = el("a", "row " + (outcome?.color ?? "idle"),
+    el("strong", "", e.Count + "\u00d7"),
+    el("div", "", e.Name, el("div", "muted", `${e.Kind} in ${e.Namespace || "cluster"} on ${e.Cluster}`)),
+    el("div", "", el("div", "", e.Reason, " \u00b7 ", el("span", "status", outcome?.name ?? "over")), el("div", "why muted", e.Note)),
+    el("div", "muted", age(e.LastSeen)));
+  line.href = id(e);
+  line.dataset.key = JSON.stringify([id(e), e.Reason, e.LastSeen]);
+  return line;
+}
+
 function row({ key, state, members }, look) {
   const [first] = members;
   const single = members.length === 1;
@@ -393,12 +407,12 @@ function showUsage() {
 function showOverview() {
   const focused = document.activeElement.dataset.key;
   const at = page();
-  for (const name of ["activity", "issues", "map", "chat", "usage"]) $("#to-" + name).setAttribute("aria-current", at === name ? "page" : "false");
+  for (const name of ["activity", "events", "issues", "map", "chat", "usage"]) $("#to-" + name).setAttribute("aria-current", at === name ? "page" : "false");
   $("#overview").hidden = at === "chat" || at === "usage" || at === "map";
   $("#map").hidden = at !== "map";
   $("#chat").hidden = at !== "chat";
   $("#usage").hidden = at !== "usage";
-  $("#activity").hidden = at === "issues";
+  $("#activity").hidden = at !== "activity";
   $("#trend").hidden = at !== "issues";
   if (at === "chat") return;
   call?.stop(); // never listen while the page does not show it
@@ -419,9 +433,15 @@ function showOverview() {
     const found = groups.filter((g) => g.members.some(matches));
     title = plural(found.length, "issue");
     lines = sorted(found, Object.keys(issueStates)).flatMap((g) => row(g, issueStates));
+  } else if (at === "events") {
+    const byId = new Map(issues.map((r) => [id(r), r]));
+    const found = events.filter((e) => words.every((word) => [e.Name, e.Namespace, e.Kind, e.Cluster, e.Reason, e.Note].join(" ").toLowerCase().includes(word)));
+    $("#headline").replaceChildren(`Warning events of the last ${minutes(history)}, as the agent got them`);
+    title = plural(found.length, "event");
+    lines = found.map((e) => eventRow(e, byId.get(id(e))));
   } else {
     const events = issues.reduce((sum, r) => sum + warningsSince(r, seconds() - history), 0);
-    $("#events").replaceChildren(`What the agent did in the last ${minutes(history)}`);
+    $("#headline").replaceChildren(`What the agent did in the last ${minutes(history)}`);
     $("#activity").replaceChildren(...activity(events));
     const filter = currentFilter();
     const inRow = Object.values(rows).find((parts) => parts.includes(filter)) ?? [];
@@ -722,6 +742,7 @@ function load(data) {
   usage = data.Usage;
   connections = data.Connections ?? [];
   earlier = data.Earlier ?? [];
+  events = data.Events ?? [];
   knownSince = Date.parse(data.KnownSince) / 1000 + 900 + bucket;
   const oldest = seconds() - history - 900 - bucket;
   issues = data.Issues.filter((r) => warningsSince(r, oldest) > 0 || r.Broken && Date.parse(r.Broken) / 1000 > oldest);

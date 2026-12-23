@@ -57,6 +57,15 @@ type Warning struct {
 	APIVersion          string `json:"-"` // of the resource
 }
 
+// Event is a warning as it came in. Its count is how often it happened since the one before.
+type Event struct {
+	Resource
+	Warning
+}
+
+// maxEvents is how many events are kept for people to read. The counts cover all.
+const maxEvents = 500
+
 // Verdict is the decision model's opinion of a record.
 type Verdict struct {
 	Attention bool              // worth investigating
@@ -163,6 +172,7 @@ type Store struct {
 
 	mu      sync.Mutex
 	records map[Resource]Record
+	events  []Event // the last ones, in the order of arrival
 	health  Health
 	passes  []time.Time // of the reflection loop within the history
 }
@@ -182,6 +192,8 @@ func (s *Store) Add(res Resource, w Warning) Record {
 	defer s.mu.Unlock()
 
 	oldest := s.dropExpired()
+	s.events = append(s.events, Event{res, w})
+	s.events = s.events[max(0, len(s.events)-maxEvents):]
 	r, known := s.records[res]
 	r.Resource, r.Group = res, res.Group().Name
 	if !known || w.FirstSeen.Before(r.since) {
@@ -244,6 +256,16 @@ func addActivity(activity map[int64]int, w Warning, oldest time.Time) map[int64]
 		sum[at.Truncate(5*time.Minute).Unix()]++
 	}
 	return sum
+}
+
+// Events returns the last events of the history, the newest first.
+func (s *Store) Events() []Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	oldest := time.Now().Add(-s.History)
+	events := slices.DeleteFunc(slices.Clone(s.events), func(e Event) bool { return e.LastSeen.Before(oldest) })
+	slices.SortStableFunc(events, func(a, b Event) int { return b.LastSeen.Compare(a.LastSeen) })
+	return events
 }
 
 // Get returns the record of res.

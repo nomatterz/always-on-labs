@@ -318,3 +318,22 @@ func TestStartOfIssueStaysWhenItsFirstPodIsDropped(t *testing.T) {
 		}
 	})
 }
+
+func TestEachEventIsKept(t *testing.T) {
+	s := New(time.Hour)
+	now := time.Now()
+	for _, minutes := range []time.Duration{2, 1, 3} {
+		s.Add(Resource{Name: "a"}, Warning{Reason: "BackOff", Count: 1, LastSeen: now.Add(-minutes * time.Minute)})
+	}
+	if got := s.Events(); len(got) != 3 || !got[0].LastSeen.Equal(now.Add(-time.Minute)) {
+		t.Errorf("got %+v, want all three, the newest first", got)
+	}
+}
+
+func TestOldEventIsNotListed(t *testing.T) {
+	s := New(time.Hour)
+	s.Add(Resource{Name: "a"}, Warning{Reason: "BackOff", Count: 1, LastSeen: time.Now().Add(-61 * time.Minute)})
+	if got := s.Events(); len(got) != 0 {
+		t.Errorf("got %+v, want nothing", got)
+	}
+}

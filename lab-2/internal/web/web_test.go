@@ -203,3 +203,7 @@ func (fakeMemory) Earlier([]store.Issue) []memory.Entry {
 func (fakeMemory) Facts(_ context.Context, e memory.Entry) (string, error) {
 	return "facts about " + e.Resource + " of " + e.First.Format("15:04"), nil
 }
+
+func TestPageShowsEvents(t *testing.T) {
+	expect(t, request("GET", "/api/issues", ""), 200, `"Events":[{"Cluster":"a","Namespace":"default","Kind":"Pod","Name":"web","Reason":"BackOff"`)
+}

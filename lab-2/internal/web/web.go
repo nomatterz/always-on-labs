@@ -161,13 +161,14 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 			HistorySeconds float64
 			KnownSince     time.Time
 			Issues         []issue
+			Events         []store.Event
 			Earlier        []memory.Entry
 			Connections    []servicemap.Connection // empty without a service map
 			Health         store.Health
 			Reflections    store.Reflections
 			Usage          map[string]usage.Model
 			Voice          bool
-		}{records.History.Seconds(), knownSince, issues, earlier, connections, records.Health(), records.Reflections(), counter.Today(), talk != nil})
+		}{records.History.Seconds(), knownSince, issues, records.Events(), earlier, connections, records.Health(), records.Reflections(), counter.Today(), talk != nil})
 	})
 	mux.HandleFunc("GET /api/earlier", func(w http.ResponseWriter, req *http.Request) {
 		q := req.URL.Query()
