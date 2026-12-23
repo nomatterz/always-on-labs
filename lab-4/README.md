@@ -1,6 +1,6 @@
 # Lab 4: the agent with a memory, in the cluster and in a sandbox
 
-This folder covers two labs: the one on x-ray's memory, and lab 4. It is the same agent as in [lab 2](../lab-2/README.md), on a [platform](../platform/README.md) with x-ray, Agent Substrate and AX.
+This folder covers two labs: the one on x-ray's memory, and lab 4. It is the same agent as in [lab 2](../lab-2/README.md), on a [platform](../platform/README.md) with x-ray, Agent Substrate and AX. For a picture of what the memory adds to the pipeline, open [memory.html](memory.html) in a browser.
 
 ## Before you start
 

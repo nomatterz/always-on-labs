@@ -84,7 +84,7 @@
 <tr><th scope="row">Reflection</th><td>First pass 1 minute after the start, then every 30 minutes while there are open issues or warnings that were not investigated. A new problem of high severity does not wait for that, only 45 s until it settled. It also reviews dismissed warnings and can overrule them, writes the health summary, and keeps notes for the next pass.</td></tr>
 <tr><th scope="row">Service map</th><td>Services that called each other in the last 24 h, with current call and failure rates. If a refresh fails, the last map stays.</td></tr>
 <tr><th scope="row">Failures</th><td>Queued work is retried with a growing delay, up to 5 minutes. After 4 failed decisions the problem counts as ongoing until the decision model answers, so the other rules still apply. Reflection is retried after 1 minute, then every 10.</td></tr>
-<tr><th scope="row">Restart</th><td>Everything is in memory, so a restart judges and investigates current warnings again.</td></tr>
+<tr><th scope="row">Restart</th><td>Everything is in memory, so a restart judges and investigates current warnings again. Lab 4 adds <a href="../lab-4/memory.html">a memory that lasts</a>.</td></tr>
 </table></div>
 <p class="dim" style="margin-top: 24px">More: <a href="interfaces.html">Go types of the interfaces</a>, <a href="../docs/adr/README.md">decision records</a>.</p>
 </main>
