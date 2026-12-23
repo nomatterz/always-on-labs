@@ -12,7 +12,7 @@ Lab 5 covers durable work: jobs that wait, survive restarts and resume. An in-pr
 1. Reproduce the course demo.
 2. Add a Temporal workflow to our agent, such as "status in 5 minutes", using the Temporal Go SDK.
 
-Workflows are an optional component enabled by flag, so the core agent does not depend on Temporal.
+Temporal saves each step of a workflow, so it goes on after a restart where it stopped. Workflows are an optional component enabled by flag, so the core agent does not depend on Temporal.
 
 ## Consequences
 

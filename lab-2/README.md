@@ -4,10 +4,26 @@ An always-on agent that watches Kubernetes clusters, picks out the warnings that
 
 ## How it works
 
+```mermaid
+flowchart TD
+  E["Warning events<br>of all clusters"] --> W["<b>1. Watch</b><br>one record per resource"]
+  W --> D["<b>2. Decide</b><br>small model and fixed rules"]
+  M["Service map<br>measured from real traffic"] -->|who depends on it?| D
+  D -->|high severity: at once| I["<b>3. Investigate</b><br>large model with tools"]
+  D -->|all open problems| R["<b>4. Reflect</b><br>every 30 minutes, large model"]
+  R -->|picks up to 5| I
+  T["Read-only tools: Kubernetes,<br>GitHub releases, traces in Tempo"] --> I & C
+  I -->|cause and suggested fix| P["Web page,<br>MCP server for other agents"]
+  R -->|health summary| P
+  P -->|what the agent knows| C["<b>Chat and voice</b><br>you ask, a model answers"]
+```
+
 1. **Watch.** It receives the Warning events of the clusters and keeps one record per resource ([ADR 2](../docs/adr/0002-event-trigger.md)).
 2. **Decide.** A small, fast model and fixed rules set the severity. They also look at which services depend on the broken one ([ADR 6](../docs/adr/0006-two-stage-model-pipeline.md), [ADR 14](../docs/adr/0014-service-map.md)).
 3. **Investigate.** For high severity, a reasoning model looks for the cause at once, with read-only Kubernetes, GitHub and Tempo tools ([ADR 8](../docs/adr/0008-read-only-mcp-tools.md), [ADR 15](../docs/adr/0015-traces-for-investigations.md)).
 4. **Reflect.** From time to time the reasoning model looks at all warnings together, picks which others to investigate, and writes a health summary.
+
+Here all of this runs in one pod. [Lab 4](../lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps) adds a memory, and can move steps 3 and 4 and the chat into a sandbox that sleeps until there is work.
 
 Open [logic.html](logic.html) in a browser for the full flow, and [interfaces.html](interfaces.html) for the parts that can be replaced.
 
@@ -25,14 +41,14 @@ Open [logic.html](logic.html) in a browser for the full flow, and [interfaces.ht
 | Limitation | Why |
 |---|---|
 | It only notices problems that cause a Warning event | [ADR 2](../docs/adr/0002-event-trigger.md) |
-| A restart loses its findings, until x-ray stores them in lab 4 | [ADR 2](../docs/adr/0002-event-trigger.md) |
+| A restart loses its findings; with [x-ray](../lab-4/README.md) it still knows earlier problems | [ADR 20](../docs/adr/0020-memory-in-x-ray.md) |
 | "Went quiet" means no recent warnings, which does not prove a fix | [ADR 2](../docs/adr/0002-event-trigger.md) |
 | Problems of medium severity can wait 30 minutes or longer | [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) |
 | It recommends fixes but cannot apply them | [ADR 8](../docs/adr/0008-read-only-mcp-tools.md) |
 | What it reads, including pod logs, goes to the model provider | [ADR 8](../docs/adr/0008-read-only-mcp-tools.md) |
 | The web page has no login, so it is only for a local test cluster | [ADR 9](../docs/adr/0009-embedded-web-ui.md) |
 | The map only shows connections used in the last 24 hours | [ADR 14](../docs/adr/0014-service-map.md) |
-| Voice works only with Gemini | [ADR 18](../docs/adr/0018-voice.md) |
+| Voice works only with Gemini, and only while everything runs in one pod | [ADR 18](../docs/adr/0018-voice.md) |
 
 ## Run
 
@@ -53,7 +69,7 @@ make deploy
 
 This builds the agent and deploys three things to the test cluster:
 
-- [deploy/agent.yaml](deploy/agent.yaml): the agent. Its account can only read events, and it gets everything in `.env` through a Kubernetes Secret.
+- [deploy/agent.yaml](deploy/agent.yaml): the agent. Its account can only read, except Secrets, which it cannot see. It gets everything in `.env` through a Kubernetes Secret.
 - [deploy/kubernetes-mcp.yaml](deploy/kubernetes-mcp.yaml): the Kubernetes MCP server, which gives the reasoning model its read-only tools. It cannot read Secrets.
 - [deploy/github-mcp.yaml](deploy/github-mcp.yaml): the GitHub MCP server, with read-only tools for releases, tags and files. It holds no token: the agent sends its own with each request.
 
@@ -159,7 +175,7 @@ Of a tool result over `--reasoning-max-tool-result` bytes (default 16000), the m
 
 ## Settings
 
-`go run ./cmd/agent -h` lists all settings. Each flag can also be set by an env var of the same name in capitals, such as `REFLECTION_MAX_INVESTIGATIONS=10` for `--reflection-max-investigations`. For the agent in the cluster, put them in `.env` and run `make deploy`. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there. The only exception is `KUBECONFIG`, which works as in `kubectl`.
+`go run ./cmd/agent -h` lists all settings. `--mode` can stay at `full` here; [lab 4](../lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps) uses the others. Each flag can also be set by an env var of the same name in capitals, such as `REFLECTION_MAX_INVESTIGATIONS=10` for `--reflection-max-investigations`. For the agent in the cluster, put them in `.env` and run `make deploy`. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there. The only exception is `KUBECONFIG`, which works as in `kubectl`.
 
 The default model, `gemini-3.5-flash-lite`, was chosen for development because of its larger free quota. The stronger `gemini-4-hydrogen` allows only 20 free requests a day (seen on 2026-12-22), and an investigation takes about 3. Copies of a pod with the same warnings share one investigation. Your limits are in [AI Studio](https://aistudio.google.com/rate-limit). The agent forgets its findings when it restarts, so every `make deploy` investigates again. When the quota is used up, the page shows the error and the agent keeps retrying. To use another model, add `--llm-model=<name>` to `args` in [deploy/agent.yaml](deploy/agent.yaml).
 

@@ -1,0 +1,29 @@
+# x-ray's tenant memory server: notes are MemoryCell objects, and every request
+# needs the token of an agent.
+namespace: xray
+image: {pullPolicy: IfNotPresent}
+mcp: {enabled: false}
+metrics: {enabled: false}
+workloadIdentity: {gcpServiceAccount: ""}
+args:
+  - graph
+  - serve-snapshots
+  - -addr=:80
+  - -store=cells
+  - -require-token
+  - -embedding-endpoint=http://localhost:8090 # the sidecar of the chart
+  - -embedding-model=nomic
+  - -embedding-dims=256
+  - -embedding-max-input-chars=8192
+embedding:
+  sidecar:
+    image: xray-embedder:v1 # built and loaded by make xray, see embedder.Dockerfile
+strategy: {type: Recreate}
+service: {type: ClusterIP, port: 80, targetPort: 80}
+httpRoute:
+  enabled: true
+  hostname: xray.localhost
+  gatewayName: web
+  gatewayNamespace: agentgateway-system
+  sectionName: http
+  httpRedirect: false

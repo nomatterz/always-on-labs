@@ -9,7 +9,7 @@ The course ships a working agent, [triageagent-dev/alwayson](https://github.com/
 
 ## Decision
 
-We build our own always-on cluster triage agent in Go. The course repo is a reference only: we read it, but do not fork, import or copy it.
+We build our own always-on cluster triage agent in Go, because Kubernetes and its client library are written in it, and one static binary makes a small image that starts fast. The course repo is a reference only: we read it, but do not fork, import or copy it.
 
 One agent carries through the three certificate labs: built in lab 2, run in the cluster in lab 4, extended with workflows in lab 5.
 

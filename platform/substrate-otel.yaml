@@ -1,0 +1,26 @@
+# Replaces the settings of the collector that comes with Agent Substrate: it
+# sends to our Tempo and VictoriaMetrics instead of its own Jaeger and Prometheus.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: opentelemetry-collector-config, namespace: otel-system}
+data:
+  otel-collector-config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc: {endpoint: 0.0.0.0:4317}
+          http: {endpoint: 0.0.0.0:4318}
+    processors:
+      batch:
+    exporters:
+      otlp_http:
+        endpoint: http://tempo.monitoring:4318
+      prometheus_remote_write:
+        endpoint: http://victoriametrics.monitoring:8428/api/v1/write
+        resource_to_telemetry_conversion: {enabled: true} # keeps the names of the service and pod
+      nop: # nothing here stores logs; kubectl logs has them
+    service:
+      pipelines:
+        traces: {receivers: [otlp], processors: [batch], exporters: [otlp_http]}
+        metrics: {receivers: [otlp], processors: [batch], exporters: [prometheus_remote_write]}
+        logs: {receivers: [otlp], exporters: [nop]}

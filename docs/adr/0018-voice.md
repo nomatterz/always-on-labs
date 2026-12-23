@@ -26,3 +26,8 @@ A spoken conversation needs answers within a second or two, and Google charges e
 - Voice works only with Gemini, unlike the rest of the agent ([ADR 7](0007-provider-agnostic-models.md)).
 - The limits of [ADR 17](0017-model-limits.md) count a conversation as one request, and can only stop the next one.
 - Questions for the chat still take longer.
+- Voice is off if the reasoner runs on AX ([ADR 11](0011-lab-4-in-cluster-and-ax.md)). It belongs there, as it uses the tools of the reasoner, but the gateway of Substrate 1.0.0 refuses WebSockets under a rule that adds a key. We tested that on 2026-12-23. The ways around it were not worth it:
+  - a `tlsPassthrough` rule lets the WebSocket through, but then the sandbox needs the real key;
+  - the audio could stay in the watcher, which would split the reasoning again, or the watcher could forward it and add the key, which is one more part to maintain.
+
+  Substrate 1.1.0 allows WebSockets under such a rule. AX 0.4.0 installs 1.0.0, so we wait for the next AX.

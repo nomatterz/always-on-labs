@@ -303,3 +303,18 @@ func TestCriticalProblemStaysHighWhileItLasts(t *testing.T) {
 		t.Errorf("got %s, want high", got)
 	}
 }
+
+func TestStartOfIssueStaysWhenItsFirstPodIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, start := New(time.Hour), time.Now()
+		for run := range 10 { // of a CronJob that fails every 10 minutes
+			res := Resource{Cluster: "a", Namespace: "default", Kind: "Pod", Name: fmt.Sprintf("backup-2938123%d-bcdfg", run)}
+			r := s.Add(res, Warning{Reason: "BackOff", Count: 1, FirstSeen: time.Now(), LastSeen: time.Now()})
+			s.SetVerdict(r, Verdict{Attention: true})
+			time.Sleep(10 * time.Minute)
+		}
+		if got := s.Issues(); len(got) != 1 || !got[0].FirstSeen.Equal(start) {
+			t.Errorf("got %+v, want one issue since %s", got, start)
+		}
+	})
+}

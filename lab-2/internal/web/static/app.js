@@ -665,6 +665,7 @@ async function poll() {
     if (state !== previous) { // leave the page alone while nothing changes, so text stays selectable
       previous = state;
       load(JSON.parse(body));
+      $("#talk").hidden = !JSON.parse(body).Voice;
     }
     updateAges();
   } catch {

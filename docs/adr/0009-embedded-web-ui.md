@@ -17,9 +17,9 @@ The agent serves one small page with:
 - the summary and the notes from the reflection loop in the issues pane ([ADR 6](0006-two-stage-model-pipeline.md));
 - a map pane: the measured service map ([ADR 14](0014-service-map.md)), callers left of what they call, with call rates, failing connections and open issues. Selecting a service shows its connections. The layout is about 100 lines of our own JavaScript, because a graph library would be the only dependency of the page;
 - an issue detail: events, decision verdict, reasoning finding and its tool calls;
-- one chat for all clusters, answered by the reasoning model with the same read-only tools and those of our own MCP server. The button "Look into this" on an issue opens it with that issue. Answers appear while they are written, sent as one JSON object per line. "Talk" holds a spoken conversation in the same chat with a Gemini Live model ([ADR 18](0018-voice.md)). The chat does not get the Kubernetes tools that list the events or pods of all namespaces: one question used 500,000 tokens with them, and old events were taken for the current state.
+- one chat for all clusters, answered by the reasoning model with the same read-only tools and those of our own MCP server. The button "Look into this" on an issue opens it with that issue. Answers appear while they are written, sent as one JSON object per line. "Talk", which is hidden if there is no voice, holds a spoken conversation in the same chat with a Gemini Live model ([ADR 18](0018-voice.md)). The chat does not get the Kubernetes tools that list the events or pods of all namespaces: one question used 500,000 tokens with them, and old events were taken for the current state.
 
-No UI frameworks: plain HTML, CSS and vanilla JS, embedded with `go:embed`, no build step. We start with this and extend it later.
+No UI frameworks, because one page does not need them, and there is nothing to build or update: plain HTML, CSS and vanilla JS, embedded with `go:embed`, no build step. We start with this and extend it later.
 
 ## Consequences
 
@@ -27,5 +27,5 @@ No UI frameworks: plain HTML, CSS and vanilla JS, embedded with `go:embed`, no b
 - Tool calls and verdicts must be stored on the issue, not only logged.
 - Event, model and tool text is untrusted, so the page inserts it as text, never as HTML.
 - No authentication is planned. The page shows cluster data and the chat spends model tokens, so it is only served on this Mac, at `localhost` or `triage.localhost`. The agent refuses other host names and requests from other websites, and a NetworkPolicy lets in only the gateway. Other pods could still come through the gateway ([ADR 13](0013-platform.md)).
-- The table shows the resource, such as a pod, and not its service. An Event does not name the service, and the agent's account can only read events.
+- The table shows the resource, such as a pod, and not its service. An Event does not name the service.
 - Chats live in the browser tab and are lost when it is closed.

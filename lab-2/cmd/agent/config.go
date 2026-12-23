@@ -16,6 +16,12 @@ import (
 
 // config holds the settings. Those for the reasoning model are in its own config.
 type config struct {
+	mode             string // one of the modes below
+	watcherURL       string // for modeReasoner
+	jobsToken        string // shared by the watcher and its reasoner
+	axServer, axTask string // for modeWatcher
+	axIdle           time.Duration
+
 	kubeconfig, contexts string
 	addr                 string
 	history              time.Duration
@@ -36,6 +42,13 @@ type config struct {
 	metricsURL, ignoredServices string
 }
 
+// Modes, which say what this process does.
+const (
+	modeFull     = "full"
+	modeWatcher  = "watcher"  // leaves all reasoning to a reasoner
+	modeReasoner = "reasoner" // does it for a watcher, in an AX task
+)
+
 // loadConfig reads the settings from args, and from env vars for what args leave out.
 func loadConfig(flags *flag.FlagSet, args []string) (config, error) {
 	var c config
@@ -50,6 +63,8 @@ func loadConfig(flags *flag.FlagSet, args []string) (config, error) {
 	c.reasoning.APIKey = os.Getenv(c.llmKeyEnv)
 	c.reasoning.VoiceAPIKey = os.Getenv("GEMINI_API_KEY")
 	c.reasoning.GitHubToken = os.Getenv("GITHUB_TOKEN")
+	c.reasoning.XRayToken = os.Getenv("XRAY_TOKEN")
+	c.jobsToken = os.Getenv("JOBS_TOKEN")
 	c.reasoning.Usage = &usage.Counter{Limits: c.limits}
 	if envErr != nil {
 		return c, envErr
@@ -58,6 +73,11 @@ func loadConfig(flags *flag.FlagSet, args []string) (config, error) {
 }
 
 func (c *config) addFlags(flags *flag.FlagSet) {
+	flags.StringVar(&c.mode, "mode", modeFull, "full does everything in this process; watcher leaves investigations, reflections and the chat to the reasoner in --ax-task, and has no voice; reasoner does them for the watcher at --watcher-url")
+	flags.StringVar(&c.axTask, "ax-task", "", "AX `task`, as atespace/name, that runs the reasoner for --mode=watcher; it is resumed when there is work")
+	flags.StringVar(&c.watcherURL, "watcher-url", "", "`URL` of the watcher, for --mode=reasoner")
+	flags.StringVar(&c.axServer, "ax-server", "ax-server.ax-system:8080", "`address` of the API of AX, for --ax-task")
+	flags.DurationVar(&c.axIdle, "ax-idle", time.Minute, "suspend the AX task after this time without work")
 	flags.StringVar(&c.kubeconfig, "kubeconfig", "", "kubeconfig `path` (default $KUBECONFIG, then ~/.kube/config)")
 	flags.StringVar(&c.contexts, "contexts", "", "comma-separated kubeconfig contexts to watch (default all)")
 	flags.StringVar(&c.addr, "http-addr", "localhost:8090", "listen `address` for the web page, /mcp, /healthz and /readyz")
@@ -87,6 +107,7 @@ func (c *config) addFlags(flags *flag.FlagSet) {
 	flags.StringVar(&c.reasoning.KubernetesMCPURL, "k8s-mcp-url", "http://localhost:8091/mcp", "`URL` of kubernetes-mcp-server")
 	flags.StringVar(&c.reasoning.GitHubMCPURL, "github-mcp-url", "http://localhost:8092/", "`URL` of github-mcp-server, used if GITHUB_TOKEN is set")
 	flags.StringVar(&c.reasoning.TempoMCPURL, "tempo-mcp-url", "", "`URL` of the MCP server of Tempo, for investigations and the chat; they have no traces if empty")
+	flags.StringVar(&c.reasoning.XRayMCPURL, "xray-mcp-url", "", "`URL` of the MCP endpoint of a tenant in x-ray, such as http://xray/mcp/t/triage, with a token in XRAY_TOKEN; if empty, the agent remembers no earlier issues")
 	flags.StringVar(&c.metricsURL, "metrics-url", "", "`URL` of a Prometheus API with the metrics of Beyla, for the service map; there is none if empty")
 	flags.StringVar(&c.ignoredServices, "ignore-services", "", "comma-separated `services`, as namespace/name, to leave out of the service map")
 	flags.TextVar(&c.logLevel, "log-level", zerolog.InfoLevel, "log `level`: debug, info, warn or error")
@@ -96,16 +117,33 @@ func (c *config) addFlags(flags *flag.FlagSet) {
 		fmt.Fprintln(flags.Output(), "Each flag can also be set by an env var, such as LOG_LEVEL for --log-level. A flag wins.\n"+
 			"Env vars without a flag, besides API keys:\n"+
 			"  GITHUB_TOKEN\n    \tread-only token for the GitHub tools; there are none without it\n"+
+			"  JOBS_TOKEN\n    \tany secret that the watcher and its reasoner share\n"+
+			"  XRAY_TOKEN\n    \ttoken of the agent in x-ray, for --xray-mcp-url\n"+
 			"  OTEL_EXPORTER_OTLP_ENDPOINT\n    \tURL to send traces of the agent to; other OTEL_* env vars work too")
 	}
 }
 
 func (c *config) validate() error {
+	if c.mode != modeFull && c.mode != modeWatcher && c.mode != modeReasoner {
+		return fmt.Errorf("unknown --mode %q", c.mode)
+	}
+	if c.mode == modeWatcher && c.axTask == "" {
+		return errors.New("--mode=watcher needs --ax-task")
+	}
+	if c.mode == modeReasoner && c.watcherURL == "" {
+		return errors.New("--mode=reasoner needs --watcher-url")
+	}
+	if c.mode != modeFull && c.jobsToken == "" {
+		return fmt.Errorf("--mode=%s needs a shared secret in JOBS_TOKEN", c.mode)
+	}
 	if c.reasoning.BaseURL == "" && c.reasoning.Provider == "openai" {
 		return errors.New("--llm-base-url is required for --llm-provider=openai")
 	}
 	if c.decisionBaseURL == "" && c.decisionProvider == "openai" {
 		return errors.New("--decision-base-url is required for --decision-provider=openai")
+	}
+	if c.reasoning.XRayMCPURL != "" && c.reasoning.XRayToken == "" {
+		return errors.New("--xray-mcp-url needs a token in XRAY_TOKEN")
 	}
 	if c.blastRadius < 1 {
 		return errors.New("--blast-radius must be at least 1")

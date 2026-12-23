@@ -9,9 +9,9 @@ The same binary runs on a laptop, in a pod and as an AX Task. Configuration must
 
 ## Decision
 
-- Configuration is by flags, using the Go standard `flag` package. Each flag can also be set by an env var of the same name in capitals, such as `LOG_LEVEL` for `--log-level`. A flag wins over an env var.
-- Secrets come only from env vars.
-- Logs are structured JSON from zerolog, with levels debug to error set by `--log-level`.
+- Configuration is by flags, using the Go standard `flag` package. Each flag can also be set by an env var of the same name in capitals, such as `LOG_LEVEL` for `--log-level`. A flag wins over an env var. The standard package is enough for this, so we add no library.
+- Secrets come only from env vars, because anyone who lists the processes can read flags, and a Kubernetes Secret can be mounted as env vars.
+- Logs are structured JSON, so that they can be filtered by field, from zerolog, with levels debug to error set by `--log-level`.
 - Each line carries the cluster, the component and the event or issue it concerns.
 - Secrets are never logged.
 

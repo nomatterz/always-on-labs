@@ -1,0 +1,12 @@
+# Added to the Deployment of lab 2: where x-ray is, and the token for it. Any flag
+# of the agent can also be set by an env var.
+spec:
+  template:
+    spec:
+      containers:
+        - name: agent
+          env:
+            - {name: XRAY_MCP_URL, value: "http://xray.xray/mcp/t/triage"}
+            - name: XRAY_TOKEN
+              valueFrom:
+                secretKeyRef: {name: xray, key: token} # copied by make deploy

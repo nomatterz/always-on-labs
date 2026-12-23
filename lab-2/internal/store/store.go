@@ -37,8 +37,8 @@ var (
 // Group returns res with a name that all copies of the same pod share, and all runs
 // of the same CronJob. Other kinds are a group of their own.
 //
-// shortcut: guessed from the name, as the agent only reads events; use owner
-// references once it may read pods.
+// shortcut: guessed from the name, which works for pods that are gone too; look up the
+// owner references if names are ever guessed wrong.
 func (res Resource) Group() Resource {
 	switch res.Kind {
 	case "Pod":
@@ -54,6 +54,7 @@ type Warning struct {
 	Reason, Note        string
 	Count               int
 	FirstSeen, LastSeen time.Time
+	APIVersion          string `json:"-"` // of the resource
 }
 
 // Verdict is the decision model's opinion of a record.
@@ -97,7 +98,13 @@ type Record struct {
 
 	Service *servicemap.Facts `json:",omitempty"` // its place among the services, set by Get and NextToInvestigate, nil if unknown
 
-	chosen                                            bool // the reflection loop wants it investigated
+	// From the memory, for an investigation.
+	Facts        []string `json:"-"` // how the pod stopped, and what its Deployment runs and ran before
+	Earlier      []string `json:"-"` // earlier issues of the workload
+	Dependencies []string `json:"-"` // recent issues of the services that it calls
+
+	since                                             time.Time // start of the issue, which can be that of an earlier copy
+	chosen                                            bool      // the reflection loop wants it investigated
 	decidedCount, decidedReasons, investigatedReasons int
 }
 
@@ -124,10 +131,13 @@ func (r Record) Summary() (string, error) {
 	}
 	in := struct {
 		Resource
-		Count    int
-		Warnings []warning
-		Service  *servicemap.Facts `json:",omitempty"`
-	}{Resource: r.Resource, Count: r.Count, Service: r.Service}
+		Count        int
+		Warnings     []warning
+		Service      *servicemap.Facts `json:",omitempty"`
+		Facts        []string          `json:",omitempty"`
+		Earlier      []string          `json:",omitempty"`
+		Dependencies []string          `json:",omitempty"`
+	}{Resource: r.Resource, Count: r.Count, Service: r.Service, Facts: r.Facts, Earlier: r.Earlier, Dependencies: r.Dependencies}
 	for _, w := range r.Warnings {
 		in.Warnings = append(in.Warnings, warning{w.Reason, w.Note, w.Count, time.Since(w.LastSeen).Round(time.Second).String() + " ago"})
 	}
@@ -137,7 +147,7 @@ func (r Record) Summary() (string, error) {
 
 // Store keeps the records and the result of the last reflection. It is safe for concurrent use.
 //
-// shortcut: in memory and lost on restart; x-ray replaces it in lab 4.
+// shortcut: in memory and lost on restart; package memory saves the facts about issues.
 type Store struct {
 	// Read-only once in use.
 	History time.Duration
@@ -168,8 +178,16 @@ func (s *Store) Add(res Resource, w Warning) Record {
 	defer s.mu.Unlock()
 
 	oldest := s.dropExpired()
-	r := s.records[res]
+	r, known := s.records[res]
 	r.Resource, r.Group = res, res.Group().Name
+	if !known || w.FirstSeen.Before(r.since) {
+		r.since = w.FirstSeen
+	}
+	for _, o := range s.records { // the first copy can be dropped before the issue is over
+		if o.Group == r.Group && o.Kind == r.Kind && o.Namespace == r.Namespace && o.Cluster == r.Cluster && o.since.Before(r.since) {
+			r.since = o.since
+		}
+	}
 	r.Activity = addActivity(r.Activity, w, oldest)
 	r.Count += w.Count
 	r.Warnings = slices.Clone(r.Warnings) // records already handed out must not change

@@ -40,11 +40,12 @@ func Run(ctx context.Context, cluster string, client kubernetes.Interface, add A
 			Kind:      event.Regarding.Kind,
 			Name:      event.Regarding.Name,
 		}, store.Warning{
-			Reason:    event.Reason,
-			Note:      event.Note,
-			Count:     count,
-			FirstSeen: firstSeen(old, event),
-			LastSeen:  lastSeen(event),
+			Reason:     event.Reason,
+			Note:       event.Note,
+			Count:      count,
+			FirstSeen:  firstSeen(old, event),
+			LastSeen:   lastSeen(event),
+			APIVersion: event.Regarding.APIVersion,
 		})
 		log.Info().Str("event", event.Name).Str("namespace", r.Namespace).Str("kind", r.Kind).Str("name", r.Name).
 			Str("reason", event.Reason).Int("count", r.Count).Time("last_seen", lastSeen(event)).Msg("warning recorded")

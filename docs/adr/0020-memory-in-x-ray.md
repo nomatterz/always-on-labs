@@ -1,0 +1,44 @@
+# 20. Keep only facts in x-ray
+
+- Status: Proposed
+- Date: 2026-12-23
+
+## Context
+
+The agent kept everything in memory, so it forgot each problem an hour after it was over, and could not see that one comes back every night. The labs ask for access to [x-ray](https://github.com/triageagent-dev/x-ray), a memory for agents that stores its entries as Kubernetes objects.
+
+Memory should save model calls and give the model the right context. But what a model concludes can be wrong. If we saved it, one wrong cause would mislead later investigations.
+
+## Decision
+
+Only facts go into x-ray:
+
+- **Issues:** when Kubernetes warned about a resource, its messages, what the status of the affected object says is wrong, why containers stopped, what the Deployment runs and ran before, and which calls to and from the service failed meanwhile. Our code writes this, not a model. Root causes, suggested fixes and the notes of the reflection loop are not saved.
+- **Services over time:** one entry per service with every service that it was ever seen to call or be called by, since when, and since when that is missing. It also counts the problems so far, by warning reason. The agent compares it with its live map ([ADR 14](0014-service-map.md)) every minute and saves only what changed. The live map says what is true now, x-ray what we learned over time.
+- **A picture of the map:** `make map` in the platform saves it as a map that x-ray can draw and follow. The agent only reads it.
+- **What a person says:** `make remember`. Only a person deletes an entry, with `make forget`.
+
+An investigation starts with the facts about its workload, why its containers stopped, up to five earlier issues, and the latest issue of the last day of each service that it calls. The live map says where to look, the memory what happened there. The model needs no calls to fetch these. If the reasoner runs in a sandbox ([ADR 11](0011-lab-4-in-cluster-and-ax.md)), the watcher sends them along with the job, and stays the only one that saves. The model can also search with `recall` and `search_graph`. It gets no tool that writes ([ADR 8](0008-read-only-mcp-tools.md)).
+
+We run x-ray's tenant memory server, where each agent has its own memory and token. `make xray` creates both with two calls to x-ray's admin tools. x-ray is optional: `--xray-mcp-url`, with the token in `XRAY_TOKEN`. While it is down, the agent works without it.
+
+## Alternatives
+
+- **Save findings too:** saves model calls after a restart, but keeps wrong conclusions.
+- **Facts that the model proposes and code checks,** as the mentor's agent does: the next step, once there is time.
+- **x-ray's other memory server:** gives each entry a type, such as fact or hypothesis. But all agents share one token, and its page needs a GitHub, Microsoft or Google sign-in, or none at all.
+- **Relations as text entries:** x-ray draws and follows the links of a map, but not those in a text.
+
+## Consequences
+
+- After a restart, open problems are investigated again.
+- The decision model still chooses what counts as an issue, so what it dismisses is not saved.
+- Warning events stay the only trigger. When one needs attention, our code looks up the affected object, of any kind. It does not poll or watch objects.
+- The time of a change comes from the ReplicaSets that Kubernetes keeps. After a rollback the exact time is unknown. Changes of StatefulSets and DaemonSets are not shown.
+- The agent has the same read-only access as the Kubernetes MCP server: the role `view`, which excludes Secrets, and nodes. It saves only the status, images, memory limits and whether there is a readiness probe, never environment variables, which can contain secrets.
+- "Missing" means no calls in the 24 hours before. If VictoriaMetrics loses its data, relations can be missing for a while, but keep their first date.
+- An agent can only write text to x-ray, not maps. So the picture is from the last `make map`. A call that has no traffic in the 24 hours before is missing.
+- Earlier issues are matched by the name of the workload, which is guessed from the name of the pod.
+- Messages from Kubernetes can contain text from outside. The model is told that they are data.
+- Entries have no type and do not expire. Tokens last 90 days, which is enough for the labs.
+- The embedder that x-ray's chart uses is only built for Intel. In emulation, saving an entry took 20 seconds and failed; `make xray` builds one for Apple Silicon, which takes 0.1 seconds.
