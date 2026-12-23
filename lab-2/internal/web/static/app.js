@@ -437,7 +437,7 @@ function showOverview() {
     const byId = new Map(issues.map((r) => [id(r), r]));
     const found = events.filter((e) => words.every((word) => [e.Name, e.Namespace, e.Kind, e.Cluster, e.Reason, e.Note].join(" ").toLowerCase().includes(word)));
     $("#headline").replaceChildren(`Warning events of the last ${minutes(history)}, as the agent got them`);
-    title = plural(found.length, "event");
+    title = `${plural(found.reduce((sum, e) => sum + e.Count, 0), "event")}, repeats on one line`;
     lines = found.map((e) => eventRow(e, byId.get(id(e))));
   } else {
     const events = issues.reduce((sum, r) => sum + warningsSince(r, seconds() - history), 0);
