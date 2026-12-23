@@ -1,6 +1,6 @@
 # 6. Two-stage model pipeline and reflection loop
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context

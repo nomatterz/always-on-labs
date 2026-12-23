@@ -1,6 +1,6 @@
 # 8. Read-only MCP tools and no secrets in Git
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context

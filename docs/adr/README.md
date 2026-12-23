@@ -1,6 +1,6 @@
 # Architecture decision records
 
-Decisions for the always-on cluster triage agent and the three certificate labs (2, 4 and 5). All are **Proposed**, pending review.
+Decisions for the always-on cluster triage agent and the three certificate labs (2, 4 and 5). All are **Accepted** and built, except where lab 5 is still open.
 
 | ADR | Decision | Why | Labs |
 |---|---|---|---|

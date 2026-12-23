@@ -18,16 +18,7 @@ The commands below run in `lab-4`.
 make deploy
 ```
 
-```mermaid
-flowchart LR
-  W["A warning<br>needs attention"] --> L["Look up the<br>affected object"]
-  L -->|save warnings and facts| X[("x-ray")]
-  S["Live service map"] -->|save who calls whom| X
-  X -->|earlier problems,<br>also of the services it calls| I["Investigation"]
-  L -->|facts of this moment| I
-  I -.->|can search for more| X
-  I --> P["Cause, on the web page.<br>Not saved: can be wrong"]
-```
+![Facts and the service map are saved in x-ray and given to later investigations; causes are not saved](../docs/images/memory.svg)
 
 x-ray runs in its multi-tenant mode: each agent has its own memory and its own token. `make xray` in the platform makes the two MCP calls that this takes, `tenant_create` and `agent_create` ([xray-agent.sh](../platform/xray-agent.sh)).
 
@@ -127,26 +118,12 @@ Tasks are not Kubernetes objects: `kubectl` does not list them, `ax get tasks` d
 
 The watcher stays a pod. The reasoner, the part of the agent that investigates, reflects and answers the chat, becomes a task of AX that is only awake while there is work:
 
-```mermaid
-flowchart TD
-  K["Kubernetes warnings,<br>service map"] --> W
-  W["<b>Watcher</b>: a pod, always on<br>events, severity, context, queues, web page"]
-  W <--> D(["Decision model"])
-  W <-->|saves and reads| X[("x-ray")]
-  W -->|1. wake, later suspend| A["AX"]
-  A --> R
-  R["<b>Reasoner</b>: an AX task in a gVisor sandbox, asleep without work<br>investigations, reflections, chat"]
-  R -->|"2. ask for a job<br>3. send the result"| W
-  R --> G["<b>AX gateway</b><br>only listed hosts, adds the real keys"]
-  G --> L(["Reasoning model"])
-  G -->|searches| X
-  G --> T["Kubernetes, GitHub, Tempo:<br>only reading"]
-```
+![The watcher wakes the reasoner in its sandbox, which reaches models, tools and x-ray only through the AX gateway](../docs/images/sandbox.svg)
 
 Why it is split like this ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)):
 
 - **The watcher cannot sleep,** because a suspended process sees no events. The whole agent as a task would never sleep either, and gain nothing from AX.
-- **Reasoning is rare,** but needs the most: a large model, many tools, and text from logs that nobody checked. It fits a sandbox that sleeps, reaches only the listed hosts and never has the real keys. That is why all of it is there: investigations, reflections and the chat.
+- **Reasoning is rare,** but needs the most: a reasoning model, many tools, and text from logs that nobody checked. It fits a sandbox that sleeps, reaches only the listed hosts and never has the real keys. That is why all of it is there: investigations, reflections and the chat.
 - **The decision model stays in the watcher,** because it decides whether the reasoner is worth waking.
 - **The memory is in the watcher too.** It saves the facts and sends those that fit along with each job. The reasoner can only search for more.
 - **The reasoner asks for its work,** because Substrate lets only AX call into a sandbox.

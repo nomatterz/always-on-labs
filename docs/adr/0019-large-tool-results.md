@@ -1,6 +1,6 @@
 # 19. Keep large tool results out of the prompt
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img">
+<title>How the agent works</title>
+<style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
+<defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
+<rect x=".5" y=".5" width="999" height="419" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<rect x="256" y="70" width="484" height="200" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="498.0" y="89" class="f">The agent</text>
+<path d="M200 68 L228 68 L228 140 L272 140" class="a" marker-end="url(#e)"/>
+<path d="M200 168 L272 168" class="a" marker-end="url(#e)"/>
+<path d="M200 278 L228 278 L228 210 L272 210" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
+<path d="M448 150 L552 150" class="a" marker-end="url(#e)"/>
+<path d="M552 204 L448 204" class="a" marker-end="url(#e)"/>
+<path d="M330 238 L330 340" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
+<path d="M430 238 L430 368 L552 368" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
+<path d="M638 238 L638 340" class="a" marker-end="url(#e)"/>
+<path d="M724 150 L770 150 L770 88 L810 88" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
+<path d="M724 210 L810 210" class="a" marker-end="url(#e)"/>
+<rect x="20" y="40" width="180" height="56" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="110.0" y="64" class="t">Kubernetes</text>
+<text x="110.0" y="83" class="s">warnings</text>
+<rect x="20" y="132" width="180" height="72" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="110.0" y="155" class="t">Service map</text>
+<text x="110.0" y="174" class="s">measured from</text>
+<text x="110.0" y="192" class="s">real traffic</text>
+<rect x="20" y="250" width="180" height="56" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="110.0" y="274" class="t">You</text>
+<text x="110.0" y="293" class="s">web page and chat</text>
+<rect x="272" y="112" width="176" height="126" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="360.0" y="153" class="t">Watcher</text>
+<text x="360.0" y="172" class="s">always on;</text>
+<text x="360.0" y="190" class="s">collects and rates</text>
+<text x="360.0" y="208" class="s">warnings</text>
+<rect x="552" y="112" width="172" height="126" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="638.0" y="153" class="t">Reasoner</text>
+<text x="638.0" y="172" class="s">only when needed;</text>
+<text x="638.0" y="190" class="s">finds causes, answers,</text>
+<text x="638.0" y="208" class="s">sums up health</text>
+<text x="500" y="126" class="l" text-anchor="middle">problems,</text>
+<text x="500" y="142" class="l" text-anchor="middle">questions</text>
+<text x="500" y="222" class="l" text-anchor="middle">causes,</text>
+<text x="500" y="238" class="l" text-anchor="middle">answers</text>
+<rect x="262" y="340" width="150" height="56" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="337.0" y="364" class="t">Decision model</text>
+<text x="337.0" y="383" class="s">system one</text>
+<text x="322" y="308" class="l" text-anchor="end">how severe?</text>
+<rect x="552" y="340" width="172" height="56" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="638.0" y="364" class="t">Memory in x-ray</text>
+<text x="638.0" y="383" class="s">from lab 4 on</text>
+<text x="491" y="360" class="l" text-anchor="middle">saves, reads</text>
+<text x="648" y="308" class="l" text-anchor="start">searches</text>
+<rect x="810" y="60" width="170" height="56" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="895.0" y="93" class="t">Reasoning model</text>
+<rect x="810" y="170" width="170" height="80" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="895.0" y="197" class="t">Tools</text>
+<text x="895.0" y="216" class="s">Kubernetes, GitHub,</text>
+<text x="895.0" y="234" class="s">traces in Tempo</text>
+<text x="895" y="270" class="l" text-anchor="middle">only reading</text>
+</svg>

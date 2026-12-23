@@ -24,7 +24,12 @@ If the Mac slept for long, tasks in AX can fail with `certificate has expired`. 
 kubectl --context kind-lab -n ate-system rollout restart deployment/atenet-egress
 ```
 
-If memory gets tight, `make pause` stops the demo shop and `make resume` starts it again.
+| I want to | Command |
+|---|---|
+| See if everything runs | `make status` |
+| Free memory: stop the demo shop, and start it again | `make pause`, `make resume` |
+| Stop the cluster for today, and go on later | `make stop`, `make start` |
+| Delete the cluster, but keep the downloaded images | `make down` |
 
 ## Web pages
 
@@ -49,31 +54,7 @@ Tempo has no page of its own: use it through Grafana. Beyla has none either.
 
 Why we chose these parts is in [ADR 13](../docs/adr/0013-platform.md), and for x-ray and AX in [ADR 20](../docs/adr/0020-memory-in-x-ray.md) and [ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md).
 
-```mermaid
-flowchart LR
-  B([Your browser]) --> GW["agentgateway<br>*.localhost"]
-  GW --> pages["Web pages of the agent, the shop,<br>Grafana, Phoenix, x-ray and others"]
-  subgraph apps [What runs]
-    S["Demo shop<br>about 20 services"]
-    A["<b>The agent</b><br>from lab 2 or 4"]
-    AX["Agent Substrate and AX<br>sandboxes"]
-  end
-  subgraph mon [What sees it]
-    BE["Beyla<br>eBPF"]
-    VM[("VictoriaMetrics<br>metrics")]
-    TE[("Tempo<br>traces")]
-    GR["Grafana"]
-    PH["Phoenix<br>traces of the agent"]
-  end
-  S -.->|watched by| BE
-  BE --> VM & TE
-  VM & TE --> GR
-  VM -->|service map| A
-  TE -->|failed calls| A
-  A -->|its own steps| PH
-  A <-->|memory| X[("x-ray")]
-  A -->|runs the reasoner in| AX
-```
+![Beyla sees the calls of the demo shop; the agent reads the metrics and traces, and uses Phoenix, x-ray and AX](../docs/images/platform.svg)
 
 | Part | File | Purpose |
 |---|---|---|

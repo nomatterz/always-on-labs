@@ -1,6 +1,6 @@
 # 3. Watch several clusters from one kubeconfig
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context

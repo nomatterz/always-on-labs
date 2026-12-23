@@ -1,6 +1,6 @@
 # 12. Lab 5: optional Temporal workflows
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context
