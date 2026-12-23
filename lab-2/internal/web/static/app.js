@@ -449,8 +449,9 @@ function showMap() {
   })) : el("p", "muted", "Nothing seen in the last 24 hours."));
   $("#service").replaceChildren(...(chosen ? [
     el("h1", "", chosen.service.Name),
-    el("p", "muted", `in ${chosen.service.Namespace} on ${chosen.service.Cluster}`),
-    el("p", chosen.link.className ? "status " + chosen.link.className : "", chosen.state),
+    el("p", "", el("span", "muted", "Namespace "), chosen.service.Namespace),
+    el("p", "", el("span", "muted", "Cluster "), chosen.service.Cluster),
+    ...(chosen.in.length || chosen.issues.length ? [el("p", "", el("span", "muted", "Now "), el("span", chosen.link.className ? "status " + chosen.link.className : "", chosen.state))] : []),
     el("div", "sides", list("Called by", chosen.in, "from"), list("Calls", chosen.out, "to"),
       el("div", "", el("h2", "", "Open issues"), chosen.issues.length ? el("ul", "", ...chosen.issues.map((r) => {
         const link = el("a", "", r.Name);
