@@ -172,16 +172,22 @@ type world struct {
 	asked []string // the warnings in each request to the model
 }
 
-func newWorld(t *testing.T) *world {
+// startTemporal returns the address of a server for one test.
+func startTemporal(t *testing.T) string {
 	t.Helper()
-	temporal, err := testsuite.StartDevServer(t.Context(), testsuite.DevServerOptions{ // downloads it once
+	server, err := testsuite.StartDevServer(t.Context(), testsuite.DevServerOptions{ // downloads it once
 		ClientOptions: &client.Options{}, LogLevel: "error", Stdout: io.Discard, Stderr: io.Discard,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = temporal.Stop() })
-	w := &world{address: temporal.FrontendHostPort(), reads: 1}
+	t.Cleanup(func() { _ = server.Stop() })
+	return server.FrontendHostPort()
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{address: startTemporal(t), reads: 1}
 	llm := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		body, _ := io.ReadAll(req.Body)
 		w.mu.Lock()

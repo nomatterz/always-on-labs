@@ -694,6 +694,43 @@ function showChat() {
   $("#talk").className = call ? "on" : "";
 }
 
+// showStatus shows a status that was asked for at a later time. Its result becomes a part of the
+// chat, so that one can ask about it. It returns whether it is done with s.
+function showStatus(s) {
+  if (s?.Finding && (chat.waiting || call)) return false; // not in the middle of an answer
+  $("#status").hidden = !s || Boolean(s.Finding);
+  if (!s) return true;
+  const at = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (s.Finding) {
+    chat.messages.push({ kind: "question", text: "Status at " + at(s.Finding.At) },
+      { kind: "answer", text: s.Finding.Text || "I found no answer.", finding: s.Finding });
+    showChat();
+    return true;
+  }
+  const nodes = [el("strong", "", "Status at " + at(s.Due)), " ",
+    s.Failed ? "failed. " + s.Problem : s.Waiting ? "is scheduled." : s.Problem ? "is late and will be tried again. " + s.Problem : "is on its way."];
+  if (s.Waiting) {
+    const cancel = el("button", "look", "Cancel");
+    cancel.addEventListener("click", async () => {
+      cancel.disabled = true;
+      const res = await fetch("api/status/cancel", { method: "POST" }).catch(() => ({}));
+      if (!res.ok) cancel.replaceWith("Could not cancel it.");
+    });
+    nodes.push(" ", cancel);
+  }
+  $("#status").replaceChildren(...nodes);
+  return true;
+}
+
+let shownStatus;
+async function pollStatus() {
+  if (page() === "chat") {
+    const text = await fetch("api/status").then((res) => (res.ok ? res.text() : undefined)).catch(() => undefined);
+    if (text && text !== shownStatus && showStatus(JSON.parse(text))) shownStatus = text;
+  }
+  setTimeout(pollStatus, 3000);
+}
+
 // about returns what the agent has to know about the chat: the issue and the last five
 // answers, as older ones cost tokens and help little.
 function about({ about: r, messages }) {
@@ -850,3 +887,4 @@ addEventListener("hashchange", ({ oldURL }) => {
 addEventListener("resize", () => { if (page() === "map") showMap(); });
 $("#search").addEventListener("input", showOverview);
 poll();
+pollStatus();

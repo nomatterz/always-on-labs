@@ -47,5 +47,5 @@ All labs build on this one agent.
 | Requirement | What was done |
 |---|---|
 | Try to reproduce the demo | Used as the reference for the [design](lab-5/README.md#the-course-demo), and not run. Ours runs on our own cluster |
-| Implement any Temporal workflow, or "status in 5 minutes" | Two workflows, [investigation and reflection](agent/internal/durable/durable.go), which go on after a restart: [steps](lab-5/README.md#run) |
+| Implement any Temporal workflow, or "status in 5 minutes" | Both: [investigations and reflections](agent/internal/durable/durable.go) that go on after a restart, and a [status in X minutes](agent/internal/durable/status.go) from the chat: [steps](lab-5/README.md#run) |
 | Choose the workflows that suit our tasks best | [Compared with those of the demo](docs/adr/0012-lab-5-temporal-workflows.md#which-workflows-and-why) |

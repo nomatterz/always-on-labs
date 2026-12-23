@@ -120,7 +120,7 @@ func (c *config) addFlags(flags *flag.FlagSet) {
 	flags.StringVar(&c.reasoning.XRayMCPURL, "xray-mcp-url", "", "`URL` of the MCP endpoint of a tenant in x-ray, such as http://xray/mcp/t/triage, with a token in XRAY_TOKEN; if empty, the agent remembers no earlier issues")
 	flags.StringVar(&c.metricsURL, "metrics-url", "", "`URL` of a Prometheus API with the metrics of Beyla, for the service map; there is none if empty")
 	flags.StringVar(&c.ignoredServices, "ignore-services", "", "comma-separated `services`, as namespace/name, to leave out of the service map")
-	flags.StringVar(&c.temporalAddress, "temporal-address", "", "`address` of Temporal, such as temporal.temporal:7233, which keeps each step of investigations and reflections, so that they go on after a restart; if empty, they start again; for --mode=full and --mode=reasoner")
+	flags.StringVar(&c.temporalAddress, "temporal-address", "", "`address` of Temporal, such as temporal.temporal:7233, which keeps each step of investigations and reflections, so that they go on after a restart, and lets the chat schedule a status for later; if empty, there is neither")
 	flags.TextVar(&c.logLevel, "log-level", zerolog.InfoLevel, "log `level`: debug, info, warn or error")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "Flags:")

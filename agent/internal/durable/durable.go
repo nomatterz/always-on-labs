@@ -1,6 +1,7 @@
-// Package durable runs investigations and reflections as Temporal workflows, so that they
-// go on after the last finished step when this program restarts. Nothing else depends on
-// it: Investigate and Reflect are the same functions that a Reasoner has.
+// Package durable does work in Temporal workflows, which go on when this program restarts:
+// investigations and reflections after their last finished step, and a status at the time
+// that a person asked for. It has all the code that talks to Temporal, and the agent works
+// without it: Investigate and Reflect are the same functions that a Reasoner has.
 package durable
 
 import (
@@ -16,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
+	workflowpb "go.temporal.io/api/workflow/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/converter"
 	sdklog "go.temporal.io/sdk/log"
@@ -54,11 +56,15 @@ type Durable struct {
 // does the steps of these kinds of workflows; it ignores a kind that it does not know.
 func New(address string, reasoner *reasoning.Reasoner, kinds []string, log zerolog.Logger) (*Durable, error) {
 	log = log.With().Str("component", "durable").Logger()
-	c, err := client.NewLazyClient(client.Options{HostPort: address, Logger: sdklog.NewStructuredLogger(slog.New(zerolog.NewSlogHandler(log.Level(zerolog.WarnLevel))))})
+	c, err := newClient(address, log)
 	if err != nil {
 		return nil, err
 	}
 	return &Durable{client: c, reasoner: reasoner, kinds: kinds, log: log}, nil
+}
+
+func newClient(address string, log zerolog.Logger) (client.Client, error) {
+	return client.NewLazyClient(client.Options{HostPort: address, Logger: sdklog.NewStructuredLogger(slog.New(zerolog.NewSlogHandler(log.Level(zerolog.WarnLevel))))})
 }
 
 // Run does the steps of the workflows until ctx is done. It waits for a server that is down.
@@ -67,22 +73,23 @@ func (d *Durable) Run(ctx context.Context) {
 	var running sync.WaitGroup
 	for kind, run := range map[string]any{investigation: d.investigate, reflection: d.reflect} {
 		if slices.Contains(d.kinds, kind) {
-			running.Go(func() { d.work(ctx, kind, run) })
+			running.Go(func() { work(ctx, d.log, kind, func() (worker.Worker, error) { return d.start(kind, run) }) })
 		}
 	}
 	running.Wait()
 }
 
-func (d *Durable) work(ctx context.Context, kind string, run any) {
+// work runs a worker for queue until ctx is done.
+func work(ctx context.Context, log zerolog.Logger, queue string, start func() (worker.Worker, error)) {
 	for {
-		w, err := d.start(kind, run)
+		w, err := start()
 		if err == nil {
-			d.log.Info().Str("queue", kind).Msg("connected to Temporal")
+			log.Info().Str("queue", queue).Msg("connected to Temporal")
 			<-ctx.Done()
 			w.Stop()
 			return
 		}
-		d.log.Warn().Err(err).Str("queue", kind).Msg("cannot connect to Temporal, will retry")
+		log.Warn().Err(err).Str("queue", queue).Msg("cannot connect to Temporal, will retry")
 		select {
 		case <-ctx.Done():
 			return
@@ -172,7 +179,7 @@ func (d *Durable) startOrJoin(ctx context.Context, kind, id, about string, since
 	if err == nil {
 		info := last.RawResponse.GetWorkflowExecutionInfo()
 		var lastAbout string
-		_ = converter.GetDefaultDataConverter().FromPayload(info.GetMemo().GetFields()[aboutKey], &lastAbout) // if it fails, it is another one
+		readMemo(info, aboutKey, &lastAbout)
 		ended := info.GetCloseTime().AsTime()
 		if lastAbout == about && (info.GetStatus() == enums.WORKFLOW_EXECUTION_STATUS_RUNNING ||
 			info.GetStatus() == enums.WORKFLOW_EXECUTION_STATUS_COMPLETED && ended.After(since) && time.Since(ended) < reuseFor) {
@@ -190,22 +197,38 @@ func (d *Durable) startOrJoin(ctx context.Context, kind, id, about string, since
 func (d *Durable) wait(ctx context.Context, run client.WorkflowRun, result any) error {
 	err := run.Get(ctx, result)
 	if ctx.Err() != nil {
-		return errors.New("not finished yet, it goes on in Temporal" + d.lastProblem(run))
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), answerTime)
+		defer cancel()
+		problem := lastProblem(ctx, d.client, run)
+		if problem != "" {
+			problem = ": " + problem
+		}
+		return errors.New("not finished yet, it goes on in Temporal" + problem)
 	}
-	if failed, ok := errors.AsType[*temporal.ApplicationError](err); ok { // without the ids of the workflow
+	return short(err)
+}
+
+// short returns the error of a workflow without its ids.
+func short(err error) error {
+	if failed, ok := errors.AsType[*temporal.ApplicationError](err); ok {
 		return errors.New(failed.Message())
 	}
 	return err
 }
 
+// readMemo stores a value in the memo of a workflow in into, or nothing if it is not there.
+func readMemo(info *workflowpb.WorkflowExecutionInfo, key string, into any) {
+	if value := info.GetMemo().GetFields()[key]; value != nil {
+		_ = converter.GetDefaultDataConverter().FromPayload(value, into) // only this package writes it
+	}
+}
+
 // lastProblem returns why the step that run waits for has failed so far, if it has.
-func (d *Durable) lastProblem(run client.WorkflowRun) (problem string) {
-	ctx, cancel := context.WithTimeout(context.Background(), answerTime)
-	defer cancel()
-	if now, err := d.client.DescribeWorkflow(ctx, run.GetID(), run.GetRunID()); err == nil {
+func lastProblem(ctx context.Context, c client.Client, run client.WorkflowRun) (problem string) {
+	if now, err := c.DescribeWorkflow(ctx, run.GetID(), run.GetRunID()); err == nil {
 		for _, step := range now.RawResponse.GetPendingActivities() {
 			if message := step.GetLastFailure().GetMessage(); message != "" {
-				problem = ": " + message
+				problem = message
 			}
 		}
 	}

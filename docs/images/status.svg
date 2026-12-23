@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 170" role="img">
+<title>A scheduled status</title>
+<style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
+<defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
+<rect x=".5" y=".5" width="999" height="169" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<path d="M188 65 L218 65" class="a" marker-end="url(#e)"/>
+<path d="M386 65 L416 65" class="a" marker-end="url(#e)"/>
+<path d="M584 65 L614 65" class="a" marker-end="url(#e)"/>
+<path d="M782 65 L812 65" class="a" marker-end="url(#e)"/>
+<rect x="20" y="30" width="168" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="104.0" y="61" class="t">Chat</text>
+<text x="104.0" y="80" class="s">&quot;status in 5 minutes&quot;</text>
+<rect x="218" y="30" width="168" height="70" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="302.0" y="61" class="t">Temporal</text>
+<text x="302.0" y="80" class="s">keeps the schedule</text>
+<rect x="416" y="30" width="168" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="500.0" y="61" class="t">Always-on pod</text>
+<text x="500.0" y="80" class="s">wakes the investigator</text>
+<rect x="614" y="30" width="168" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="698.0" y="61" class="t">Investigator</text>
+<text x="698.0" y="80" class="s">assesses the clusters</text>
+<rect x="812" y="30" width="168" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="896.0" y="61" class="t">Chat</text>
+<text x="896.0" y="80" class="s">shows the status</text>
+<rect x="34" y="130" width="16" height="16" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="58" y="143" class="l">added in lab 5</text>
+<rect x="190" y="130" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="214" y="143" class="l">was there before</text>
+
+</svg>

@@ -75,7 +75,7 @@ type health struct {
 
 var self = version{Name: "cluster-triage", Version: "0.1.0"}
 
-// readOnly tells clients that a tool changes nothing. All tools here have it.
+// readOnly tells clients that a tool changes nothing. All tools of New have it.
 var readOnly = &mcp.ToolAnnotations{ReadOnlyHint: true}
 
 // Handler serves MCP over streamable HTTP. It has no login.
@@ -142,6 +142,29 @@ func New(records *store.Store, counter *usage.Counter, m *servicemap.Map) *mcp.S
 		addServiceTools(server, m)
 	}
 	return server
+}
+
+type statusInput struct {
+	Minutes int `json:"minutes" jsonschema:"from now, 1 to 60"`
+}
+
+type statusOutput struct {
+	Due time.Time `json:"due"`
+}
+
+// AddSchedule adds the only tool that does not just read: it asks for a status of the clusters later.
+func AddSchedule(server *mcp.Server, schedule func(ctx context.Context, minutes int) (time.Time, error)) {
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "schedule_status",
+		Description: "Has the state of the clusters assessed in some minutes from now. The result appears on the chat page by itself. " +
+			"Use it only if the engineer asks for a status at a later time.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in statusInput) (*mcp.CallToolResult, any, error) {
+		due, err := schedule(ctx, in.Minutes)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, statusOutput{due}, nil
+	})
 }
 
 func limit(asked int) int {

@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/rs/zerolog"
 
+	"github.com/nomatterz/always-on-labs/agent/internal/durable"
 	"github.com/nomatterz/always-on-labs/agent/internal/memory"
 	"github.com/nomatterz/always-on-labs/agent/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
@@ -34,6 +35,12 @@ type AnswerFunc func(ctx context.Context, about *store.Record, chat []string, pr
 type Memory interface {
 	Earlier(current []store.Issue) []memory.Entry // those that are not among the current ones
 	Facts(ctx context.Context, issue memory.Entry) (string, error)
+}
+
+// Statuses knows the status of the clusters that was asked for at a later time.
+type Statuses interface {
+	Last(context.Context) (*durable.Status, error) // nil if there is none
+	Cancel(context.Context) error
 }
 
 // issue is a record with the service on the map that it belongs to, or nil.
@@ -78,9 +85,9 @@ func (c chatRequest) withResource(log zerolog.Logger) zerolog.Logger {
 }
 
 // Handler serves the page and its API. serviceMap can be nil, and so can saved if there is
-// no memory, and talk if there is no voice. It has no login, so it only answers requests
+// no memory, statuses if they cannot be scheduled, and talk if there is no voice. It has no login, so it only answers requests
 // made to localhost or a name below it, such as triage.localhost.
-func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, saved Memory, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
+func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, saved Memory, statuses Statuses, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
 	log = log.With().Str("component", "web").Logger()
 	files, err := fs.Sub(static, "static")
 	if err != nil {
@@ -136,6 +143,30 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 			return
 		}
 		writeJSON(w, facts)
+	})
+	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, req *http.Request) {
+		var last *durable.Status
+		if statuses != nil {
+			var err error
+			if last, err = statuses.Last(req.Context()); err != nil {
+				log.Warn().Err(err).Msg("cannot read the status")
+				http.Error(w, "Temporal does not answer", http.StatusBadGateway)
+				return
+			}
+		}
+		writeJSON(w, last)
+	})
+	mux.HandleFunc("POST /api/status/cancel", func(w http.ResponseWriter, req *http.Request) {
+		if statuses == nil {
+			http.Error(w, "there is none", http.StatusNotFound)
+			return
+		}
+		if err := statuses.Cancel(req.Context()); err != nil {
+			log.Warn().Err(err).Msg("cannot cancel the status")
+			http.Error(w, "could not cancel it", http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
 	})
 	mux.HandleFunc("POST /api/investigate", func(w http.ResponseWriter, req *http.Request) {
 		var res store.Resource

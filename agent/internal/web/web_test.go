@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/rs/zerolog"
 
+	"github.com/nomatterz/always-on-labs/agent/internal/durable"
 	"github.com/nomatterz/always-on-labs/agent/internal/memory"
 	"github.com/nomatterz/always-on-labs/agent/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
@@ -53,6 +54,14 @@ func TestOtherSitesCannotStartInvestigation(t *testing.T) {
 	req := request("POST", "/api/investigate", `{"Cluster":"a","Namespace":"default","Kind":"Pod","Name":"web"}`)
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	expect(t, req, 403, "")
+}
+
+func TestStatusIsShown(t *testing.T) {
+	expect(t, request("GET", "/api/status", ""), 200, `"Text":"all is fine"`)
+}
+
+func TestStatusIsCancelled(t *testing.T) {
+	expect(t, request("POST", "/api/status/cancel", ""), 202, "")
 }
 
 func TestChatReturnsAnswer(t *testing.T) {
@@ -145,7 +154,7 @@ func TestOtherSitesCannotTalk(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	talk := func(context.Context, *store.Record, []string, int, <-chan []byte, func(voice.Part)) error { return nil }
-	Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, nil, talk, zerolog.Nop()).ServeHTTP(w, req)
+	Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, nil, nil, talk, zerolog.Nop()).ServeHTTP(w, req)
 	if w.Code != 403 {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
@@ -163,7 +172,7 @@ func dialWithLog(t *testing.T, log zerolog.Logger) *websocket.Conn {
 		say(voice.Part{Audio: append([]byte("echo "), <-microphone...)})
 		return nil
 	}
-	srv := httptest.NewServer(Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, nil, talk, log))
+	srv := httptest.NewServer(Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, nil, nil, talk, log))
 	t.Cleanup(srv.Close)
 	conn, _, err := websocket.Dial(t.Context(), srv.URL+"/api/voice", nil)
 	if err != nil {
@@ -194,7 +203,7 @@ func expect(t *testing.T, req *http.Request, status int, body string) {
 		return store.Finding{Text: "answer to " + chat[0]}, nil
 	}
 	w := httptest.NewRecorder()
-	Handler(records, &usage.Counter{}, serviceMap, fakeMemory{}, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
+	Handler(records, &usage.Counter{}, serviceMap, fakeMemory{}, fakeStatuses{}, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
 	if w.Code != status || !strings.Contains(w.Body.String(), body) {
 		t.Errorf("got %d %s, want %d with %q", w.Code, w.Body, status, body)
 	}
@@ -221,3 +230,11 @@ func (fakeMemory) Facts(_ context.Context, e memory.Entry) (string, error) {
 func TestPageShowsEvents(t *testing.T) {
 	expect(t, request("GET", "/api/issues", ""), 200, `"Events":[{"Cluster":"a","Namespace":"default","Kind":"Pod","Name":"web","Reason":"BackOff"`)
 }
+
+type fakeStatuses struct{}
+
+func (fakeStatuses) Last(context.Context) (*durable.Status, error) {
+	return &durable.Status{Finding: &store.Finding{Text: "all is fine"}}, nil
+}
+
+func (fakeStatuses) Cancel(context.Context) error { return nil }

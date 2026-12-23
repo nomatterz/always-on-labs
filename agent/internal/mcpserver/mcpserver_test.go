@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http/httptest"
@@ -163,4 +164,28 @@ func call(t *testing.T, tool string, arguments map[string]any) *mcp.CallToolResu
 		t.Fatal(err)
 	}
 	return res
+}
+
+func TestStatusIsScheduled(t *testing.T) {
+	due := time.Date(2026, 1, 1, 10, 5, 0, 0, time.UTC)
+	server := New(store.New(time.Hour), nil, nil)
+	AddSchedule(server, func(_ context.Context, minutes int) (time.Time, error) {
+		return due.Add(time.Duration(minutes) * time.Minute), nil
+	})
+	web := httptest.NewServer(Handler(server))
+	defer web.Close()
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: web.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "schedule_status", Arguments: map[string]any{"minutes": 12}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got statusOutput
+	decode(t, res, &got)
+	if want := due.Add(12 * time.Minute); !got.Due.Equal(want) {
+		t.Errorf("got %s, want %s", got.Due, want)
+	}
 }

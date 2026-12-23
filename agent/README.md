@@ -35,7 +35,7 @@ There are four ways to deploy it, each with more than the one before:
 | `make deploy` | The agent in one pod, and its two MCP servers |
 | `make memory` | Also a memory in x-ray |
 | `make watcher` | Also its reasoner in two sandboxes that sleep until there is work |
-| `make durable` | Also its steps in Temporal, so that it goes on after a restart |
+| `make durable` | Also Temporal: it goes on after a restart, and the chat can schedule a status for later |
 
 Then open the page with `make ui`. `make` lists all other commands.
 
@@ -66,7 +66,7 @@ Every prompt, tool call and token of the agent is at http://phoenix.localhost, i
 
 ## For other agents
 
-The agent is also a read-only MCP server, at http://triage.localhost/mcp. Its tools are `get_issues`, `get_events`, `get_health`, `get_services`, `get_dependencies`, `get_usage` and `get_version`.
+The agent is also a read-only MCP server, at http://triage.localhost/mcp. Its tools are `get_issues`, `get_events`, `get_health`, `get_services`, `get_dependencies`, `get_usage` and `get_version`. Only our own chat can also schedule a status.
 
 ## Settings
 

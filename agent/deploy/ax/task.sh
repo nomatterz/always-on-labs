@@ -1,7 +1,7 @@
 #!/bin/sh
 # Splits the agent: the pod watches, and two AX tasks of the same image do the reasoning.
-# Needs GEMINI_API_KEY and GITHUB_TOKEN in the environment. With TEMPORAL_ADDRESS, the tasks
-# keep their steps in Temporal.
+# Needs GEMINI_API_KEY and GITHUB_TOKEN in the environment. With TEMPORAL_ADDRESS, they
+# use Temporal.
 set -eu
 cd "$(dirname "$0")"
 context=kind-${CLUSTER:-lab}
@@ -30,7 +30,7 @@ if ! ax get task "reflector-$version" >/dev/null 2>&1; then
 	image=$(docker inspect $repo --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^$repo@") # AX wants the digest
 	sed "s|VERSION|$version|; s|IMAGE|$image|; s|\"TEMPORAL\"|\"${TEMPORAL_ADDRESS:-}\"|" task.yaml | ax apply -f -
 fi
-sed "s|VERSION|$version|" watcher.yaml | k -n triage patch deployment triage-agent --patch-file /dev/stdin
+sed "s|VERSION|$version|; s|\"TEMPORAL\"|\"${TEMPORAL_ADDRESS:-}\"|" watcher.yaml | k -n triage patch deployment triage-agent --patch-file /dev/stdin
 k -n triage scale deployment triage-agent --replicas 1
 k -n triage rollout status deployment/triage-agent --timeout 5m
 

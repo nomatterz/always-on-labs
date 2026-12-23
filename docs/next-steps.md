@@ -59,7 +59,7 @@ So far we have single examples, not measurements. **The first step is a fixed se
 
 **Telling people**
 
-- The agent only shows what it found. How should it reach someone who does not have the page open: a chat message, a page to whoever is on call? Only for high severity, or also for a medium one that lasts or keeps coming back? Too many messages are ignored.
+- The agent only shows what it found, also a status that was asked for. How should it reach someone who does not have the page open: a chat message, a page to whoever is on call? Only for high severity, or also for a medium one that lasts or keeps coming back? Too many messages are ignored.
 
 **Investigations**
 
@@ -111,7 +111,8 @@ grep -rn 'shortcut:' agent
 
 **Built, but not tested for real:**
 
-- [ ] A whole investigation and a whole reflection in Temporal. In the cluster, they were started, interrupted and joined again, but the quota of the model was used up before a result.
+- [ ] A whole investigation, reflection and status in Temporal with a real model. In the cluster, they were started and went on after a restart, but the quota of the model was used up before a result.
+- [ ] Asking for a status in the chat. The tool ran in tests only.
 - [ ] The whole way from an empty cluster to the running page. So far only the single steps ran.
 - [ ] `make -C platform stop`, then `start`.
 - [ ] A spoken conversation, since the chat moved to the reasoner.
