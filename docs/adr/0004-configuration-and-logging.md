@@ -1,6 +1,6 @@
 # 4. Flags for configuration, env vars for secrets, JSON logs
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context

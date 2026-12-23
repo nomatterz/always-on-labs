@@ -1,6 +1,6 @@
 # 5. Minimal, idiomatic Go and Kubernetes code
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context

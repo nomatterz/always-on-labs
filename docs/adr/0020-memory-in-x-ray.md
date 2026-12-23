@@ -1,6 +1,6 @@
 # 20. Keep only facts in x-ray
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 
 ## Context

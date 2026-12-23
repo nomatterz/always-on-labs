@@ -1,6 +1,6 @@
 # 11. Lab 4: run the same agent in the cluster and on AX
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context

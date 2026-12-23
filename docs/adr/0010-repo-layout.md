@@ -1,6 +1,6 @@
 # 10. One repo, one folder per certificate lab
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context

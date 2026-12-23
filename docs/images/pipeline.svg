@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img">
+<title>How a warning becomes a finding</title>
+<style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
+<defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
+<rect x=".5" y=".5" width="999" height="419" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<path d="M190 202 L270 202" class="a" marker-end="url(#e)"/>
+<path d="M360 84 L360 160" class="a" marker-end="url(#e)"/>
+<path d="M450 202 L540 202" class="a" marker-end="url(#e)"/>
+<path d="M360 244 L360 359 L540 359" class="a" marker-end="url(#e)"/>
+<path d="M630 322 L630 244" class="a" marker-end="url(#e)"/>
+<path d="M630 84 L630 160" class="a" marker-end="url(#e)"/>
+<path d="M720 54 L810 54" class="a" marker-end="url(#e)"/>
+<path d="M895 160 L895 84" class="a" marker-end="url(#e)"/>
+<path d="M720 202 L810 202" class="a" marker-end="url(#e)"/>
+<path d="M720 359 L895 359 L895 244" class="a" marker-end="url(#e)"/>
+<rect x="270" y="24" width="180" height="60" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="360.0" y="50" class="t">Service map</text>
+<text x="360.0" y="69" class="s">measured from real traffic</text>
+<rect x="540" y="24" width="180" height="60" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="630.0" y="50" class="t">Read-only tools</text>
+<text x="630.0" y="69" class="s">Kubernetes, GitHub, Tempo</text>
+<rect x="810" y="24" width="170" height="60" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="895.0" y="50" class="t">Chat and voice</text>
+<text x="895.0" y="69" class="s">you ask, a model answers</text>
+<rect x="20" y="160" width="170" height="84" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="105.0" y="189" class="t">1. Watch</text>
+<text x="105.0" y="208" class="s">all Warning events,</text>
+<text x="105.0" y="226" class="s">one record per resource</text>
+<rect x="270" y="160" width="180" height="84" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="360.0" y="189" class="t">2. Decide</text>
+<text x="360.0" y="208" class="s">decision model</text>
+<text x="360.0" y="226" class="s">and fixed rules</text>
+<rect x="540" y="160" width="180" height="84" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="630.0" y="189" class="t">3. Investigate</text>
+<text x="630.0" y="208" class="s">reasoning model</text>
+<text x="630.0" y="226" class="s">looks for the cause</text>
+<rect x="810" y="160" width="170" height="84" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="895.0" y="189" class="t">Web page</text>
+<text x="895.0" y="208" class="s">and MCP server</text>
+<text x="895.0" y="226" class="s">for other agents</text>
+<rect x="540" y="322" width="180" height="74" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="630.0" y="346" class="t">4. Reflect</text>
+<text x="630.0" y="365" class="s">reasoning model,</text>
+<text x="630.0" y="383" class="s">every 30 minutes</text>
+<text x="370" y="126" class="l" text-anchor="start">who depends on it?</text>
+<text x="495" y="178" class="l" text-anchor="middle">severe:</text>
+<text x="495" y="194" class="l" text-anchor="middle">at once</text>
+<text x="450" y="351" class="l" text-anchor="middle">all open problems</text>
+<text x="640" y="288" class="l" text-anchor="start">picks up to 5</text>
+<text x="885" y="120" class="l" text-anchor="end">what the</text>
+<text x="885" y="136" class="l" text-anchor="end">agent knows</text>
+<text x="765" y="178" class="l" text-anchor="middle">cause</text>
+<text x="765" y="194" class="l" text-anchor="middle">and fix</text>
+<text x="808" y="351" class="l" text-anchor="middle">health summary</text>
+</svg>

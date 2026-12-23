@@ -4,19 +4,7 @@ An always-on agent that watches Kubernetes clusters, picks out the warnings that
 
 ## How it works
 
-```mermaid
-flowchart TD
-  E["Warning events<br>of all clusters"] --> W["<b>1. Watch</b><br>one record per resource"]
-  W --> D["<b>2. Decide</b><br>decision model and fixed rules"]
-  M["Service map<br>measured from real traffic"] -->|who depends on it?| D
-  D -->|high severity: at once| I["<b>3. Investigate</b><br>reasoning model with tools"]
-  D -->|all open problems| R["<b>4. Reflect</b><br>every 30 minutes, reasoning model"]
-  R -->|picks up to 5| I
-  T["Read-only tools: Kubernetes,<br>GitHub releases, traces in Tempo"] --> I & C
-  I -->|cause and suggested fix| P["Web page,<br>MCP server for other agents"]
-  R -->|health summary| P
-  P -->|what the agent knows| C["<b>Chat and voice</b><br>you ask, a model answers"]
-```
+![Watch, decide, investigate, reflect: how a warning becomes a finding](../docs/images/pipeline.svg)
 
 1. **Watch.** It receives the Warning events of the clusters and keeps one record per resource ([ADR 2](../docs/adr/0002-event-trigger.md)).
 2. **Decide.** A decision model and fixed rules set the severity. It is a system one model: made for quick, cheap decisions, not for reasoning. They also look at which services depend on the broken one ([ADR 6](../docs/adr/0006-two-stage-model-pipeline.md), [ADR 14](../docs/adr/0014-service-map.md)).

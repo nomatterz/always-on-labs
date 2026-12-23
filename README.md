@@ -54,20 +54,7 @@ The answer of the agent on its web page, with the GitHub calls that led to it:
 
 ## How it works
 
-```mermaid
-flowchart TD
-  K["Kubernetes warnings"] --> W
-  M["Service map,<br>measured from real traffic"] --> W
-  You([You]) <-->|web page and chat| W
-  W["<b>Watcher</b>, always on<br>collects and rates warnings"]
-  W <-->|how severe?| D(["Decision model<br>(system one)"])
-  W -->|"serious problems, questions,<br>regular health check"| R["<b>Reasoner</b>, when needed<br>finds causes, answers, sums up"]
-  R -->|"cause and fix,<br>answer, summary"| W
-  W <-->|saves and reads facts| X[("Memory in x-ray,<br>from lab 4 on")]
-  R -->|searches| X
-  R <--> L(["Reasoning model"])
-  R -->|only reads| T["Kubernetes, GitHub,<br>traces in Tempo"]
-```
+![The watcher collects and rates warnings; the reasoner finds causes and answers questions, with x-ray as memory and read-only tools](docs/images/overview.svg)
 
 - The **watcher** collects the warnings, has a decision model rate them, and remembers facts about earlier problems.
 - The **reasoner** uses a reasoning model to look for the cause of the serious ones, answer the chat, and regularly sum up how the clusters are doing. It is only needed now and then.

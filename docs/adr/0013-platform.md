@@ -1,6 +1,6 @@
 # 13. A local platform with eBPF monitoring
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
 
 ## Context
