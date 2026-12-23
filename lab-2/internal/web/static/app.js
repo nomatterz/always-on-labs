@@ -172,6 +172,7 @@ function activity(events) {
 // why explains in one paragraph how a resource got its outcome.
 function why(r) {
   if (r.Finding) return r.Finding.Text.split("\n")[0] || limitNote;
+  if (r.Resolved) return r.Resolution + ".";
   if (r.Failure) return r.Failure;
   if (!r.Verdict) return "Not checked yet.";
   if (r.Reflection) return "The reflection loop says: " + r.Reflection;
@@ -199,14 +200,24 @@ const sorted = (groups, states) =>
 
 const bucket = 300; // seconds; the agent counts warnings per 5 minutes
 
-// openAt tells whether r had a warning in the 15 minutes before a time. Ongoing
-// problems repeat theirs about every 5 minutes.
-const openAt = (r, at) => Object.keys(r.Activity).some((from) => from <= at && Number(from) + bucket > at - 900);
+// openAt tells whether r had a warning in the 15 minutes before a time, or was still
+// broken, and was not resolved. Ongoing problems repeat their warnings about every 5 minutes.
+const openAt = (r, at) => !(r.Resolved && at >= Date.parse(r.Resolved) / 1000)
+  && (Object.keys(r.Activity).some((from) => from <= at && Number(from) + bucket > at - 900)
+    || Boolean(r.Broken) && at >= Date.parse(lastSeen(r)) / 1000 && at < Date.parse(r.Broken) / 1000 + 900);
+// openIn tells whether r was open at any time in the bucket before a time, so that the
+// chart also shows an issue that was soon resolved.
+const openIn = (r, at) => {
+  const resolved = Date.parse(r.Resolved) / 1000; // NaN if it is not
+  return openAt(r, resolved > at - bucket && resolved <= at ? resolved - 1 : at);
+};
+const isOver = (g) => g.state === "quiet" || g.state === "resolved";
 
 const issueStates = {
   new: { name: "new", color: "bad" },
   open: { name: "open", color: "flagged" },
-  quiet: { name: "went quiet", color: "found" },
+  quiet: { name: "went quiet", color: "idle" },
+  resolved: { name: "resolved", color: "found" },
 };
 
 // issueGroups returns the flagged resources, one group per issue, with their
@@ -216,14 +227,14 @@ function issueGroups(then) {
   return group(issues.filter(flagged), () => "").map((g) => {
     const isOpen = g.members.some((r) => openAt(r, now));
     const wasOpen = g.members.some((r) => openAt(r, then));
-    return { ...g, wasOpen, state: !isOpen ? "quiet" : wasOpen ? "open" : "new" };
+    return { ...g, wasOpen, state: !isOpen ? (g.members.every((r) => r.Resolved) ? "resolved" : "quiet") : wasOpen ? "open" : "new" };
   });
 }
 
 function trend(groups, then) {
   const now = seconds();
   const affected = (at) => issues.filter((r) => flagged(r) && openAt(r, at)).length;
-  const open = groups.filter((g) => g.state !== "quiet").length;
+  const open = groups.filter((g) => !isOver(g)).length;
   const before = groups.filter((g) => g.wasOpen).length;
   const change = open - before || affected(now) - affected(then); // more copies of the same issue is worse too
   const word = change > 0 ? "Worse" : change < 0 ? "Better" : "No change";
@@ -231,14 +242,14 @@ function trend(groups, then) {
   $("#change").className = change > 0 ? "bad" : change < 0 ? "found" : "idle";
   $("#change").replaceChildren(el("strong", "", word),
     ` compared to ${minutes(now - then)} ago: ${plural(before, "open issue")} on ${plural(affected(then), "resource")} then. `
-    + `${groups.filter((g) => g.state === "new").length} new, ${groups.filter((g) => g.state === "quiet").length} went quiet.`);
+    + `${groups.filter((g) => g.state === "new").length} new, ${groups.filter((g) => g.state === "resolved").length} resolved, ${groups.filter((g) => g.state === "quiet").length} went quiet.`);
 
   const step = bucket * Math.ceil(history / bucket / 60); // at most 60 columns
   const columns = [];
   for (let at = now - history + step; at <= now + 1; at += step) {
     let count = 0;
     for (let t = at; t > at - step; t -= bucket) {
-      count = Math.max(count, groups.filter((g) => g.members.some((r) => openAt(r, t))).length);
+      count = Math.max(count, groups.filter((g) => g.members.some((r) => openIn(r, t))).length);
     }
     columns.push({ at, count, known: at >= knownSince });
   }
@@ -286,7 +297,7 @@ function row({ key, state, members }, look) {
     el("strong", "", String(members.length)),
     el("div", "", single ? first.Name : first.Group, el("div", "muted", `${first.Kind} in ${first.Namespace || "cluster"} on ${first.Cluster}`)),
     el("div", "", el("div", "", el("span", "status", look[state].name),
-      el("span", "muted", (severity ? ` · ${severity} severity` : "") + ` · ${plural(events, "event")}`)), el("div", "why", ...prose(why(first)))),
+      el("span", "muted", (severity ? ` · ${severity} severity` : "") + ` · ${plural(events, "event")}` + (look !== issueStates && members.every((r) => r.Resolved) ? " · resolved" : ""))), el("div", "why", ...prose(why(first)))),
     el("div", "muted", age(newest)));
   line.dataset.key = key;
   if (single) {
@@ -349,7 +360,7 @@ function showOverview() {
     const then = Math.max(seconds() - history, knownSince);
     const groups = issueGroups(then);
     trend(groups, then);
-    showHealth(groups.some((g) => g.state !== "quiet"));
+    showHealth(groups.some((g) => !isOver(g)));
     const found = groups.filter((g) => g.members.some(matches));
     title = plural(found.length, "issue");
     lines = sorted(found, Object.keys(issueStates)).flatMap((g) => row(g, issueStates));
@@ -478,6 +489,7 @@ function showIssue() {
   const parts = [
     el("h1", "", r.Name),
     el("p", "muted", status(r), ` · ${r.Kind} in ${r.Namespace || "cluster"} on ${r.Cluster}`),
+    ...(r.Resolved ? [el("p", "note", `Resolved ${new Date(r.Resolved).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ${r.Resolution}.`)] : []),
     look,
     finding,
     el("section", "", el("h2", "", "Warnings"), el("ul", "warnings", ...r.Warnings.map((w) =>
@@ -647,7 +659,7 @@ function load(data) {
   connections = data.Connections ?? [];
   knownSince = Date.parse(data.KnownSince) / 1000 + 900 + bucket;
   const oldest = seconds() - history - 900 - bucket;
-  issues = data.Issues.filter((r) => warningsSince(r, oldest) > 0);
+  issues = data.Issues.filter((r) => warningsSince(r, oldest) > 0 || r.Broken && Date.parse(r.Broken) / 1000 > oldest);
   const clusters = new Set(issues.map((r) => r.Cluster)).size;
   $("#clusters").textContent = clusters > 1 ? clusters + " clusters" : issues[0]?.Cluster ?? "";
   showIssue();

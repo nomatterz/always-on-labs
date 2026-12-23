@@ -22,7 +22,7 @@ type issuesInput struct {
 	Namespace string            `json:"namespace,omitempty"`
 	Name      string            `json:"name,omitempty" jsonschema:"part of the name of an affected resource"`
 	Severity  decision.Severity `json:"severity,omitempty" jsonschema:"medium or high"`
-	State     store.State       `json:"state,omitempty" jsonschema:"open or quiet; both if empty"`
+	State     store.State       `json:"state,omitempty" jsonschema:"open, quiet or resolved; all if empty"`
 	Limit     int               `json:"limit,omitempty" jsonschema:"default 50"`
 }
 
@@ -120,7 +120,7 @@ func New(records *store.Store, counter *usage.Counter, m *servicemap.Map) *mcp.S
 		if in.Severity != "" && in.Severity != decision.Medium && in.Severity != decision.High {
 			return nil, nil, fmt.Errorf("unknown severity %q", in.Severity)
 		}
-		if in.State != "" && in.State != store.Open && in.State != store.Quiet {
+		if in.State != "" && in.State != store.Open && in.State != store.Quiet && in.State != store.Resolved {
 			return nil, nil, fmt.Errorf("unknown state %q", in.State)
 		}
 		found := slices.DeleteFunc(records.Issues(), func(i store.Issue) bool { return !in.matches(i) })

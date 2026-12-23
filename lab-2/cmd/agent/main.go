@@ -216,6 +216,10 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	var ready atomic.Bool // one synced cluster is enough: a dead one must not take the agent down
 	for cluster, client := range clients {
 		g.Go(func() error {
+			pipeline.Resolve(ctx, cluster, client, records, log)
+			return nil
+		})
+		g.Go(func() error {
 			return watcher.Run(ctx, cluster, client, add, func() { ready.Store(true) }, log)
 		})
 	}

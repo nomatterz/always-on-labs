@@ -66,15 +66,7 @@ func expectObject(t *testing.T, json, apiVersion, kind, namespace, name string, 
 	paths := map[string]string{"Pod": "/api/v1/namespaces/shop/pods/email", "Node": "/api/v1/nodes/n1",
 		"Job": "/apis/batch/v1/namespaces/shop/jobs/backup", "PersistentVolumeClaim": "/api/v1/namespaces/shop/persistentvolumeclaims/data",
 		"PodDisruptionBudget": "/apis/policy/v1/namespaces/shop/poddisruptionbudgets/cart"}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != paths[kind] || json == "" {
-			http.NotFound(w, r)
-			return
-		}
-		io.WriteString(w, json)
-	}))
-	t.Cleanup(server.Close)
-	got, err := Object(t.Context(), kubernetes.NewForConfigOrDie(&rest.Config{Host: server.URL}), apiVersion, kind, namespace, name)
+	got, err := Object(t.Context(), serve(t, paths[kind], json), apiVersion, kind, namespace, name)
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("got %q and %v, want %q", got, err, want)
 	}
@@ -141,4 +133,67 @@ func expectStopped(t *testing.T, want string, status corev1.ContainerStatus) {
 
 func TestHealthyDisruptionBudgetSaysNothing(t *testing.T) {
 	expectObject(t, `{"status":{"conditions":[{"type":"DisruptionAllowed","status":"True","reason":"SufficientPods"}]}}`, "policy/v1", "PodDisruptionBudget", "shop", "cart")
+}
+
+// serve returns a client of an API server that has only the object at path as json, or lacks it if that is empty.
+func serve(t *testing.T, path, json string) kubernetes.Interface {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != path {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if json == "" {
+			w.WriteHeader(http.StatusNotFound)
+			json = `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`
+		}
+		io.WriteString(w, json)
+	}))
+	t.Cleanup(server.Close)
+	return kubernetes.NewForConfigOrDie(&rest.Config{Host: server.URL})
+}
+
+func TestMissingObjectIsGone(t *testing.T) { expectState(t, Gone, "") }
+
+func TestReadyObjectIsHealthy(t *testing.T) {
+	expectState(t, Healthy, `{"status":{"conditions":[{"type":"Ready","status":"True"}]}}`)
+}
+
+func TestObjectThatIsNotReadyIsBroken(t *testing.T) {
+	expectState(t, Broken, `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"False"}]}}`)
+}
+
+func TestReadyPodThatCrashedBeforeIsHealthy(t *testing.T) {
+	expectState(t, Healthy, `{"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}],
+		"containerStatuses":[{"name":"email","lastState":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}}`)
+}
+
+func TestCompletedPodIsHealthy(t *testing.T) {
+	expectState(t, Healthy, `{"status":{"phase":"Succeeded","conditions":[{"type":"Ready","status":"False","reason":"PodCompleted"}]}}`)
+}
+
+func TestStateOfFailedObjectStaysUnknown(t *testing.T) {
+	expectState(t, Unknown, `{"status":{"conditions":[{"type":"Failed","status":"True"}]}}`)
+}
+
+func TestStateOfObjectWithoutConditionsIsUnknown(t *testing.T) {
+	expectState(t, Unknown, `{"status":{}}`)
+}
+
+func TestAutoscalerAtItsMinimumIsHealthy(t *testing.T) {
+	expectState(t, Healthy, `{"status":{"conditions":[{"type":"ScalingLimited","status":"True"},{"type":"ScalingActive","status":"True"}]}}`)
+}
+
+func TestUnknownKindIsNotGone(t *testing.T) {
+	if got, err := StateOf(t.Context(), serve(t, "/none", ""), "example.com/v1", "Widget", "shop", "email"); got == Gone || err == nil {
+		t.Errorf("got %q and %v, want an error", got, err)
+	}
+}
+
+func expectState(t *testing.T, want State, json string) {
+	t.Helper()
+	got, err := StateOf(t.Context(), serve(t, "/api/v1/namespaces/shop/pods/email", json), "v1", "Pod", "shop", "email")
+	if err != nil || got != want {
+		t.Errorf("got %q and %v, want %q", got, err, want)
+	}
 }

@@ -20,45 +20,102 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// Object says what is wrong with an object of any kind, according to its status, or that
-// it is gone.
+// State is what Kubernetes knows about an object.
+type State string
+
+const (
+	Unknown State = "" // it does not say, or it ended with a failure and will not recover
+	Gone    State = "gone"
+	Healthy State = "healthy"
+	Broken  State = "broken"
+)
+
+type status struct {
+	Phase      string
+	Conditions []metav1.Condition
+}
+
+// StateOf returns the state of an object of any kind, according to its status.
+func StateOf(ctx context.Context, client kubernetes.Interface, apiVersion, kind, namespace, name string) (State, error) {
+	_, s, err := get(ctx, client, apiVersion, kind, namespace, name)
+	if apierrors.IsNotFound(err) {
+		return Gone, nil
+	}
+	if err != nil {
+		return Unknown, err
+	}
+	has := func(condition string) bool {
+		return slices.ContainsFunc(s.Conditions, func(c metav1.Condition) bool { return c.Type == condition && c.Status == metav1.ConditionTrue })
+	}
+	switch {
+	case s.Phase == "Failed" || has("Failed"):
+		return Unknown, nil
+	case s.Phase == "Succeeded" || has("Complete"):
+		return Healthy, nil
+	case s.badPhase() || slices.ContainsFunc(s.Conditions, func(c metav1.Condition) bool {
+		return bad(c) && c.Type != "ScalingLimited" // normal for an autoscaler at its minimum
+	}):
+		return Broken, nil
+	case len(s.Conditions) > 0 || s.Phase == "Bound":
+		return Healthy, nil
+	}
+	return Unknown, nil
+}
+
+// get reads an object of any kind. The error is only NotFound if the object is missing,
+// not if the API server does not know the kind.
 //
 // shortcut: the path is guessed from the kind, which is right for all built-in kinds that
 // have warnings; ask the discovery API once a custom resource with an odd plural matters.
-func Object(ctx context.Context, client kubernetes.Interface, apiVersion, kind, namespace, name string) ([]string, error) {
+func get(ctx context.Context, client kubernetes.Interface, apiVersion, kind, namespace, name string) (raw []byte, s status, err error) {
 	gv, err := schema.ParseGroupVersion(cmp.Or(apiVersion, "v1"))
 	if err != nil {
-		return nil, err
+		return nil, s, err
 	}
 	root := "/apis/" + gv.String()
 	if gv.Group == "" {
 		root = "/api/" + gv.Version
 	}
 	plural, _ := meta.UnsafeGuessKindToResource(gv.WithKind(kind))
-	raw, err := client.Discovery().RESTClient().Get().AbsPath(root).NamespaceIfScoped(namespace, namespace != "").Resource(plural.Resource).Name(name).Do(ctx).Raw()
+	result := client.Discovery().RESTClient().Get().AbsPath(root).NamespaceIfScoped(namespace, namespace != "").Resource(plural.Resource).Name(name).Do(ctx)
+	raw, _ = result.Raw()
+	err = result.Error() // unlike that of Raw, it has the reason
+	if apierrors.HasStatusCause(err, metav1.CauseTypeUnexpectedServerResponse) {
+		return nil, s, fmt.Errorf("unknown kind %s in %s: %v", kind, gv, err)
+	}
+	if err != nil {
+		return nil, s, err
+	}
+	var object struct{ Status status }
+	err = json.Unmarshal(raw, &object)
+	return raw, object.Status, err
+}
+
+func (s status) badPhase() bool {
+	return s.Phase == "Pending" || s.Phase == "Failed" || s.Phase == "Lost"
+}
+
+// bad reports whether c names a problem. Pods also have ContainersReady, which repeats Ready.
+func bad(c metav1.Condition) bool {
+	return (c.Status == metav1.ConditionTrue) == badIfTrue.MatchString(c.Type) && c.Type != "ContainersReady"
+}
+
+// Object says what is wrong with an object of any kind, according to its status, or that
+// it is gone.
+func Object(ctx context.Context, client kubernetes.Interface, apiVersion, kind, namespace, name string) ([]string, error) {
+	raw, s, err := get(ctx, client, apiVersion, kind, namespace, name)
 	if apierrors.IsNotFound(err) {
 		return []string{kind + " " + name + " no longer exists"}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-
-	var object struct {
-		Status struct {
-			Phase      string
-			Conditions []metav1.Condition
-		}
-	}
-	if err := json.Unmarshal(raw, &object); err != nil {
-		return nil, err
-	}
 	var lines []string
-	if phase := object.Status.Phase; phase == "Pending" || phase == "Failed" || phase == "Lost" {
-		lines = append(lines, kind+" "+name+" is "+phase)
+	if s.badPhase() {
+		lines = append(lines, kind+" "+name+" is "+s.Phase)
 	}
-	for _, c := range object.Status.Conditions {
-		// Pods also have ContainersReady, which repeats Ready.
-		if (c.Status == metav1.ConditionTrue) == badIfTrue.MatchString(c.Type) && c.Type != "ContainersReady" {
+	for _, c := range s.Conditions {
+		if bad(c) {
 			lines = append(lines, strings.Join(strings.Fields(fmt.Sprintf("%s %s has %s=%s: %s %s", kind, name, c.Type, c.Status, c.Reason, c.Message)), " "))
 		}
 	}
