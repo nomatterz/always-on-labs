@@ -81,6 +81,7 @@ input { padding: 8px 12px; border: 1px solid var(--muted); border-radius: 2px; b
 #earlier summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 92px; gap: 16px; padding: 10px 12px; border-top: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere; }
 #earlier summary:hover, #earlier [open] summary { background: var(--panel); }
 #earlier summary > :last-child { text-align: right; }
+#earlier details details { padding-left: 24px; background: var(--panel); }
 #earlier .prose { margin: 0; padding: 4px 12px 12px; background: var(--panel); }
 
 #chat h1 { margin: 0; }

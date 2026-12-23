@@ -4,7 +4,7 @@ const $ = (selector) => document.querySelector(selector);
 let chat = { messages: [] }; // also { about, waiting, draft, looked }; kept until the page is closed
 const open = new Set(); // groups whose members are shown
 let issues = []; // resources with a warning within the history, or shortly before
-let earlier = []; // issues that only the memory still knows, the newest first
+let earlier = []; // issues that only the memory still knows, the newest of each cluster first
 let connections = []; // of the service map
 let usage = {}; // by model
 let health = {}; // the summary of all open issues
@@ -295,19 +295,51 @@ function showHealth(anyOpen) {
   if (health.failure) $("#health").append(el("p", "note", `The last try failed and will be repeated. ${health.failure}`));
 }
 
-// showEarlier lists the issues in the memory, with the facts exactly as they are saved.
+const facts = new Map(); // what the memory says about an issue, once it was opened
+
+// showEarlier lists the resources with issues in the memory, the latest first. The facts
+// about an issue are only read when it is opened.
 function showEarlier(words) {
-  const found = earlier.filter((e) => words.every((word) => e.Text.toLowerCase().includes(word)));
+  const byResource = Map.groupBy(earlier, (e) => e.Cluster + " " + e.Resource);
+  const found = [...byResource].filter(([name]) => words.every((word) => name.toLowerCase().includes(word)));
+  const most = 100; // lines, more are too many to read
   $("#earlier").hidden = page() !== "issues" || !found.length;
-  $("#earlier").replaceChildren(el("h2", "", `${plural(found.length, "earlier issue")} in the memory`), ...found.map((e) => {
-    const key = e.Title + e.First;
-    const line = el("summary", "", el("span", "", e.Title), el("span", "muted", e.End || "how it ended is not known"), el("span", "muted", age(e.Last)));
-    line.dataset.key = key;
-    const node = el("details", "", line, el("p", "prose", e.Text));
-    node.open = open.has(key);
-    node.addEventListener("toggle", () => (node.open ? open.add(key) : open.delete(key)));
-    return node;
-  }));
+  $("#earlier").replaceChildren(el("h2", "", `${plural(found.length, "resource")} with earlier issues`), ...found.slice(0, most).map(([name, list]) =>
+    fold(name, [el("span", "", list[0].Resource, el("div", "muted", "on " + list[0].Cluster)), el("span", "", plural(list.length, "issue")), el("span", "muted", age(list[0].Last))], () =>
+      list.slice(0, most).map((e) => {
+        const key = name + e.First;
+        const line = [el("span", "", new Date(e.First).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })), el("span", "", e.Reasons.join(", "), el("div", "muted", e.End || "how it ended is not known")), el("span", "muted", age(e.Last))];
+        return fold(key, line, () => {
+          const text = el("p", "prose", facts.get(key) ?? "Loading…");
+          if (!facts.has(key)) readFacts(e).then((read) => { facts.set(key, read); text.textContent = read; }, (err) => { text.textContent = err.message; });
+          return [text];
+        });
+      }))),
+  ...(found.length > most ? [el("p", "muted", `${found.length - most} more. Search to find them.`)] : []));
+}
+
+async function readFacts(e) {
+  const res = await fetch("api/earlier?" + new URLSearchParams({ cluster: e.Cluster, resource: e.Resource, first: e.First }));
+  if (!res.ok) throw new Error("The memory cannot be read now. Close and open this to try again.");
+  return (await res.json()) || "The memory has no more facts about this issue.";
+}
+
+// fold is a line that shows its content while it is open.
+function fold(key, line, content) {
+  const summary = el("summary", "", ...line);
+  summary.dataset.key = key;
+  const node = el("details", "", summary);
+  const update = () => node.replaceChildren(summary, ...(node.open ? content() : []));
+  node.open = open.has(key);
+  update();
+  node.addEventListener("toggle", () => {
+    if (node.open === open.has(key)) return; // it was built open
+    if (node.open) open.add(key);
+    else open.delete(key);
+    update();
+    updateAges();
+  });
+  return node;
 }
 
 function row({ key, state, members }, look) {

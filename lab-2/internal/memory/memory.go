@@ -35,17 +35,14 @@ type Memory struct {
 	mu       sync.Mutex
 	services map[servicemap.Service]string // text of the entry about each service
 	problems map[servicemap.Service]string // the line in it that counts the issues
-	entries  map[string]Entry              // issues, by title and name of the entry
+	entries  map[string]map[string]Entry   // the lists of issues, by cluster and name of the entry
 }
 
 // New returns the memory behind url, the MCP endpoint of a tenant.
 func New(url, token string, clusters map[string]kubernetes.Interface, log zerolog.Logger) *Memory {
 	return &Memory{url: url, client: &http.Client{Transport: bearer(token)}, clusters: clusters,
-		log: log.With().Str("component", "memory").Logger(), services: map[servicemap.Service]string{}, problems: map[servicemap.Service]string{}, entries: map[string]Entry{}}
+		log: log.With().Str("component", "memory").Logger(), services: map[servicemap.Service]string{}, problems: map[servicemap.Service]string{}, entries: map[string]map[string]Entry{}}
 }
-
-// name returns how x-ray calls this memory.
-func (m *Memory) name() string { return "mem." + m.url[strings.LastIndex(m.url, "/")+1:] }
 
 type bearer string
 
@@ -70,19 +67,22 @@ func (m *Memory) Investigate(next pipeline.InvestigateFunc, issues func() []stor
 			r.Facts = append(r.Facts, known)
 		}
 		m.mu.Unlock()
+		if err := m.loadList(ctx, r.Cluster); err != nil {
+			m.log.Warn().Err(err).Msg("cannot read the list of issues, investigating without it")
+		}
 		r.Dependencies = m.dependencies(ctx, r)
 
-		notes, err := m.about(ctx, issueTitle(r.Resource))
-		if err != nil {
-			m.log.Warn().Err(err).Msg("cannot read the memory, investigating without it")
-		}
+		earlier := m.issuesOf(r.Cluster, resourceName(r.Resource))
 		for _, i := range issues() {
-			if resource(i).Group() == r.Resource.Group() {
-				notes = slices.DeleteFunc(notes, func(n note) bool { return n.Attrs.Name == issueName(i) })
-			}
+			earlier = slices.DeleteFunc(earlier, func(e Entry) bool { return e.Cluster == i.Cluster && e.name() == issueName(i) })
 		}
-		for _, n := range notes[:min(maxEarlier, len(notes))] {
-			r.Earlier = append(r.Earlier, n.Text)
+		for _, e := range earlier[:min(maxEarlier, len(earlier))] {
+			text, err := m.read(ctx, e.Cluster, e.name())
+			if err != nil {
+				m.log.Warn().Err(err).Msg("cannot read the memory, investigating without it")
+				break
+			}
+			r.Earlier = append(r.Earlier, text)
 		}
 		m.log.Info().Str("issue", issueTitle(r.Resource)).Int("facts", len(r.Facts)).Int("earlier", len(r.Earlier)).Int("dependencies", len(r.Dependencies)).Msg("recalled")
 		return next(ctx, r)
@@ -109,26 +109,20 @@ func (m *Memory) lookUp(ctx context.Context, res store.Resource, apiVersion stri
 	return facts
 }
 
-// note is an entry as x-ray returns it.
-type note struct {
-	Title, Text string
-	Attrs       struct{ Name string }
-}
-
-// about returns the issues with a title, the newest first.
-func (m *Memory) about(ctx context.Context, title string) ([]note, error) {
-	var found struct{ Notes []note }
-	if err := m.call(ctx, "recall", map[string]any{"query": title, "limit": 20}, &found); err != nil {
-		return nil, err
-	}
-	notes := slices.DeleteFunc(found.Notes, func(n note) bool { return n.Title != title })
-	slices.SortFunc(notes, func(a, b note) int { return cmp.Compare(b.Attrs.Name, a.Attrs.Name) }) // they only differ in the time
-	return notes, nil
-}
-
 // save replaces the entry with the same cluster and name.
 func (m *Memory) save(ctx context.Context, cluster, name, title, text string) error {
 	return m.call(ctx, "remember", map[string]any{"project": valid(cluster), "name": name, "title": title, "description": "Facts from the cluster", "text": text}, nil)
+}
+
+// read returns the text of an entry, which is empty if there is none.
+func (m *Memory) read(ctx context.Context, cluster, name string) (string, error) {
+	tenant := m.url[strings.LastIndex(m.url, "/")+1:]
+	var node struct{ Content string }
+	err := m.call(ctx, "get_graph_node", map[string]any{"qn": "mem." + tenant + "//memory/" + valid(cluster) + "/" + name + ".md::" + name}, &node)
+	if err != nil && strings.Contains(err.Error(), "node not found") {
+		err = nil
+	}
+	return node.Content, err
 }
 
 // call decodes the result of a tool into out, unless that is nil.

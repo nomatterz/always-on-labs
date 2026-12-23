@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -303,12 +304,7 @@ func fakeXRay(t *testing.T) string {
 		Project string `json:"project,omitempty"`
 		Title   string `json:"title,omitempty"`
 		About   string `json:"description,omitempty"`
-		Query   string `json:"query,omitempty"`
 		QN      string `json:"qn,omitempty"`
-		Map     string `json:"map,omitempty"`
-		Kind    string `json:"kind,omitempty"`
-		Order   string `json:"order,omitempty"`
-		Limit   int    `json:"limit,omitempty"`
 	}
 	named := map[string]args{}
 	server := mcp.NewServer(&mcp.Implementation{Name: "x-ray"}, nil)
@@ -325,20 +321,6 @@ func fakeXRay(t *testing.T) string {
 	add("remember", func(a args) (any, error) {
 		named["mem.triage//memory/"+a.Project+"/"+a.Name+".md::"+a.Name] = a
 		return map[string]any{}, nil
-	})
-	add("recall", func(args) (any, error) {
-		notes := []any{}
-		for _, a := range named {
-			notes = append(notes, map[string]any{"title": a.Title, "text": a.Text, "attrs": map[string]string{"name": a.Name}})
-		}
-		return map[string]any{"notes": notes}, nil
-	})
-	add("search_graph", func(args) (any, error) {
-		results := []any{}
-		for qn, a := range named {
-			results = append(results, map[string]string{"qn": qn, "title": a.Name, "preview": a.Text[:min(200, len(a.Text))]})
-		}
-		return map[string]any{"results": results}, nil
 	})
 	add("get_graph_node", func(a args) (any, error) {
 		found, ok := named[a.QN]
@@ -368,62 +350,69 @@ func TestServiceWithoutAnyCallsIsMarkedAsMissing(t *testing.T) {
 	expectRelations(t, url, "- calls shop/payment, first seen 2026-12-21 14:05 UTC, missing since 2026-12-22 14:05 UTC")
 }
 
-func TestSavedIssueIsShownAfterRestart(t *testing.T) {
+func TestSavedIssuesAreListedAfterRestart(t *testing.T) {
 	url := fakeXRay(t)
-	save(newMemory(url), quiet("db-0", monday))
-	m := newMemory(url)
-	if err := m.load(t.Context()); err != nil {
-		t.Fatal(err)
+	over := quiet("cart-7884c5d44-x9tjv", monday)
+	over.State, over.Resolved, over.Resolution = store.Resolved, monday.Add(time.Hour), "Pod cart is healthy again"
+	save(newMemory(url), quiet("cart-7884c5d44-x9tjv", monday.AddDate(0, 0, 1)), over)
+	want := []Entry{
+		{Cluster: "a", Resource: "shop/Pod/cart", First: monday.AddDate(0, 0, 1), Last: monday.AddDate(0, 0, 1).Add(time.Hour), Reasons: []string{"Unhealthy"}},
+		{Cluster: "a", Resource: "shop/Pod/cart", First: monday, Last: monday.Add(time.Hour), Reasons: []string{"Unhealthy"}, End: "Pod cart is healthy again"},
 	}
-	if got := m.Earlier(nil, monday); len(got) != 1 || got[0].Title != "a shop/Pod/db" || !got[0].First.Equal(monday) || !got[0].Last.Equal(monday.Add(time.Hour)) {
-		t.Errorf("got %+v, want the issue of Monday", got)
+	if got := listed(t, newMemory(url)); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
-func TestCurrentIssueIsNotShownAsEarlier(t *testing.T) {
+func TestNewIssueKeepsListFromBeforeRestart(t *testing.T) {
+	url := fakeXRay(t)
+	for n := range 150 { // more than x-ray returns per search, each with a new agent
+		save(newMemory(url), quiet(fmt.Sprintf("job%d", n), monday))
+	}
+	if got := listed(t, newMemory(url)); len(got) != 150 {
+		t.Errorf("got %d issues, want all 150", len(got))
+	}
+}
+
+func TestChangedIssueIsListedOnce(t *testing.T) {
 	m := newMemory(fakeXRay(t))
 	i := quiet("db-0", monday)
 	save(m, i)
-	if got := m.Earlier([]store.Issue{i}, monday); len(got) != 0 {
+	i.LastSeen = monday.Add(2 * time.Hour)
+	save(m, i)
+	if got := listed(t, m); len(got) != 1 || !got[0].Last.Equal(i.LastSeen) {
+		t.Errorf("got %+v, want one issue with the new time", got)
+	}
+}
+
+func TestCurrentIssueIsNotEarlier(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	save(m, i)
+	if got := m.Earlier([]store.Issue{i}); len(got) != 0 {
 		t.Errorf("got %+v, want nothing", got)
 	}
 }
 
-func TestShownIssueSaysHowItEnded(t *testing.T) {
+func TestFactsOfListedIssueAreFound(t *testing.T) {
 	m := newMemory(fakeXRay(t))
-	i := quiet("db-0", monday)
-	i.State, i.Resolved, i.Resolution = store.Resolved, monday.Add(time.Hour), "Pod db-0 is healthy again"
-	save(m, i)
-	if got := m.Earlier(nil, monday); len(got) != 1 || got[0].End != "Pod db-0 is healthy again" {
-		t.Errorf("got %+v, want how it ended", got)
+	save(m, quiet("db-0", monday))
+	if got, err := m.Facts(t.Context(), listed(t, m)[0]); err != nil || !strings.Contains(got, "Unhealthy: probe failed") {
+		t.Errorf("got %q and %v, want the facts", got, err)
 	}
 }
 
-func TestEntryAboutServiceIsNotShownAsIssue(t *testing.T) {
-	url := fakeXRay(t)
-	newMemory(url).saveServices(t.Context(), []servicemap.Connection{{Client: checkout, Server: payment}}, monday)
-	m := newMemory(url)
-	if err := m.load(t.Context()); err != nil || len(m.Earlier(nil, monday)) != 0 {
-		t.Errorf("got %+v and %v, want nothing", m.Earlier(nil, monday), err)
+func TestOnlyListedIssuesCanBeRead(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	if _, err := m.Facts(t.Context(), Entry{Cluster: "a", Resource: "secret", First: monday}); err == nil {
+		t.Error("got no error")
 	}
 }
 
-func TestAllRecentIssuesAreShown(t *testing.T) {
-	m := newMemory(fakeXRay(t))
-	for n := range 2 * maxShown {
-		m.keep("x", issueText(quiet(fmt.Sprintf("db%d", n), monday), nil))
+func listed(t *testing.T, m *Memory) []Entry {
+	t.Helper()
+	if err := m.loadList(t.Context(), "a"); err != nil {
+		t.Fatal(err)
 	}
-	if got := m.Earlier(nil, monday); len(got) != 2*maxShown {
-		t.Errorf("got %d issues, want all %d", len(got), 2*maxShown)
-	}
-}
-
-func TestOldIssuesAreLimited(t *testing.T) {
-	m := newMemory(fakeXRay(t))
-	for n := range 2 * maxShown {
-		m.keep("x", issueText(quiet(fmt.Sprintf("db%d", n), monday), nil))
-	}
-	if got := m.Earlier(nil, monday.AddDate(0, 0, 1)); len(got) != maxShown {
-		t.Errorf("got %d issues, want %d", len(got), maxShown)
-	}
+	return m.Earlier(nil)
 }

@@ -14,13 +14,14 @@ Memory should save model calls and give the model the right context. But what a 
 Only facts go into x-ray:
 
 - **Issues:** when Kubernetes warned about a resource, its messages, what the status of the affected object says is wrong, why containers stopped, what the Deployment runs and ran before, which calls to and from the service failed meanwhile, and how and when it was over. Our code writes this, not a model. Root causes, suggested fixes and the notes of the reflection loop are not saved.
+- **A list of problems:** one entry per cluster with every resource that had issues, and for each issue its time, the warning reasons and how it was over.
 - **Services over time:** one entry per service with every service that it was ever seen to call or be called by, since when, and since when that is missing. It also counts the problems so far, by warning reason. The agent compares it with its live map ([ADR 14](0014-service-map.md)) every minute and saves only what changed. The live map says what is true now, x-ray what we learned over time.
 - **A picture of the map:** `make map` in the platform saves it as a map that x-ray can draw and follow. The agent only reads it.
 - **What a person says:** `make remember`. Only a person deletes an entry, with `make forget`.
 
 An investigation starts with the facts about its workload, why its containers stopped, up to five earlier issues, and the latest issue of the last day of each service that it calls. The live map says where to look, the memory what happened there. The model needs no calls to fetch these. If the reasoner runs in a sandbox ([ADR 11](0011-lab-4-in-cluster-and-ax.md)), the watcher sends them along with the job, and stays the only one that saves. The model can also search with `recall` and `search_graph`. It gets no tool that writes ([ADR 8](0008-read-only-mcp-tools.md)).
 
-The page shows the saved issues too, as "earlier issues", so people know what the agent knows. The agent reads them from x-ray once, at its start, and then adds what it saves itself. So the page causes no calls to x-ray.
+x-ray returns at most 20 entries per search, or 100 previews. So our code does not search: it reads the list of problems once, at its start, and the list says which other entries to read. The page shows the list as "earlier issues", so people know what the agent knows, and its chart counts them. It reads the facts about an issue when someone opens it.
 
 We run x-ray's tenant memory server, where each agent has its own memory and token. `make xray` creates both with two calls to x-ray's admin tools. x-ray is optional: `--xray-mcp-url`, with the token in `XRAY_TOKEN`. While it is down, the agent works without it.
 
@@ -34,7 +35,7 @@ We run x-ray's tenant memory server, where each agent has its own memory and tok
 ## Consequences
 
 - After a restart, open problems are investigated again.
-- After a restart, the page and its chart know the 100 entries that were saved last, because x-ray lists no more at once. If more change within the hour that the chart shows, it shows too few. Without a restart it counts all.
+- The list of problems is rewritten with every change. 1000 issues are about 100 KB, which x-ray saves in half a second. With many more, it needs one list per month.
 - The decision model still chooses what counts as an issue, so what it dismisses is not saved.
 - Warning events stay the only trigger. When one needs attention, our code looks up the affected object, of any kind. After that it only looks at this object again until the issue is over ([ADR 2](0002-event-trigger.md)).
 - The time of a change comes from the ReplicaSets that Kubernetes keeps. After a rollback the exact time is unknown. Changes of StatefulSets and DaemonSets are not shown.

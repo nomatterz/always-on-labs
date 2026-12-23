@@ -179,14 +179,27 @@ func expect(t *testing.T, req *http.Request, status int, body string) {
 		progress("half an ans", "")
 		return store.Finding{Text: "answer to " + chat[0]}, nil
 	}
-	earlier := func([]store.Issue, time.Time) []memory.Entry { return []memory.Entry{{Title: "a shop/Pod/old"}} }
 	w := httptest.NewRecorder()
-	Handler(records, &usage.Counter{}, serviceMap, earlier, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
+	Handler(records, &usage.Counter{}, serviceMap, fakeMemory{}, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
 	if w.Code != status || !strings.Contains(w.Body.String(), body) {
 		t.Errorf("got %d %s, want %d with %q", w.Code, w.Body, status, body)
 	}
 }
 
 func TestPageShowsEarlierIssues(t *testing.T) {
-	expect(t, request("GET", "/api/issues", ""), 200, `"Earlier":[{"Title":"a shop/Pod/old"`)
+	expect(t, request("GET", "/api/issues", ""), 200, `"Earlier":[{"Cluster":"a","Resource":"shop/Pod/old"`)
+}
+
+func TestFactsOfEarlierIssueAreRead(t *testing.T) {
+	expect(t, request("GET", "/api/earlier?cluster=a&resource=shop/Pod/old&first=2026-12-21T14:05:00Z", ""), 200, "facts about shop/Pod/old of 14:05")
+}
+
+type fakeMemory struct{}
+
+func (fakeMemory) Earlier([]store.Issue) []memory.Entry {
+	return []memory.Entry{{Cluster: "a", Resource: "shop/Pod/old"}}
+}
+
+func (fakeMemory) Facts(_ context.Context, e memory.Entry) (string, error) {
+	return "facts about " + e.Resource + " of " + e.First.Format("15:04"), nil
 }

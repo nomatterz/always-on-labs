@@ -3,6 +3,8 @@ package memory
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,86 +13,153 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 )
 
-const maxShown = 50 // earlier issues on the page, unless more are recent
-
-// Entry is an issue as x-ray has it.
+// Entry is a saved issue.
 type Entry struct {
-	Title       string
-	First, Last time.Time // warning
-	End         string    `json:",omitempty"` // how it was over, if that is known
-	Text        string
+	Cluster, Resource string    // namespace/kind/workload
+	First, Last       time.Time // warning
+	Reasons           []string  // of the warnings
+	End               string    `json:",omitempty"` // how it was over, if that is known
 }
 
+func (e Entry) name() string { // as issueName
+	return valid(strings.ReplaceAll(e.Resource, "/", ".") + "." + e.First.Format(startFormat))
+}
+
+func entryOf(i store.Issue) Entry {
+	return Entry{Cluster: i.Cluster, Resource: resourceName(resource(i)),
+		First: i.FirstSeen.UTC().Truncate(time.Minute), Last: i.LastSeen.UTC().Truncate(time.Minute), Reasons: i.Reasons, End: i.Resolution}
+}
+
+// listName is the entry of a cluster that lists all its issues. It is the index of the
+// memory: it says which entries to read, as a search in x-ray returns only some of them.
+const listName = "problematic-resources"
+
 var (
-	period = regexp.MustCompile(`^(.+?): Kubernetes warned .*?from (.{16}) (?:until|to) (?:at least )?(.{16}) UTC[.,]`) // "to" is from older versions
-	end    = regexp.MustCompile(`(?m)^- At .{16} UTC: (.*)$`)
+	listedResource = regexp.MustCompile(`^- (\S+): \d+ issues?$`)
+	listedIssue    = regexp.MustCompile(`^  - from (.{16}) until (.{16}) UTC \(([^)]*)\)(?:: (.*))?$`)
 )
 
-// keep adds what x-ray has about an issue to what the page shows, unless it is about something else.
-func (m *Memory) keep(name, text string) {
-	found := period.FindStringSubmatch(text)
-	if found == nil {
-		return
+// listText is the list with the entries of a cluster.
+//
+// shortcut: every change rewrites the list, 1000 issues are about 100 KB; start one per month once it gets slow.
+func listText(cluster string, entries []Entry) string {
+	byResource := map[string][]Entry{}
+	var resources []string // the latest first
+	for _, e := range entries {
+		if byResource[e.Resource] == nil {
+			resources = append(resources, e.Resource)
+		}
+		byResource[e.Resource] = append(byResource[e.Resource], e)
 	}
-	first, err1 := time.Parse(timeFormat, found[2])
-	last, err2 := time.Parse(timeFormat, found[3])
-	if err1 != nil || err2 != nil {
-		return
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: all resources that had problems, and when Kubernetes warned about them.\n", cluster)
+	for _, r := range resources {
+		plural := "s"
+		if len(byResource[r]) == 1 {
+			plural = ""
+		}
+		fmt.Fprintf(&b, "- %s: %d issue%s\n", r, len(byResource[r]), plural)
+		for _, e := range byResource[r] {
+			fmt.Fprintf(&b, "  - from %s until %s UTC (%s)", e.First.Format(timeFormat), e.Last.Format(timeFormat), strings.Join(e.Reasons, ", "))
+			if e.End != "" {
+				b.WriteString(": " + strings.ReplaceAll(e.End, "\n", " "))
+			}
+			b.WriteString("\n")
+		}
 	}
-	e := Entry{Title: found[1], First: first, Last: last, Text: text}
-	if ends := end.FindAllStringSubmatch(text, -1); ends != nil {
-		e.End = ends[len(ends)-1][1]
+	return b.String()
+}
+
+func parseList(cluster, text string) []Entry {
+	var entries []Entry
+	var res string
+	for line := range strings.Lines(text) {
+		line = strings.TrimSuffix(line, "\n")
+		if found := listedResource.FindStringSubmatch(line); found != nil {
+			res = found[1]
+		} else if found := listedIssue.FindStringSubmatch(line); found != nil {
+			first, err1 := time.Parse(timeFormat, found[1])
+			last, err2 := time.Parse(timeFormat, found[2])
+			if err1 == nil && err2 == nil {
+				entries = append(entries, Entry{Cluster: cluster, Resource: res, First: first, Last: last, Reasons: strings.Split(found[3], ", "), End: found[4]})
+			}
+		}
+	}
+	return entries
+}
+
+// loadList reads the list of a cluster, once.
+func (m *Memory) loadList(ctx context.Context, cluster string) error {
+	m.mu.Lock()
+	_, loaded := m.entries[cluster]
+	m.mu.Unlock()
+	if loaded {
+		return nil
+	}
+	text, err := m.read(ctx, cluster, listName)
+	if err != nil {
+		return err
+	}
+	entries := map[string]Entry{}
+	for _, e := range parseList(cluster, text) {
+		entries[e.name()] = e
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries[e.Title+" "+name] = e
-}
-
-// load reads the issues from before the start.
-//
-// shortcut: x-ray lists at most 100 entries, so the chart lacks some if more changed in its time; ask per cluster once that happens.
-func (m *Memory) load(ctx context.Context) error {
-	var found struct {
-		Results []struct{ QN, Title, Preview string }
-	}
-	if err := m.call(ctx, "search_graph", map[string]any{"map": m.name(), "kind": "Memory", "order": "at:desc", "limit": 100}, &found); err != nil {
-		return err
-	}
-	for _, r := range found.Results {
-		if !strings.Contains(r.Preview, ": Kubernetes warned ") { // about a service
-			continue
-		}
-		var entry struct{ Content string }
-		if err := m.call(ctx, "get_graph_node", map[string]any{"qn": r.QN}, &entry); err != nil {
-			return err
-		}
-		m.keep(r.Title, entry.Content)
-	}
+	m.entries[cluster] = entries
 	return nil
 }
 
-// Earlier returns the saved issues that are not among the current ones, the newest first:
-// all with a warning after recent, and some older ones. It does not ask x-ray.
-func (m *Memory) Earlier(current []store.Issue, recent time.Time) []Entry {
+// addToList saves the list of a cluster, which must be loaded, with an issue that is new or has changed.
+func (m *Memory) addToList(ctx context.Context, e Entry) error {
+	m.mu.Lock()
+	m.entries[e.Cluster][e.name()] = e
+	entries := newestFirst(m.entries[e.Cluster])
+	m.mu.Unlock()
+	return m.save(ctx, e.Cluster, listName, e.Cluster+" problematic resources", listText(e.Cluster, entries))
+}
+
+func newestFirst(byName map[string]Entry) []Entry {
+	entries := make([]Entry, 0, len(byName))
+	for _, e := range byName {
+		entries = append(entries, e)
+	}
+	slices.SortFunc(entries, func(a, b Entry) int {
+		return cmp.Or(b.Last.Compare(a.Last), b.First.Compare(a.First), cmp.Compare(a.Resource, b.Resource))
+	})
+	return entries
+}
+
+// issuesOf returns the listed issues of a resource, the newest first.
+func (m *Memory) issuesOf(cluster, resource string) []Entry {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.DeleteFunc(newestFirst(m.entries[cluster]), func(e Entry) bool { return e.Resource != resource })
+}
+
+// Earlier returns the saved issues that are not among the current ones, the newest of each
+// cluster first. It does not ask x-ray.
+func (m *Memory) Earlier(current []store.Issue) []Entry {
 	now := map[string]bool{}
 	for _, i := range current {
-		now[issueTitle(resource(i))+" "+issueName(i)] = true
+		now[i.Cluster+" "+issueName(i)] = true
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entries := []Entry{}
-	for key, e := range m.entries {
-		if !now[key] {
-			entries = append(entries, e)
-		}
+	for _, byName := range m.entries {
+		entries = append(entries, newestFirst(byName)...)
 	}
-	slices.SortFunc(entries, func(a, b Entry) int {
-		return cmp.Or(b.Last.Compare(a.Last), cmp.Compare(a.Title, b.Title), b.First.Compare(a.First))
-	})
-	for n, e := range entries {
-		if n >= maxShown && e.Last.Before(recent) {
-			return entries[:n]
-		}
+	return slices.DeleteFunc(entries, func(e Entry) bool { return now[e.Cluster+" "+e.name()] })
+}
+
+// Facts returns all that is saved about an issue on the list.
+func (m *Memory) Facts(ctx context.Context, e Entry) (string, error) {
+	m.mu.Lock()
+	_, known := m.entries[e.Cluster][e.name()]
+	m.mu.Unlock()
+	if !known {
+		return "", errors.New("no such issue")
 	}
-	return entries
+	return m.read(ctx, e.Cluster, e.name())
 }

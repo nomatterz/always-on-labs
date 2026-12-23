@@ -177,11 +177,11 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		}
 		investigate, reflect, answer, talk = reasoner.Investigate, reasoner.Reflect, reasoner.Answer, reasoner.Talk
 	}
-	var earlier web.EarlierFunc
+	var remembered web.Memory
 	if c.reasoning.XRayMCPURL != "" {
 		saved := memory.New(c.reasoning.XRayMCPURL, c.reasoning.XRayToken, clients, log)
 		investigate = saved.Investigate(investigate, records.Issues)
-		earlier = saved.Earlier
+		remembered = saved
 		g.Go(func() error {
 			saved.Save(ctx, records.Issues, serviceMap)
 			return nil
@@ -226,7 +226,7 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		})
 	}
 
-	mux.Handle("/", web.Handler(records, c.reasoning.Usage, serviceMap, earlier, answer, talk, log))
+	mux.Handle("/", web.Handler(records, c.reasoning.Usage, serviceMap, remembered, answer, talk, log))
 	mux.Handle("/mcp", web.LocalOnly(mcpserver.Handler(known)))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {

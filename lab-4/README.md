@@ -22,7 +22,7 @@ make deploy
 
 x-ray runs in its multi-tenant mode: each agent has its own memory and its own token. `make xray` in the platform makes the two MCP calls that this takes, `tenant_create` and `agent_create` ([xray-agent.sh](../platform/xray-agent.sh)).
 
-`make deploy` deploys the agent as in lab 2, copies its token to its namespace, and sets the two parameters for the remote memory, `XRAY_MCP_URL` and `XRAY_TOKEN` ([agent-xray.yaml](agent-xray.yaml)). It then saves the facts about each issue in x-ray: what Kubernetes warned about, when, what is wrong with the affected object, what its Deployment runs and ran before, and which calls failed. Each investigation starts with these facts, and with recent issues of the services that the affected one calls. It does not save what a model concluded, as that can be wrong ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)). http://triage.localhost/#issues lists the saved issues under "earlier issues".
+`make deploy` deploys the agent as in lab 2, copies its token to its namespace, and sets the two parameters for the remote memory, `XRAY_MCP_URL` and `XRAY_TOKEN` ([agent-xray.yaml](agent-xray.yaml)). It then saves the facts about each issue in x-ray: what Kubernetes warned about, when, what is wrong with the affected object, what its Deployment runs and ran before, and which calls failed. Each investigation starts with these facts, and with recent issues of the services that the affected one calls. It does not save what a model concluded, as that can be wrong ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)). http://triage.localhost/#issues shows the saved issues by resource, under "earlier issues".
 
 ### The service map
 
@@ -190,7 +190,7 @@ To think about:
 - **One investigation at a time.** The reflection waits while the reasoner investigates, and the other way round. Several reasoners could work at once: a worker of AX takes as many sandboxes as fit into its CPU and memory. But an investigation takes seconds and about 3 model calls, so our limit of 10 calls a minute is reached first ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)).
 - **Voice only works in the mode `full`.** It belongs to the reasoner, as it uses the same tools. But it needs a WebSocket to Gemini, which the gateway of AX refuses if it has to add the key. Substrate 1.1.0 allows it, and AX 0.4.0 installs 1.0.0. So wait for the next AX ([ADR 18](../docs/adr/0018-voice.md)).
 - **Who may write.** Only our code saves facts now. A model could also propose patterns, such as "runs out of memory every night", if code checks them first, as the mentor's agent does.
-- **What to forget.** Issues never expire, and x-ray returns at most 20 entries per search. Old issues could be summed up and deleted.
+- **What to forget.** Issues never expire. Old issues could be summed up and deleted.
 - **How far to look.** An investigation gets issues of the services that are called directly, from the last day. The cause can be further away or older, but more context costs more tokens.
 - **What the decision model dismisses** is not saved, so a wrong "harmless" leaves no trace.
 

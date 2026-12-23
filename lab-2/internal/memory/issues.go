@@ -28,13 +28,10 @@ func (m *Memory) Save(ctx context.Context, issues func() []store.Issue, services
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	s := newSaved()
-	loaded := false
 	for {
-		if !loaded {
-			if err := m.load(ctx); err != nil {
-				m.log.Warn().Err(err).Msg("cannot read the earlier issues, will retry")
-			} else {
-				loaded = true
+		for cluster := range m.clusters { // the page shows them
+			if err := m.loadList(ctx, cluster); err != nil {
+				m.log.Warn().Err(err).Str("cluster", cluster).Msg("cannot read the list of issues, will retry")
 			}
 		}
 		select {
@@ -65,15 +62,16 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 		name, res := issueName(i), resource(i)
 		current[name] = true
 		if _, known := s.states[name]; !known { // it can be from before a restart
-			notes, err := m.about(ctx, issueTitle(res))
+			text, err := m.read(ctx, i.Cluster, name)
+			if err == nil {
+				err = m.loadList(ctx, i.Cluster) // or the new list would lack the old issues
+			}
 			if err != nil {
 				m.log.Warn().Err(err).Msg("cannot read the memory, will retry")
 				continue
 			}
-			for _, n := range notes {
-				if _, lines, ok := strings.Cut(n.Text, seen); ok && n.Attrs.Name == name {
-					s.seen[name] = strings.Split(strings.TrimSpace(lines), "\n")
-				}
+			if _, lines, ok := strings.Cut(text, seen); ok {
+				s.seen[name] = strings.Split(strings.TrimSpace(lines), "\n")
 			}
 		}
 		lines := failingCalls(i)
@@ -96,19 +94,20 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 		if s.states[name] == state {
 			continue
 		}
-		text := issueText(i, s.seen[name])
-		if err := m.save(ctx, i.Cluster, name, issueTitle(resource(i)), text); err != nil {
+		err := m.save(ctx, i.Cluster, name, issueTitle(resource(i)), issueText(i, s.seen[name]))
+		if err == nil {
+			err = m.addToList(ctx, entryOf(i))
+		}
+		if err != nil {
 			m.log.Warn().Err(err).Str("issue", name).Msg("cannot save, will retry")
 			continue
 		}
-		m.keep(name, text)
 		if i.Kind == "Pod" {
 			service := servicemap.Service{Cluster: i.Cluster, Namespace: i.Namespace, Name: workloadName(resource(i))}
-			if problems, err := m.countProblems(ctx, service); err == nil {
-				m.mu.Lock()
-				m.problems[service] = problems
-				m.mu.Unlock()
-			}
+			problems := m.countProblems(service)
+			m.mu.Lock()
+			m.problems[service] = problems
+			m.mu.Unlock()
 		}
 		s.states[name] = state
 		m.log.Info().Str("issue", name).Str("state", string(i.State)).Msg("saved")
@@ -142,7 +141,12 @@ func issueName(i store.Issue) string {
 
 // issueTitle is the same for all issues of a workload.
 func issueTitle(res store.Resource) string {
-	return fmt.Sprintf("%s %s/%s/%s", res.Cluster, res.Namespace, res.Kind, workloadName(res))
+	return res.Cluster + " " + resourceName(res)
+}
+
+// resourceName names a workload within its cluster.
+func resourceName(res store.Resource) string {
+	return res.Namespace + "/" + res.Kind + "/" + workloadName(res)
 }
 
 func resource(i store.Issue) store.Resource {
