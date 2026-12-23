@@ -200,16 +200,19 @@ const sorted = (groups, states) =>
 
 const bucket = 300; // seconds; the agent counts warnings per 5 minutes
 
-// openAt tells whether r had a warning in the 15 minutes before a time, or was still
-// broken, and was not resolved. Ongoing problems repeat their warnings about every 5 minutes.
-const openAt = (r, at) => !(r.Resolved && at >= Date.parse(r.Resolved) / 1000)
-  && (Object.keys(r.Activity).some((from) => from <= at && Number(from) + bucket > at - 900)
-    || Boolean(r.Broken) && at >= Date.parse(lastSeen(r)) / 1000 && at < Date.parse(r.Broken) / 1000 + 900);
+// lastSign is when r last had a warning or was seen broken. For a resolved one, that is the
+// end: after a restart, the agent can notice much later that it is over.
+const lastSign = (r) => Math.max(Date.parse(lastSeen(r)), Date.parse(r.Broken) || 0) / 1000;
+
+// openAt tells whether r was open at a time: it had a warning in the 15 minutes before, or
+// was still broken, and was not over. Ongoing problems repeat their warnings about every 5 minutes.
+const openAt = (r, at) => (r.Resolved ? at <= lastSign(r) : at < lastSign(r) + 900)
+  && (Object.keys(r.Activity).some((from) => from <= at && Number(from) + bucket > at - 900) || at >= Date.parse(lastSeen(r)) / 1000);
 // openIn tells whether r was open at any time in the bucket before a time, so that the
-// chart also shows an issue that was soon resolved.
+// chart also shows an issue that was soon over.
 const openIn = (r, at) => {
-  const resolved = Date.parse(r.Resolved) / 1000; // NaN if it is not
-  return openAt(r, resolved > at - bucket && resolved <= at ? resolved - 1 : at);
+  const end = lastSign(r);
+  return openAt(r, r.Resolved && end > at - bucket && end < at ? end : at);
 };
 const isOver = (g) => g.state === "quiet" || g.state === "resolved";
 
@@ -248,7 +251,8 @@ function trend(groups, then) {
   const columns = [];
   for (let at = now - history + step; at <= now + 1; at += step) {
     let count = 0;
-    for (let t = at; t > at - step; t -= bucket) {
+    if (at + step > now + 1) count = open; // the last column is now, like the number above
+    else for (let t = at; t > at - step; t -= bucket) {
       count = Math.max(count, groups.filter((g) => g.members.some((r) => openIn(r, t))).length);
     }
     columns.push({ at, count, known: at >= knownSince });
