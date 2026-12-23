@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
-	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 )
 
 const (
@@ -43,23 +42,20 @@ func (m *Memory) saveServices(ctx context.Context, connections []servicemap.Conn
 
 func (m *Memory) saveService(ctx context.Context, service servicemap.Service, current []string, now string) error {
 	title := service.Cluster + " " + service.String()
-	name := valid("service." + service.Namespace + "." + service.Name)
+	name := "service." + service.Namespace + "." + service.Name
 	m.mu.Lock()
 	known, loaded := m.services[service]
 	problems := m.problems[service]
 	m.mu.Unlock()
 	if !loaded { // it can be from before a restart
-		var node struct{ Content string }
-		tenant := m.url[strings.LastIndex(m.url, "/")+1:]
-		file := "mem." + tenant + "//memory/" + valid(service.Cluster) + "/" + name + ".md::" + name
-		if err := m.call(ctx, "get_graph_node", map[string]any{"qn": file}, &node); err != nil && !strings.Contains(err.Error(), "node not found") {
-			return err
-		}
-		known = node.Content
 		var err error
-		if problems, err = m.countProblems(ctx, service); err != nil {
+		if known, err = m.xray.Read(ctx, service.Cluster, name); err != nil {
 			return err
 		}
+		if err = m.loadList(ctx, service.Cluster); err != nil {
+			return err
+		}
+		problems = m.countProblems(service)
 	}
 
 	seen := map[string]string{} // when each relation was first seen
@@ -90,7 +86,7 @@ func (m *Memory) saveService(ctx context.Context, service servicemap.Service, cu
 	text := title + " is a service. Its relations, measured from real traffic:\n" + strings.Join(append(slices.Compact(lines), problems), "\n")
 	text = strings.TrimSpace(text)
 	if strings.TrimSpace(known) != text {
-		if err := m.save(ctx, service.Cluster, name, title, text); err != nil {
+		if err := m.xray.Save(ctx, service.Cluster, name, title, text); err != nil {
 			return err
 		}
 		m.log.Info().Str("service", title).Msg("saved")
@@ -101,61 +97,22 @@ func (m *Memory) saveService(ctx context.Context, service servicemap.Service, cu
 	return nil
 }
 
-// countProblems sums up the saved issues of a service in a line, which is empty if there
+// countProblems sums up the listed issues of a service in a line, which is empty if there
 // are none.
-//
-// shortcut: x-ray returns at most 20 entries, so it counts no further; keep a counter once
-// a service gets there.
-func (m *Memory) countProblems(ctx context.Context, s servicemap.Service) (string, error) {
-	notes, err := m.about(ctx, s.Cluster+" "+s.Namespace+"/Pod/"+s.Name)
-	if err != nil || len(notes) == 0 {
-		return "", err
+func (m *Memory) countProblems(s servicemap.Service) string {
+	issues := m.issuesOf(s.Cluster, s.Namespace+"/Pod/"+s.Name)
+	if len(issues) == 0 {
+		return ""
 	}
 	count := map[string]int{}
-	for _, n := range notes {
-		warnings, _, _ := strings.Cut(n.Text, seen)
-		for line := range strings.Lines(warnings) {
-			reason, _, ok := strings.Cut(strings.TrimPrefix(line, "- "), ": ")
-			if ok && strings.HasPrefix(line, "- ") && !strings.Contains(reason, " ") {
-				count[reason]++
-			}
+	for _, e := range issues {
+		for _, reason := range e.Reasons {
+			count[reason]++
 		}
 	}
 	var reasons []string
 	for _, reason := range slices.Sorted(maps.Keys(count)) {
 		reasons = append(reasons, fmt.Sprintf("%s in %d", reason, count[reason]))
 	}
-	line := fmt.Sprintf("- problems so far: %d (%s)", len(notes), strings.Join(reasons, ", "))
-	if start, err := startOf(notes[0]); err == nil {
-		line += ", the last one started " + start.Format(timeFormat) + " UTC"
-	}
-	return line, nil
-}
-
-// startOf returns when the issue of an entry started.
-func startOf(n note) (time.Time, error) {
-	return time.Parse(startFormat, n.Attrs.Name[strings.LastIndex(n.Attrs.Name, ".")+1:])
-}
-
-// dependencies returns the latest issue of the last day of each service that r calls,
-// those with failing calls first.
-func (m *Memory) dependencies(ctx context.Context, r store.Record) []string {
-	if r.Service == nil {
-		return nil
-	}
-	var found []string
-	for _, called := range r.Service.Calls[:min(10, len(r.Service.Calls))] {
-		namespace, name, _ := strings.Cut(called.Service, "/")
-		notes, err := m.about(ctx, r.Cluster+" "+namespace+"/Pod/"+name)
-		if err != nil {
-			return found // Investigate logs that x-ray is down
-		}
-		if len(notes) == 0 || len(found) == maxEarlier {
-			continue
-		}
-		if start, err := startOf(notes[0]); err == nil && time.Since(start) < 24*time.Hour {
-			found = append(found, notes[0].Text)
-		}
-	}
-	return found
+	return fmt.Sprintf("- problems so far: %d (%s), the last one started %s UTC", len(issues), strings.Join(reasons, ", "), issues[0].First.Format(timeFormat))
 }

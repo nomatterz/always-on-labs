@@ -104,6 +104,7 @@ spec:
             - --github-mcp-url=http://github-mcp:8082/
             - --tempo-mcp-url=http://tempo.monitoring:3200/api/mcp
             - --http-addr=:8090
+            - --critical-namespaces=kube-system,default # default has the broken examples of the lab
             - --metrics-url=http://victoriametrics.monitoring:8428
             - --ignore-services=shop/otel-collector # throws away what it gets, so nothing depends on it
           env: # traces of the agent itself, with prompts and answers

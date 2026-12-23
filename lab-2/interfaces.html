@@ -40,7 +40,7 @@
 </table></div>
 
 <p style="margin-top: 16px">The reasoner is the only part that uses the agent framework, ADK. To use another framework, replace the four answers of the reasoner.</p>
-<p>All of these but speech can also go to a reasoner in another process, as in <a href="../lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps">lab 4</a>. The package <code>jobs</code> then answers them: it wakes the reasoner through its interface <code>jobs.Sandbox</code> (an AX task), and hands over the question and the answer. The reasoner reads what the watcher knows from the same MCP server as other agents.</p>
+<p>All of these but speech can also go to a reasoner in another process, as in <a href="../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep">lab 4</a>. The package <code>jobs</code> then answers them: it wakes the reasoner through its interface <code>jobs.Sandbox</code> (an AX task), and hands over the question and the answer. The reasoner reads what the watcher knows from the same MCP server as other agents.</p>
 
 <h2>Not behind an interface</h2>
 <p>The store, which holds all records in memory, is used directly by the decision, review and investigation steps, the web page and the MCP server. It will need an interface only if a second kind of storage is added.</p>

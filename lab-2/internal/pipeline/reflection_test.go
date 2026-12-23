@@ -8,10 +8,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
-	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 )
 
@@ -44,10 +42,27 @@ func TestNoWarningsNeedNoModel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		// A model call would panic.
-		go Reflect(ctx, nil, store.New(time.Hour), 3*time.Hour, nil, zerolog.Nop())
+		go Reflect(ctx, store.New(time.Hour), 3*time.Hour, nil, nil, zerolog.Nop())
 		time.Sleep(5 * time.Minute)
 		cancel()
 		synctest.Wait()
+	})
+}
+
+func TestDuePastIssuesNeedNoWarnings(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		ctx, cancel := context.WithCancel(t.Context())
+		go Reflect(ctx, store.New(time.Hour), 3*time.Hour, func() bool { return calls == 0 }, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
+			calls++
+			return store.Reflection{Headline: "summary"}, nil
+		}, zerolog.Nop())
+		time.Sleep(5 * time.Hour)
+		cancel()
+		synctest.Wait()
+		if calls != 1 {
+			t.Errorf("got %d model calls, want 1", calls)
+		}
 	})
 }
 
@@ -56,9 +71,9 @@ func TestReflectionEndsWithTheLastIssue(t *testing.T) {
 		records := store.New(time.Hour)
 		calls := 0
 		ctx, cancel := context.WithCancel(t.Context())
-		go Reflect(ctx, nil, records, 90*time.Minute, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
+		go Reflect(ctx, records, 90*time.Minute, nil, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
 			calls++
-			return store.Reflection{Summary: "summary", Remember: []store.Note{{Key: "k", Text: "t"}}}, nil
+			return store.Reflection{Headline: "summary"}, nil
 		}, zerolog.Nop())
 		warn := func() {
 			r := records.Add(pod, store.Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})
@@ -66,12 +81,12 @@ func TestReflectionEndsWithTheLastIssue(t *testing.T) {
 			time.Sleep(5 * time.Minute)
 		}
 		warn()
-		if h := records.Health(); h.Summary == "" {
-			t.Error("got no summary while there is an issue")
+		if h := records.Health(); h.Headline == "" {
+			t.Error("got no headline while there is an issue")
 		}
 		time.Sleep(2 * time.Hour)
-		if h := records.Health(); h.Summary != "" || len(h.Notes) != 1 {
-			t.Errorf("got %+v, want only the note", h)
+		if h := records.Health(); h.Headline != "" {
+			t.Errorf("got %+v, want nothing", h)
 		}
 		warn() // the same problem again
 		cancel()
@@ -82,57 +97,22 @@ func TestReflectionEndsWithTheLastIssue(t *testing.T) {
 	})
 }
 
-func TestReflectionStartsInvestigation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		records := store.New(time.Hour)
-		r := records.Add(pod, store.Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})
-		records.SetVerdict(r, store.Verdict{Attention: true})
-		ctx, cancel := context.WithCancel(t.Context())
-		flagged := NewQueue(time.Second)
-		go Investigate(ctx, flagged, records, find, zerolog.Nop())
-		go Reflect(ctx, flagged, records, 3*time.Hour, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
-			return store.Reflection{Summary: "summary", Opinions: []store.Opinion{{ID: 0, Investigate: true}}}, nil
-		}, zerolog.Nop())
-		time.Sleep(5 * time.Minute)
-		cancel()
-		synctest.Wait()
-		if records.Get(pod).Finding == nil {
-			t.Error("got no finding")
-		}
-	})
-}
-
-func TestOpinionIsInTraceOfResource(t *testing.T) {
-	spans := tracetest.NewInMemoryExporter()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(spans))
-	otel.SetTracerProvider(provider)
-	records := store.New(time.Hour)
-	r := records.Add(pod, store.Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})
-	records.SetVerdict(r, store.Verdict{Attention: true})
-	_, first := provider.Tracer("").Start(t.Context(), "triage")
-	records.SetTrace(pod, first.SpanContext())
-	traceOpinions(t.Context(), records.ToReflect(), []store.Opinion{{ID: 0, Reason: "why"}}, records)
-	if got := spans.GetSpans(); len(got) != 1 || got[0].Parent.SpanID() != first.SpanContext().SpanID() {
-		t.Errorf("got %+v, want one step below the first", got)
-	}
-}
-
 // expectPasses runs Reflect for a (simulated) time on one issue that stays
 // open, and counts how often the model is asked. A second issue with a
 // severity starts later, unless severity is empty.
-func expectPasses(t *testing.T, want int, length time.Duration, err error, severity string, later time.Duration) {
+func expectPasses(t *testing.T, want int, length time.Duration, err error, severity decision.Severity, later time.Duration) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		calls := 0
 		records := store.New(24 * time.Hour)
 		ctx, cancel := context.WithCancel(t.Context())
-		go Reflect(ctx, nil, records, 3*time.Hour, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
+		go Reflect(ctx, records, 3*time.Hour, nil, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
 			calls++
-			return store.Reflection{Summary: "summary"}, err
+			return store.Reflection{Headline: "summary"}, err
 		}, zerolog.Nop())
-		warn := func(name, severity string) {
+		warn := func(name string, severity decision.Severity) {
 			r := records.Add(store.Resource{Kind: "Node", Name: name}, store.Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})
-			records.SetVerdict(r, store.Verdict{Attention: true, Ongoing: severity == "high"})
+			records.SetVerdict(r, store.Verdict{Attention: true, Ongoing: true, Severity: severity})
 		}
 		for past := time.Duration(0); past < length; past += time.Minute {
 			warn("first", "medium")

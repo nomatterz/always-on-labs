@@ -26,11 +26,15 @@ const (
 
 // Each lane has one job at a time, so that a person does not wait for an investigation.
 const (
-	background = "background" // investigations and reflections
-	chat       = "chat"
+	investigation = "investigation"
+	reflection    = "reflection"
+	chat          = "chat"
 )
 
-// job is to answer Chat, to investigate a record or, with neither, to reflect on issues.
+// Lanes is a list of all.
+var Lanes = []string{investigation, reflection, chat}
+
+// job is to answer Chat, to investigate a record or to reflect.
 type job struct {
 	ID       int64
 	Deadline time.Time
@@ -43,11 +47,20 @@ type job struct {
 	Record                       *store.Record `json:",omitempty"`
 	Facts, Earlier, Dependencies []string      `json:",omitempty"` // of the record, whose JSON for the web page leaves them out
 
-	Issues []store.Issue `json:",omitempty"`
-	Notes  []store.Note  `json:",omitempty"`
+	Reflect *store.ReflectionInput `json:",omitempty"`
 }
 
-// progress is what a chat has so far.
+func (j job) lane() string {
+	switch {
+	case len(j.Chat) > 0:
+		return chat
+	case j.Reflect != nil:
+		return reflection
+	}
+	return investigation
+}
+
+// progress is what a chat has so far. For other jobs it only asks whether they are still wanted.
 type progress struct {
 	ID             int64
 	Text, ToolCall string `json:",omitempty"`

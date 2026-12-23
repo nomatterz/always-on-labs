@@ -44,18 +44,24 @@ func TestIssueGoesQuietIfTheLookupFails(t *testing.T) {
 // some age and Kubernetes gives an answer about its pod.
 func expectResolved(t *testing.T, want store.State, age time.Duration, code int, answer string) {
 	t.Helper()
+	client := answering(t, code, answer)
+	records, seen := store.New(time.Hour), time.Now().Add(-age)
+	r := records.Add(store.Resource{Cluster: "a", Namespace: "shop", Kind: "Pod", Name: "ad"}, store.Warning{Reason: "Failed", Count: 1, FirstSeen: seen, LastSeen: seen, APIVersion: "v1"})
+	records.SetVerdict(r, store.Verdict{Attention: true, Ongoing: true})
+
+	resolve(t.Context(), "a", client, records, zerolog.Nop())
+	if got := records.Issues()[0].State; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// answering returns a client of a cluster that gives the same answer to all requests.
+func answering(t *testing.T, code int, answer string) kubernetes.Interface {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
 		io.WriteString(w, answer)
 	}))
 	t.Cleanup(server.Close)
-	records, seen := store.New(time.Hour), time.Now().Add(-age)
-	r := records.Add(store.Resource{Cluster: "a", Namespace: "shop", Kind: "Pod", Name: "ad"}, store.Warning{Reason: "Failed", Count: 1, FirstSeen: seen, LastSeen: seen, APIVersion: "v1"})
-	records.SetVerdict(r, store.Verdict{Attention: true, Ongoing: true})
-
-	resolve(t.Context(), "a", kubernetes.NewForConfigOrDie(&rest.Config{Host: server.URL}), records, zerolog.Nop())
-	if got := records.Issues()[0].State; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
+	return kubernetes.NewForConfigOrDie(&rest.Config{Host: server.URL})
 }

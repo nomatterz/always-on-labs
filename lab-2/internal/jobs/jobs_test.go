@@ -55,10 +55,10 @@ func TestErrorOfReasonerComesBack(t *testing.T) {
 }
 
 func TestIssuesAreReflectedOn(t *testing.T) {
-	q := start(t, &sandbox{}, Worker{Reflect: func(_ context.Context, issues []store.Issue, _ []store.Note) (store.Reflection, error) {
-		return store.Reflection{Summary: issues[0].Name}, nil
+	q := start(t, &sandbox{}, Worker{Reflect: func(_ context.Context, in store.ReflectionInput) (store.Reflection, error) {
+		return store.Reflection{Headline: in.Issues[0].Name}, nil
 	}})
-	if r, err := q.Reflect(deadline(t), []store.Issue{{Name: "cart"}}, nil); err != nil || r.Summary != "cart" {
+	if r, err := q.Reflect(deadline(t), store.ReflectionInput{Issues: []store.Issue{{Name: "cart"}}}); err != nil || r.Headline != "cart" {
 		t.Errorf("got %+v, %v", r, err)
 	}
 }
@@ -95,7 +95,7 @@ func TestWatcherCountsRequestsOfReasoner(t *testing.T) {
 
 func TestWrongTokenGetsNoJob(t *testing.T) {
 	w := httptest.NewRecorder()
-	NewQueue("secret", nil, nil, 0, zerolog.Nop()).Handler(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest("GET", nextPath+chat, nil))
+	NewQueue("secret", nil, nil, nil, 0, zerolog.Nop()).Handler(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest("GET", nextPath+chat, nil))
 	if w.Code != 401 {
 		t.Errorf("got status %d", w.Code)
 	}
@@ -112,10 +112,23 @@ func TestSandboxIsResumedForJob(t *testing.T) {
 	}
 }
 
+func TestReflectionLeavesInvestigatorAsleep(t *testing.T) {
+	s := &sandbox{}
+	q := start(t, s, Worker{Reflect: func(context.Context, store.ReflectionInput) (store.Reflection, error) {
+		return store.Reflection{}, nil
+	}})
+	if _, err := q.Reflect(deadline(t), store.ReflectionInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.list(); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}
+
 func TestSandboxIsSuspendedWhenIdle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &sandbox{}
-		q := NewQueue("", nil, s, time.Minute, zerolog.Nop())
+		q := NewQueue("", nil, s, &sandbox{}, time.Minute, zerolog.Nop())
 		use(q)
 		time.Sleep(time.Minute)
 		synctest.Wait()
@@ -128,7 +141,7 @@ func TestSandboxIsSuspendedWhenIdle(t *testing.T) {
 func TestSandboxIsNotSuspendedSoonAfterLastJob(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &sandbox{}
-		q := NewQueue("", nil, s, time.Minute, zerolog.Nop())
+		q := NewQueue("", nil, s, &sandbox{}, time.Minute, zerolog.Nop())
 		use(q)
 		time.Sleep(30 * time.Second)
 		use(q)
@@ -145,7 +158,7 @@ func TestSandboxIsNotSuspendedSoonAfterLastJob(t *testing.T) {
 func TestSilentSandboxIsSuspended(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &sandbox{}
-		q := NewQueue("", nil, s, time.Hour, zerolog.Nop())
+		q := NewQueue("", nil, s, &sandbox{}, time.Hour, zerolog.Nop())
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		_, err := q.Investigate(ctx, record)
@@ -159,8 +172,8 @@ func TestSilentSandboxIsSuspended(t *testing.T) {
 func TestSandboxIsNotSuspendedDuringOtherJob(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &sandbox{}
-		q := NewQueue("", nil, s, time.Minute, zerolog.Nop())
-		_ = q.resume(t.Context()) // a long job
+		q := NewQueue("", nil, s, &sandbox{}, time.Minute, zerolog.Nop())
+		_ = q.investigator.resume(t.Context()) // a long job
 		use(q)
 		time.Sleep(time.Hour)
 		synctest.Wait()
@@ -243,6 +256,23 @@ func TestReasonerStopsWhenUserLeaves(t *testing.T) {
 	}
 }
 
+func TestReasonerStopsWhenWatcherStops(t *testing.T) {
+	ctx, stop := context.WithCancel(deadline(t))
+	stopped := make(chan struct{})
+	q := start(t, &sandbox{}, Worker{Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
+		stop()
+		<-ctx.Done()
+		close(stopped)
+		return store.Finding{}, ctx.Err()
+	}})
+	_, _ = q.Investigate(ctx, record)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Error("it goes on")
+	}
+}
+
 func TestRequestsOfParallelJobsCountOnce(t *testing.T) {
 	counter := &usage.Counter{}
 	r := &reported{counter: counter}
@@ -263,7 +293,7 @@ func TestReasonerReachesToolsOfWatcher(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer secret")
 	w := httptest.NewRecorder()
 	tools := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
-	NewQueue("secret", nil, nil, 0, zerolog.Nop()).Handler(tools).ServeHTTP(w, req)
+	NewQueue("secret", nil, nil, nil, 0, zerolog.Nop()).Handler(tools).ServeHTTP(w, req)
 	if w.Code != http.StatusTeapot {
 		t.Errorf("got status %d", w.Code)
 	}
@@ -277,8 +307,8 @@ func TestTaskNeedsAtespace(t *testing.T) {
 
 // use does what a job does with the sandbox.
 func use(q *Queue) {
-	_ = q.resume(context.Background())
-	q.release(false)
+	_ = q.investigator.resume(context.Background())
+	q.investigator.release(false)
 }
 
 type sandbox struct {
@@ -305,10 +335,10 @@ func (s *sandbox) Suspend(context.Context) error { return s.add("suspend") }
 // start returns the queue of a watcher for which w works.
 func start(t *testing.T, s Sandbox, w Worker) *Queue {
 	t.Helper()
-	q := NewQueue("secret", &usage.Counter{}, s, time.Hour, zerolog.Nop())
+	q := NewQueue("secret", &usage.Counter{}, s, &sandbox{}, time.Hour, zerolog.Nop())
 	server := httptest.NewServer(q.Handler(http.NotFoundHandler()))
 	t.Cleanup(server.Close)
-	w.WatcherURL, w.Token, w.Log = server.URL, "secret", zerolog.Nop()
+	w.WatcherURL, w.Token, w.Lanes, w.Log = server.URL, "secret", Lanes, zerolog.Nop()
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {

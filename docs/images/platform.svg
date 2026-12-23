@@ -33,6 +33,6 @@
 <rect x="540" y="310" width="190" height="62" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="635.0" y="337" class="t">x-ray</text>
 <text x="635.0" y="356" class="s">what it remembers</text>
 <rect x="810" y="310" width="170" height="62" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="895.0" y="337" class="t">Substrate and AX</text>
-<text x="895.0" y="356" class="s">sandbox: reasoner</text>
+<text x="895.0" y="356" class="s">sandboxes: reasoner</text>
 <rect x="20" y="404" width="960" height="44" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="500.0" y="431" class="t">agentgateway: opens the web pages at http://*.localhost</text>
 </svg>

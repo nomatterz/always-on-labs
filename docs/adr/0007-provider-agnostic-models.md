@@ -9,7 +9,7 @@ We must be able to switch model provider at any time. This is an important requi
 
 ## Decision
 
-**Reasoning model:** Google ADK, with the provider, model and base URL set by flags, and the API key from an env var named by flag. `--llm-provider` picks one of two ADK clients:
+**Reasoning model:** Google ADK, with the provider, model and base URL set by flags, and the API key from an env var named by flag. `--reasoning-provider` picks one of two ADK clients:
 
 - `gemini`: ADK's native Gemini client, today's default;
 - `openai`: any OpenAI-compatible endpoint, such as LiteLLM, OpenAI, OpenRouter, Ollama or vLLM.

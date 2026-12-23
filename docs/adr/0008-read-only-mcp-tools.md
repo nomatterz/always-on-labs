@@ -27,4 +27,5 @@ The agent runs unattended, and a model picks its tool calls while reading untrus
 - The MCP server can be upgraded, restarted or shared without touching the agent. While it is down, investigations fail and are retried. Without GitHub, for example after the token expired, they continue and the finding shows that the GitHub tools were missing.
 - One MCP server serves all watched clusters, so both read the same kubeconfig.
 - Each lab README says which env vars or Secrets to create. Manifests refer to them by name only.
-- Waking and suspending the AX Task of the reasoner is not read-only. Only the watcher's code does it, and no model has a tool for it ([ADR 11](0011-lab-4-in-cluster-and-ax.md)).
+- The reflection loop has tools that change the agent's own memory. They are not MCP tools, nobody else can call them, and our code checks each change ([ADR 6](0006-two-stage-model-pipeline.md#reflection-loop)).
+- Waking and suspending the AX Tasks of the reasoner is not read-only. Only the watcher's code does it, and no model has a tool for it ([ADR 11](0011-lab-4-in-cluster-and-ax.md)).

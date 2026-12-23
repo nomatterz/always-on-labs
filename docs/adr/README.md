@@ -1,6 +1,6 @@
 # Architecture decision records
 
-Decisions for the always-on cluster triage agent and the three certificate labs (2, 4 and 5). All are **Accepted** and built, except where lab 5 is still open.
+Decisions for the always-on cluster triage agent and the three certificate labs (2, 4 and 5). All are accepted and built, except ADR 12, which is not built yet.
 
 | ADR | Decision | Why | Labs |
 |---|---|---|---|
@@ -14,8 +14,8 @@ Decisions for the always-on cluster triage agent and the three certificate labs 
 | [8](0008-read-only-mcp-tools.md) | Read-only MCP tools and no secrets in Git | A model that reads logs anyone can write must not be able to change anything | 2, 4, 5 |
 | [9](0009-embedded-web-ui.md) | One small web page embedded in the binary | We see what the agent does and can ask it, without a separate frontend project | 2, 4, 5 |
 | [10](0010-repo-layout.md) | One repo, one folder per certificate lab | The labs are stages of one agent, so its code must not exist twice | 2, 4, 5 |
-| [11](0011-lab-4-in-cluster-and-ax.md) | One image: everything in a pod, or the watcher as a pod and the reasoner as an AX task | Watching never stops, reasoning is rare: so only the reasoning sleeps in a sandbox, without the real keys | 4 |
-| [12](0012-lab-5-temporal-workflows.md) | Optional Temporal workflows | Work that waits must survive a restart | 5 |
+| [11](0011-lab-4-in-cluster-and-ax.md) | One image: everything in a pod, or the watcher as a pod and the reasoner as two AX tasks | Watching never stops, reasoning is rare: so only the reasoning sleeps in a sandbox, without the real keys | 4 |
+| [12](0012-lab-5-temporal-workflows.md) | Optional Temporal workflows (not built yet) | Work that waits must survive a restart | 5 |
 | [13](0013-platform.md) | A local platform with eBPF monitoring | The agent needs real services with real failures, on one laptop | 2, 4, 5 |
 | [14](0014-service-map.md) | A measured service map | How bad a problem is depends on who needs the service, and a guessed map is worse than none | 2, 4, 5 |
 | [15](0015-traces-for-investigations.md) | Traces for investigations | They show which call fails, when events and logs do not | 2, 4, 5 |
@@ -23,4 +23,4 @@ Decisions for the always-on cluster triage agent and the three certificate labs 
 | [17](0017-model-limits.md) | Limits for model use | A burst of warnings must not use up the quota in the middle of an investigation | 2, 4, 5 |
 | [18](0018-voice.md) | Voice answers from memory first | Speech needs an answer in about two seconds, and each turn is paid for | 2, 4, 5 |
 | [19](0019-large-tool-results.md) | Keep large tool results out of the prompt | One large result can cost more than the rest of the investigation | 2, 4, 5 |
-| [20](0020-memory-in-x-ray.md) | Keep only facts in x-ray | Earlier problems help the next investigation, but a wrong conclusion would mislead it | 4, 5 |
+| [20](0020-memory-in-x-ray.md) | Keep facts in x-ray, and turn old ones into patterns | Earlier problems help the next investigation, but a wrong cause would mislead it | 4, 5 |

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/xray"
 )
 
 var monday = time.Date(2026, 12, 21, 14, 5, 0, 0, time.UTC)
@@ -149,6 +152,59 @@ func TestKubernetesIsOnlyAskedAfterNewWarning(t *testing.T) {
 	}
 }
 
+func TestEndedIssueIsLeftAloneAfterRestart(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	i.Warnings, i.State, i.Resolution = 1, store.Resolved, "Pod db-0 is healthy again"
+	save(m, i)
+	m = restarted(m)
+	var requests atomic.Int32
+	m.clusters = failedPod(t, &requests)
+	save(m, i)
+	if requests.Load() != 0 {
+		t.Errorf("asked Kubernetes %d times, want 0", requests.Load())
+	}
+}
+
+func TestEndedIssueIsSavedAgainAfterNewWarning(t *testing.T) {
+	m, s := newMemory(fakeXRay(t)), newSaved()
+	i := quiet("db-0", monday)
+	i.Warnings, i.State, i.Resolution = 1, store.Resolved, "Pod db-0 is healthy again"
+	save(m, i)
+	m.saveIssues(t.Context(), []store.Issue{i}, s) // as after a restart
+	i.Warnings, i.State, i.Resolution, i.LastSeen = 2, store.Open, "", i.LastSeen.Add(time.Minute)
+	m.saveIssues(t.Context(), []store.Issue{i}, s)
+	if got := m.Earlier(nil); len(got) != 1 || got[0].End != "" {
+		t.Errorf("got %+v, want one that is not over", got)
+	}
+}
+
+func TestIssueGoesOnWhenKubernetesForgotItsStart(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	save(m, i)
+	i.FirstSeen, i.LastSeen = i.FirstSeen.Add(30*time.Minute), i.LastSeen.Add(30*time.Minute)
+	save(restarted(m), i)
+	m = restarted(m)
+	_ = m.loadList(t.Context(), "a")
+	if got := m.Earlier(nil); len(got) != 1 || !got[0].First.Equal(monday.Truncate(time.Minute)) || !got[0].Last.Equal(i.LastSeen.Truncate(time.Minute)) {
+		t.Errorf("got %+v, want one from the first start to the last warning", got)
+	}
+}
+
+func TestForgottenWarningIsKept(t *testing.T) {
+	url := fakeXRay(t)
+	i := quiet("db-0", monday)
+	i.Warnings = 9
+	save(newMemory(url), i)
+	i.Warnings, i.Reasons, i.Notes = 1, []string{"BackOff"}, []string{"restarting"}
+	save(newMemory(url), i)
+	text, _ := newMemory(url).xray.Read(t.Context(), "a", issueName(i))
+	if !strings.Contains(text, "warned 9 times") || !strings.Contains(text, "- Unhealthy: probe failed") || !strings.Contains(text, "- BackOff: restarting") {
+		t.Errorf("got %q, want both reasons and the higher count", text)
+	}
+}
+
 func TestInvestigationGetsFacts(t *testing.T) {
 	m := newMemory(fakeXRay(t))
 	m.clusters = failedPod(t, new(atomic.Int32))
@@ -207,12 +263,11 @@ func TestProblemsFromBeforeRestartAreCounted(t *testing.T) {
 // expectRelations checks which relations x-ray has of checkout.
 func expectRelations(t *testing.T, url, want string) {
 	t.Helper()
-	m := newMemory(url)
-	var node struct{ Content string }
-	if err := m.call(t.Context(), "get_graph_node", map[string]any{"qn": "mem.triage//memory/a/service.shop.checkout.md::service.shop.checkout"}, &node); err != nil {
+	text, err := newMemory(url).xray.Read(t.Context(), "a", "service.shop.checkout")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, got, _ := strings.Cut(node.Content, "\n"); got != want {
+	if _, got, _ := strings.Cut(text, "\n"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -262,7 +317,12 @@ func failedPod(t *testing.T, requests *atomic.Int32) map[string]kubernetes.Inter
 	return map[string]kubernetes.Interface{"a": kubernetes.NewForConfigOrDie(&rest.Config{Host: server.URL})}
 }
 
-func newMemory(url string) *Memory { return New(url+"/mcp/t/triage", "secret", nil, zerolog.Nop()) }
+func newMemory(url string) *Memory {
+	return New(xray.New(url+"/mcp/t/triage", "secret"), nil, 12*time.Hour, zerolog.Nop())
+}
+
+// restarted returns what the agent knows after a restart.
+func restarted(m *Memory) *Memory { return New(m.xray, nil, m.protect, zerolog.Nop()) }
 
 func quiet(pod string, start time.Time) store.Issue {
 	return store.Issue{Cluster: "a", Namespace: "shop", Kind: "Pod", Name: pod, Resources: []string{pod}, State: store.Quiet,
@@ -302,9 +362,7 @@ func fakeXRay(t *testing.T) string {
 		Project string `json:"project,omitempty"`
 		Title   string `json:"title,omitempty"`
 		About   string `json:"description,omitempty"`
-		Query   string `json:"query,omitempty"`
 		QN      string `json:"qn,omitempty"`
-		Limit   int    `json:"limit,omitempty"`
 	}
 	named := map[string]args{}
 	server := mcp.NewServer(&mcp.Implementation{Name: "x-ray"}, nil)
@@ -322,12 +380,9 @@ func fakeXRay(t *testing.T) string {
 		named["mem.triage//memory/"+a.Project+"/"+a.Name+".md::"+a.Name] = a
 		return map[string]any{}, nil
 	})
-	add("recall", func(args) (any, error) {
-		notes := []any{}
-		for _, a := range named {
-			notes = append(notes, map[string]any{"title": a.Title, "text": a.Text, "attrs": map[string]string{"name": a.Name}})
-		}
-		return map[string]any{"notes": notes}, nil
+	add("forget", func(a args) (any, error) {
+		delete(named, a.QN)
+		return map[string]any{}, nil
 	})
 	add("get_graph_node", func(a args) (any, error) {
 		found, ok := named[a.QN]
@@ -355,4 +410,140 @@ func TestServiceWithoutAnyCallsIsMarkedAsMissing(t *testing.T) {
 	other := []servicemap.Connection{{Client: servicemap.Service{Cluster: "a", Namespace: "shop", Name: "frontend"}, Server: servicemap.Service{Cluster: "a", Namespace: "shop", Name: "ad"}}}
 	m.saveServices(t.Context(), other, monday.AddDate(0, 0, 1))
 	expectRelations(t, url, "- calls shop/payment, first seen 2026-12-21 14:05 UTC, missing since 2026-12-22 14:05 UTC")
+}
+
+func TestSavedIssuesAreListedAfterRestart(t *testing.T) {
+	url := fakeXRay(t)
+	over := quiet("cart-7884c5d44-x9tjv", monday)
+	over.State, over.Resolved, over.Resolution = store.Resolved, monday.Add(time.Hour), "Pod cart is healthy again"
+	save(newMemory(url), quiet("cart-7884c5d44-x9tjv", monday.AddDate(0, 0, 1)), over)
+	want := []Entry{
+		{Cluster: "a", Resource: "shop/Pod/cart", First: monday.AddDate(0, 0, 1), Last: monday.AddDate(0, 0, 1).Add(time.Hour), Reasons: []string{"Unhealthy"}},
+		{Cluster: "a", Resource: "shop/Pod/cart", First: monday, Last: monday.Add(time.Hour), Reasons: []string{"Unhealthy"}, End: "Pod cart is healthy again"},
+	}
+	if got := listed(t, newMemory(url)); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestNewIssueKeepsListFromBeforeRestart(t *testing.T) {
+	url := fakeXRay(t)
+	for n := range 150 { // more than x-ray returns per search, each with a new agent
+		save(newMemory(url), quiet(fmt.Sprintf("job%d", n), monday))
+	}
+	if got := listed(t, newMemory(url)); len(got) != 150 {
+		t.Errorf("got %d issues, want all 150", len(got))
+	}
+}
+
+func TestChangedIssueIsListedOnce(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	save(m, i)
+	i.LastSeen = monday.Add(2 * time.Hour)
+	save(m, i)
+	if got := listed(t, m); len(got) != 1 || !got[0].Last.Equal(i.LastSeen) {
+		t.Errorf("got %+v, want one issue with the new time", got)
+	}
+}
+
+func TestCurrentIssueIsNotEarlier(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", monday)
+	save(m, i)
+	if got := m.Earlier([]store.Issue{i}); len(got) != 0 {
+		t.Errorf("got %+v, want nothing", got)
+	}
+}
+
+func TestFactsOfListedIssueAreFound(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	save(m, quiet("db-0", monday))
+	if got, err := m.Facts(t.Context(), listed(t, m)[0]); err != nil || !strings.Contains(got, "Unhealthy: probe failed") {
+		t.Errorf("got %q and %v, want the facts", got, err)
+	}
+}
+
+func TestOnlyListedIssuesCanBeRead(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	if _, err := m.Facts(t.Context(), Entry{Cluster: "a", Resource: "secret", First: monday}); err == nil {
+		t.Error("got no error")
+	}
+}
+
+// oldAndNew returns the issues of two versions of a pod, of which the old one is gone.
+func oldAndNew() []store.Issue {
+	old, latest := quiet("cart-7884c5d44-x9tjv", monday), quiet("cart-6ccf8b5c49-twz2w", monday.Add(30*time.Minute))
+	old.State, old.Resolved, old.Resolution = store.Resolved, monday.Add(time.Hour), "Pod is gone"
+	latest.State, latest.Reasons, latest.Notes = store.Open, []string{"BackOff"}, []string{"restarting"}
+	return []store.Issue{latest, old}
+}
+
+func TestVersionsOfPodAreOneIssue(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	save(m, oldAndNew()...)
+	want := []Entry{{Cluster: "a", Resource: "shop/Pod/cart", First: monday, Last: monday.Add(90 * time.Minute), Reasons: []string{"BackOff", "Unhealthy"}}}
+	if got := listed(t, m); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestVersionsOfPodAreNotSavedAgain(t *testing.T) {
+	var log strings.Builder
+	m := newMemory(fakeXRay(t))
+	m.log = zerolog.New(&log)
+	s := newSaved()
+	for range 3 {
+		m.saveIssues(t.Context(), oldAndNew(), s)
+	}
+	if got := strings.Count(log.String(), `"message":"saved"`); got != 1 {
+		t.Errorf("saved %d times, want once:\n%s", got, log.String())
+	}
+}
+
+func TestForgottenVersionStaysInIssue(t *testing.T) {
+	m, s := newMemory(fakeXRay(t)), newSaved()
+	issues := oldAndNew()
+	m.saveIssues(t.Context(), issues, s)
+	issues[0].State = store.Quiet // a change, so that it is saved again
+	m.saveIssues(t.Context(), issues[:1], s)
+	if got := listed(t, m); len(got) != 1 || len(got[0].Reasons) != 2 {
+		t.Errorf("got %+v, want one issue with both reasons", got)
+	}
+}
+
+func TestLowIssueIsForTheReflectionOnly(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	m.saveLow(t.Context(), []store.Issue{quiet("db-0", time.Now())})
+	m = restarted(m)
+	page := listed(t, m)
+	if in := reflectAgain(t, m, store.Reflection{}); len(in.Past) != 1 || in.Past[0].Severity != "low" || len(page) != 0 {
+		t.Errorf("the reflection got %+v, the page got %+v", in.Past, page)
+	}
+}
+
+func TestOldLowIssueIsForgotten(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	m.saveLow(t.Context(), []store.Issue{quiet("db-0", monday)})
+	if got := len(m.entries["a"]); got != 0 {
+		t.Errorf("got %d issues, want none", got)
+	}
+}
+
+func TestIssueThatNeededAttentionStaysSo(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	i := quiet("db-0", time.Now())
+	save(m, i)
+	m.saveLow(t.Context(), []store.Issue{i})
+	if got := listed(t, m); len(got) != 1 {
+		t.Errorf("got %+v, want the issue", got)
+	}
+}
+
+func listed(t *testing.T, m *Memory) []Entry {
+	t.Helper()
+	if err := m.loadList(t.Context(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	return m.Earlier(nil)
 }

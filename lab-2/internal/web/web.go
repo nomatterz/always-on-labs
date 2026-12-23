@@ -5,7 +5,6 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"errors"
 	"io/fs"
 	"net"
 	"net/http"
@@ -17,10 +16,10 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/rs/zerolog"
 
+	"github.com/nomatterz/always-on-labs/lab-2/internal/memory"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
-	"github.com/nomatterz/always-on-labs/lab-2/internal/voice"
 )
 
 //go:embed static
@@ -31,10 +30,11 @@ var static embed.FS
 // text so far whenever it grows, and each tool call.
 type AnswerFunc func(ctx context.Context, about *store.Record, chat []string, progress func(text, toolCall string)) (store.Finding, error)
 
-// TalkFunc holds a spoken conversation until ctx ends or the microphone is closed. about
-// and chat are as for AnswerFunc. The microphone gives 16-bit PCM audio with rate samples a
-// second. say gets each part of what the user and the model say.
-type TalkFunc func(ctx context.Context, about *store.Record, chat []string, rate int, microphone <-chan []byte, say func(voice.Part)) error
+// Memory knows the saved issues.
+type Memory interface {
+	Earlier(current []store.Issue) []memory.Entry // those that are not among the current ones
+	Facts(ctx context.Context, issue memory.Entry) (string, error)
+}
 
 // issue is a record with the service on the map that it belongs to, or nil.
 type issue struct {
@@ -77,51 +77,10 @@ func (c chatRequest) withResource(log zerolog.Logger) zerolog.Logger {
 		Str("kind", c.Resource.Kind).Str("name", c.Resource.Name).Logger()
 }
 
-// readVoiceRequest reads the first message of a spoken conversation. The others are audio.
-func readVoiceRequest(ctx context.Context, conn *websocket.Conn) (chatRequest, error) {
-	var in chatRequest
-	if err := wsjson.Read(ctx, conn, &in); err != nil || in.Rate < 8000 || in.Rate > 192000 {
-		return in, errors.New("invalid voice request")
-	}
-	return in, nil
-}
-
-// converse connects the browser with talk.
-func converse(ctx context.Context, conn *websocket.Conn, in chatRequest, records *store.Store, talk TalkFunc) error {
-	about, ok := in.about(records)
-	if !ok {
-		return errors.New(gone)
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	microphone := make(chan []byte)
-	go func() {
-		defer close(microphone)
-		for {
-			_, audio, err := conn.Read(ctx)
-			if err != nil {
-				return // the user hung up
-			}
-			select {
-			case microphone <- audio:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	return talk(ctx, about, in.Chat, in.Rate, microphone, func(part voice.Part) {
-		// A failed write also ends the reads above, and with them the conversation.
-		if part.Audio != nil {
-			_ = conn.Write(ctx, websocket.MessageBinary, part.Audio)
-			return
-		}
-		_ = wsjson.Write(ctx, conn, part)
-	})
-}
-
-// Handler serves the page and its API. serviceMap can be nil, and so can talk if there is no voice. It has no login, so it only answers
-// requests made to localhost or a name below it, such as triage.localhost.
-func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
+// Handler serves the page and its API. serviceMap can be nil, and so can saved if there is
+// no memory, and talk if there is no voice. It has no login, so it only answers requests
+// made to localhost or a name below it, such as triage.localhost.
+func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, saved Memory, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
 	log = log.With().Str("component", "web").Logger()
 	files, err := fs.Sub(static, "static")
 	if err != nil {
@@ -146,16 +105,49 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 				issues[i].On = serviceMap.Find(r.Cluster, r.Namespace, r.Name)
 			}
 		}
+		var earlier []memory.Entry
+		if saved != nil {
+			earlier = saved.Earlier(records.Issues())
+		}
 		writeJSON(w, struct {
 			HistorySeconds float64
 			KnownSince     time.Time
 			Issues         []issue
+			Events         []store.Event
+			Earlier        []memory.Entry
 			Connections    []servicemap.Connection // empty without a service map
 			Health         store.Health
 			Reflections    store.Reflections
 			Usage          map[string]usage.Model
 			Voice          bool
-		}{records.History.Seconds(), knownSince, issues, connections, records.Health(), records.Reflections(), counter.Today(), talk != nil})
+		}{records.History.Seconds(), knownSince, issues, records.Events(), earlier, connections, records.Health(), records.Reflections(), counter.Today(), talk != nil})
+	})
+	mux.HandleFunc("GET /api/earlier", func(w http.ResponseWriter, req *http.Request) {
+		q := req.URL.Query()
+		first, err := time.Parse(time.RFC3339, q.Get("first"))
+		if saved == nil || err != nil {
+			http.Error(w, "no such issue", http.StatusNotFound)
+			return
+		}
+		facts, err := saved.Facts(req.Context(), memory.Entry{Cluster: q.Get("cluster"), Resource: q.Get("resource"), First: first})
+		if err != nil {
+			log.Warn().Err(err).Msg("cannot read an earlier issue")
+			http.Error(w, "cannot read it from the memory", http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, facts)
+	})
+	mux.HandleFunc("POST /api/investigate", func(w http.ResponseWriter, req *http.Request) {
+		var res store.Resource
+		if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4<<10)).Decode(&res); err != nil {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if !records.Request(res) {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
 	})
 	mux.HandleFunc("POST /api/chat", func(w http.ResponseWriter, req *http.Request) {
 		var in chatRequest

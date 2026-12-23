@@ -37,6 +37,7 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/tracing"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/watcher"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/web"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/xray"
 )
 
 func main() {
@@ -115,7 +116,7 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 	}
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Investigate: reasoner.Investigate, Reflect: reasoner.Reflect, Answer: answer,
+		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Lanes: splitList(c.jobs), Investigate: reasoner.Investigate, Reflect: reasoner.Reflect, Answer: answer,
 			Usage: c.reasoning.Usage, Log: log}.Run(ctx)
 		return nil
 	})
@@ -127,7 +128,7 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 	return g.Wait()
 }
 
-// runWatcher runs everything, but leaves all reasoning to an AX task in modeWatcher.
+// runWatcher runs everything, but leaves all reasoning to AX tasks in modeWatcher.
 func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	clients, err := newClients(c.kubeconfig, c.contexts, log)
 	if err != nil {
@@ -142,8 +143,8 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		return err
 	}
 	records := store.New(c.history)
-	records.Rules = decision.Rules{CriticalNamespaces: splitList(c.criticalNamespaces), FailingPods: c.blastRadius}
-	records.Map, records.MaxInvestigations, records.ReflectionInterval = serviceMap, c.maxInvestigations, c.reflectionInterval
+	records.Map = serviceMap
+	rules := decision.Rules{CriticalNamespaces: splitList(c.criticalNamespaces), FailingPods: c.blastRadius}
 
 	known := mcpserver.New(records, c.reasoning.Usage, serviceMap)
 	clusters := slices.Sorted(maps.Keys(clients))
@@ -155,11 +156,15 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	var answer web.AnswerFunc
 	var talk web.TalkFunc
 	if c.mode == modeWatcher {
-		task, err := jobs.NewAXTask(c.axServer, c.axTask)
+		investigator, err := jobs.NewAXTask(c.axServer, c.axInvestigationTask)
 		if err != nil {
-			return fmt.Errorf("invalid --ax-server or --ax-task: %w", err)
+			return fmt.Errorf("invalid --ax-server or --ax-investigation-task: %w", err)
 		}
-		queue := jobs.NewQueue(c.jobsToken, c.reasoning.Usage, task, c.axIdle, log)
+		reflector, err := jobs.NewAXTask(c.axServer, c.axReflectionTask)
+		if err != nil {
+			return fmt.Errorf("invalid --ax-reflection-task: %w", err)
+		}
+		queue := jobs.NewQueue(c.jobsToken, c.reasoning.Usage, investigator, reflector, c.axIdle, log)
 		queue.Clusters = clusters
 		// No voice: the gateway of AX refuses the WebSocket that it needs.
 		investigate, reflect, answer = queue.Investigate, queue.Reflect, queue.Answer
@@ -177,32 +182,31 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		}
 		investigate, reflect, answer, talk = reasoner.Investigate, reasoner.Reflect, reasoner.Answer, reasoner.Talk
 	}
+	var remembered web.Memory
+	var due func() bool
 	if c.reasoning.XRayMCPURL != "" {
-		saved := memory.New(c.reasoning.XRayMCPURL, c.reasoning.XRayToken, clients, log)
+		saved := memory.New(xray.New(c.reasoning.XRayMCPURL, c.reasoning.XRayToken), clients, c.protectFacts, log)
+		reflect = saved.Reflect(reflect, records)
+		due = func() bool { return saved.Due(records) }
 		investigate = saved.Investigate(investigate, records.Issues)
+		remembered = saved
 		g.Go(func() error {
-			saved.Save(ctx, records.Issues, serviceMap)
+			saved.Save(ctx, records, serviceMap)
 			return nil
 		})
 	}
-	queue := pipeline.NewQueue(time.Second)
-	flagged := pipeline.NewQueue(30 * time.Second) // investigations cost more, so retry later
-	add := func(res store.Resource, w store.Warning) store.Record {
-		r := records.Add(res, w)
-		queue.AddAfter(res, 5*time.Second) // one decision per burst of events
-		return r
-	}
+	decisions, add := pipeline.NewDecisionQueue(records)
+	investigations := pipeline.NewInvestigationQueue(records)
 	g.Go(func() error {
-		pipeline.Decide(ctx, queue, flagged, records, model, log)
+		pipeline.Decide(ctx, decisions, records, model, rules, log)
 		return nil
 	})
 	g.Go(func() error {
-		pipeline.Investigate(ctx, flagged, records, investigate, log)
+		pipeline.Investigate(ctx, investigations, records, clients, investigate, log)
 		return nil
 	})
-
 	g.Go(func() error {
-		pipeline.Reflect(ctx, flagged, records, c.reflectionInterval, reflect, log)
+		pipeline.Reflect(ctx, records, c.reflectionInterval, due, reflect, log)
 		return nil
 	})
 
@@ -224,7 +228,7 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		})
 	}
 
-	mux.Handle("/", web.Handler(records, c.reasoning.Usage, serviceMap, answer, talk, log))
+	mux.Handle("/", web.Handler(records, c.reasoning.Usage, serviceMap, remembered, answer, talk, log))
 	mux.Handle("/mcp", web.LocalOnly(mcpserver.Handler(known)))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {

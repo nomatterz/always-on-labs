@@ -130,7 +130,14 @@ func call(t *testing.T, tool string, arguments map[string]any) *mcp.CallToolResu
 	add := func(namespace, kind, name string, attention bool, ago time.Duration) {
 		r := records.Add(store.Resource{Cluster: "a", Namespace: namespace, Kind: kind, Name: name},
 			store.Warning{Reason: "BackOff", Count: 1, LastSeen: time.Now().Add(-ago)})
-		records.SetVerdict(r, store.Verdict{Attention: attention, Ongoing: true})
+		severity := decision.Low
+		if attention {
+			severity = decision.Medium
+		}
+		if kind == "Node" {
+			severity = decision.High
+		}
+		records.SetVerdict(r, store.Verdict{Attention: attention, Ongoing: true, Severity: severity})
 	}
 	add("calm", "Pod", "fine", false, 0)
 	add("default", "Pod", "db-0", true, 0)

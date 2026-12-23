@@ -26,12 +26,22 @@ func TestInvalidEnvVarIsAnError(t *testing.T) {
 }
 
 func TestInvalidSettingIsAnError(t *testing.T) {
-	for _, arg := range []string{"--blast-radius=0", "--history=1m", "--llm-provider=openai", "--decision-provider=openai", "--voice-max-duration=20m", "--reasoning-max-tool-result=100",
+	for _, arg := range []string{"--blast-radius=0", "--history=1m", "--reasoning-provider=openai", "--decision-provider=openai", "--voice-max-duration=20m", "--reasoning-max-tool-result=100",
 		"--mode=other", "--mode=watcher", "--mode=reasoner"} {
 		flags := flag.NewFlagSet("", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
 		if _, err := loadConfig(flags, []string{arg}); err == nil {
 			t.Errorf("%s was accepted", arg)
+		}
+	}
+}
+
+func TestMemoryIsOneTenant(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "secret")
+	t.Setenv("XRAY_TOKEN", "secret")
+	for url, want := range map[string]bool{"http://xray/mcp/t/triage": true, "http://xray/mcp/admin": false, "http://xray/mcp": false, "http://xray/mcp/t/": false} {
+		if _, err := loadConfig(flag.NewFlagSet("", flag.ContinueOnError), []string{"--xray-mcp-url=" + url}); (err == nil) != want {
+			t.Errorf("%s: got error %v", url, err)
 		}
 	}
 }
@@ -68,8 +78,8 @@ func TestGeminiKeyIsOnlyForGemini(t *testing.T) {
 	t.Setenv("LLM_KEY", "own")
 	for want, args := range map[string][]string{
 		"gemini-secret": nil,
-		"":              {"--llm-provider=openai", "--llm-base-url=http://localhost"},
-		"own":           {"--llm-provider=openai", "--llm-base-url=http://localhost", "--llm-api-key-env=LLM_KEY"},
+		"":              {"--reasoning-provider=openai", "--reasoning-base-url=http://localhost"},
+		"own":           {"--reasoning-provider=openai", "--reasoning-base-url=http://localhost", "--reasoning-api-key-env=LLM_KEY"},
 	} {
 		c, err := loadConfig(flag.NewFlagSet("", flag.ContinueOnError), args)
 		if err != nil {

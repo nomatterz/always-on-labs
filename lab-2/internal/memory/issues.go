@@ -6,6 +6,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,57 +21,47 @@ const (
 	maxSeen     = 20 // lines, as messages can differ each time
 )
 
-// Save saves each issue when it starts, changes and is over, and what is new on the
-// service map, until ctx is done. services can be nil.
-//
-// shortcut: entries stay until a person forgets them; delete old ones once x-ray holds thousands.
-func (m *Memory) Save(ctx context.Context, issues func() []store.Issue, services *servicemap.Map) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-	s := newSaved()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			m.saveIssues(ctx, issues(), s)
-			if services != nil {
-				connections, _ := services.Connections()
-				m.saveServices(ctx, connections, time.Now())
-			}
-		}
-	}
-}
-
 // saved is what was saved about the current issues, by name of the entry.
 type saved struct {
 	states   map[string]string
-	seen     map[string][]string // it can be over before the issue is
-	warnings map[string]int      // when the facts were looked up
+	seen     map[string][]string  // it can be over before the issue is
+	warnings map[string]int       // when the facts were looked up
+	over     map[string]int       // warnings of an issue that had ended before a restart
+	before   map[string]issueHead // what was saved before a restart
 }
 
-func newSaved() saved { return saved{map[string]string{}, map[string][]string{}, map[string]int{}} }
+func newSaved() saved {
+	return saved{map[string]string{}, map[string][]string{}, map[string]int{}, map[string]int{}, map[string]issueHead{}}
+}
 
 func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) {
 	current := map[string]bool{}
-	for _, i := range issues {
+	for _, i := range m.merged(ctx, issues) {
 		name, res := issueName(i), resource(i)
 		current[name] = true
+		if warnings, over := s.over[name]; over && warnings == i.Warnings {
+			continue
+		}
 		if _, known := s.states[name]; !known { // it can be from before a restart
-			notes, err := m.about(ctx, issueTitle(res))
+			if _, checked := s.over[name]; !checked && m.ended(i) {
+				s.over[name] = i.Warnings
+				continue
+			}
+			text, err := m.xray.Read(ctx, i.Cluster, name)
 			if err != nil {
 				m.log.Warn().Err(err).Msg("cannot read the memory, will retry")
 				continue
 			}
-			for _, n := range notes {
-				if _, lines, ok := strings.Cut(n.Text, seen); ok && n.Attrs.Name == name {
-					s.seen[name] = strings.Split(strings.TrimSpace(lines), "\n")
-				}
+			if _, lines, ok := strings.Cut(text, seen); ok {
+				s.seen[name] = strings.Split(strings.TrimSpace(lines), "\n")
 			}
+			s.before[name] = parseHead(text)
 		}
+		warnings := i.Warnings // that this process knows of
+		i = s.before[name].addTo(i)
 		lines := failingCalls(i)
-		if s.warnings[name] != i.Warnings { // only new warnings are a reason to ask Kubernetes
-			s.warnings[name] = i.Warnings
+		if s.warnings[name] != warnings { // only new warnings are a reason to ask Kubernetes
+			s.warnings[name] = warnings
 			for _, object := range i.Resources[:min(3, len(i.Resources))] { // copies of a pod mostly fail alike
 				res.Name = object
 				lines = append(lines, m.lookUp(ctx, res, i.APIVersion)...)
@@ -88,24 +79,133 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 		if s.states[name] == state {
 			continue
 		}
-		if err := m.save(ctx, i.Cluster, name, issueTitle(resource(i)), issueText(i, s.seen[name])); err != nil {
+		err := m.xray.Save(ctx, i.Cluster, name, issueTitle(resource(i)), issueText(i, s.seen[name]))
+		if err == nil {
+			err = m.addToList(ctx, i.Cluster, entryOf(i))
+		}
+		if err != nil {
 			m.log.Warn().Err(err).Str("issue", name).Msg("cannot save, will retry")
 			continue
 		}
 		if i.Kind == "Pod" {
-			service := servicemap.Service{Cluster: i.Cluster, Namespace: i.Namespace, Name: workloadName(resource(i))}
-			if problems, err := m.countProblems(ctx, service); err == nil {
-				m.mu.Lock()
-				m.problems[service] = problems
-				m.mu.Unlock()
-			}
+			service := servicemap.Service{Cluster: i.Cluster, Namespace: i.Namespace, Name: resource(i).Workload()}
+			problems := m.countProblems(service)
+			m.mu.Lock()
+			m.problems[service] = problems
+			m.mu.Unlock()
 		}
 		s.states[name] = state
+		s.before[name] = issueHead{i.Warnings, i.Reasons, i.Notes} // a version of the pod can be forgotten before the issue is over
 		m.log.Info().Str("issue", name).Str("state", string(i.State)).Msg("saved")
 	}
 	maps.DeleteFunc(s.states, func(name, _ string) bool { return !current[name] })
 	maps.DeleteFunc(s.seen, func(name string, _ []string) bool { return !current[name] })
 	maps.DeleteFunc(s.warnings, func(name string, _ int) bool { return !current[name] })
+	maps.DeleteFunc(s.over, func(name string, _ int) bool { return !current[name] })
+	maps.DeleteFunc(s.before, func(name string, _ issueHead) bool { return !current[name] })
+}
+
+// merged returns one issue for all that belong to the same entry: those of one workload that
+// overlap, as after a rollout, when the pods of the old and the new version both have warnings.
+// It leaves out clusters whose list cannot be read, as a new list would lack the old issues.
+func (m *Memory) merged(ctx context.Context, issues []store.Issue) []store.Issue {
+	var all []store.Issue
+	for _, i := range issues {
+		if err := m.loadList(ctx, i.Cluster); err != nil {
+			m.log.Warn().Err(err).Msg("cannot read the memory, will retry")
+			continue
+		}
+		all = append(all, m.continued(i))
+	}
+	slices.SortStableFunc(all, func(a, b store.Issue) int { return a.FirstSeen.Compare(b.FirstSeen) })
+	var merged []store.Issue
+	for _, i := range all {
+		now := entryOf(i)
+		n := slices.IndexFunc(merged, func(o store.Issue) bool {
+			e := entryOf(o)
+			return e.Cluster == now.Cluster && e.Resource == now.Resource && !now.First.After(e.Last)
+		})
+		if n < 0 {
+			merged = append(merged, i)
+		} else {
+			merged[n] = merge(merged[n], i)
+		}
+	}
+	return merged
+}
+
+// merge returns both issues as one, which is over once both are.
+func merge(a, b store.Issue) store.Issue {
+	if b.LastSeen.Before(a.LastSeen) {
+		a, b = b, a
+	}
+	b = issueHead{0, a.Reasons, a.Notes}.addTo(b)
+	b.Warnings += a.Warnings
+	b.Resources = slices.Concat(b.Resources, a.Resources) // the newest first
+	if a.FirstSeen.Before(b.FirstSeen) {
+		b.FirstSeen = a.FirstSeen
+	}
+	if a.State == store.Open || a.State == store.Quiet && b.State == store.Resolved ||
+		a.State == b.State && a.Resolved.After(b.Resolved) {
+		b.State, b.Resolved, b.Resolution = a.State, a.Resolved, a.Resolution
+	}
+	return b
+}
+
+// saveLow lists issues of low severity, without asking Kubernetes about them, so that the
+// reflection loop can notice one that keeps coming back.
+func (m *Memory) saveLow(ctx context.Context, issues []store.Issue) {
+	changed := map[string][]Entry{}
+	for _, i := range m.merged(ctx, issues) {
+		e := entryOf(i)
+		e.Low, e.End = true, ""
+		m.mu.Lock()
+		old, known := m.entries[i.Cluster][e.name()]
+		m.mu.Unlock()
+		if known && (!old.Low || slices.Equal(old.Reasons, e.Reasons) && e.Last.Sub(old.Last) < 15*time.Minute) {
+			continue // it needed attention before, or there is hardly anything new
+		}
+		changed[i.Cluster] = append(changed[i.Cluster], e)
+	}
+	for cluster, entries := range changed {
+		if err := m.addToList(ctx, cluster, entries...); err != nil {
+			m.log.Warn().Err(err).Msg("cannot save the issues of low severity")
+		}
+	}
+}
+
+// issueHead is what Kubernetes warned about, as issueText writes it.
+type issueHead struct {
+	warnings       int
+	reasons, notes []string
+}
+
+var headLine = regexp.MustCompile(`: Kubernetes warned (\d+) times from `)
+
+func parseHead(text string) (h issueHead) {
+	head, _, _ := strings.Cut(text, seen)
+	if found := headLine.FindStringSubmatch(head); found != nil {
+		h.warnings, _ = strconv.Atoi(found[1]) // digits
+	}
+	for line := range strings.Lines(head) {
+		reason, note, ok := strings.Cut(strings.TrimSuffix(line, "\n"), ": ")
+		if reason, isReason := strings.CutPrefix(reason, "- "); ok && isReason {
+			h.reasons, h.notes = append(h.reasons, reason), append(h.notes, note)
+		}
+	}
+	return h
+}
+
+// addTo returns i with what Kubernetes has forgotten since, as it keeps events for an hour only.
+func (h issueHead) addTo(i store.Issue) store.Issue {
+	i.Warnings = max(i.Warnings, h.warnings)
+	i.Reasons, i.Notes = slices.Clone(i.Reasons), slices.Clone(i.Notes)
+	for n, reason := range h.reasons {
+		if !slices.Contains(i.Reasons, reason) {
+			i.Reasons, i.Notes = append(i.Reasons, reason), append(i.Notes, h.notes[n])
+		}
+	}
+	return i
 }
 
 func issueText(i store.Issue, lines []string) string {
@@ -127,12 +227,17 @@ func issueText(i store.Issue, lines []string) string {
 
 // issueName is different for each issue of a workload.
 func issueName(i store.Issue) string {
-	return valid(strings.Join([]string{i.Namespace, i.Kind, workloadName(resource(i)), i.FirstSeen.UTC().Format(startFormat)}, "."))
+	return strings.Join([]string{i.Namespace, i.Kind, resource(i).Workload(), i.FirstSeen.UTC().Format(startFormat)}, ".")
 }
 
 // issueTitle is the same for all issues of a workload.
 func issueTitle(res store.Resource) string {
-	return fmt.Sprintf("%s %s/%s/%s", res.Cluster, res.Namespace, res.Kind, workloadName(res))
+	return res.Cluster + " " + resourceName(res)
+}
+
+// resourceName names a workload within its cluster.
+func resourceName(res store.Resource) string {
+	return res.Namespace + "/" + res.Kind + "/" + res.Workload()
 }
 
 func resource(i store.Issue) store.Resource {
@@ -156,20 +261,3 @@ func failingCalls(i store.Issue) []string {
 	}
 	return calls
 }
-
-// template matches what a Deployment adds to the name for each version of its pods.
-var template = regexp.MustCompile(`-[bcdfghjklmnpqrstvwxz2456789]{8,10}$`)
-
-// workloadName returns the name that the pods of all versions of a workload share.
-func workloadName(res store.Resource) string {
-	name := strings.TrimSuffix(res.Group().Name, "-*")
-	if res.Kind == "Pod" {
-		name = template.ReplaceAllString(name, "")
-	}
-	return name
-}
-
-var invalid = regexp.MustCompile(`[^A-Za-z0-9._-]`)
-
-// valid replaces what x-ray does not allow in a name.
-func valid(name string) string { return invalid.ReplaceAllString(name, "_") }

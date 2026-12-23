@@ -67,7 +67,7 @@ Why we chose these parts is in [ADR 13](../docs/adr/0013-platform.md), and for x
 | [Phoenix](https://arize.com/docs/phoenix) | [monitoring/phoenix.yaml](monitoring/phoenix.yaml) | Shows the traces of the agent itself, kept for 14 days |
 | Grafana | [monitoring/grafana.yaml](monitoring/grafana.yaml) | Service map, requests and errors |
 | [x-ray](https://github.com/triageagent-dev/x-ray) | [xray.yaml](xray.yaml), [embedder.Dockerfile](embedder.Dockerfile) | The memory of the agent, kept as Kubernetes objects |
-| [Agent Substrate](https://github.com/agent-substrate/substrate) and [AX](https://github.com/google/ax) | [Makefile](Makefile), [substrate-otel.yaml](substrate-otel.yaml) | Run tasks in gVisor sandboxes that can be suspended. [Lab 4](../lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps) runs the reasoner of the agent there. Their metrics and traces go to VictoriaMetrics and Tempo |
+| [Agent Substrate](https://github.com/agent-substrate/substrate) and [AX](https://github.com/google/ax) | [Makefile](Makefile), [substrate-otel.yaml](substrate-otel.yaml) | Run tasks in gVisor sandboxes that can be suspended. [Lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) runs the reasoner of the agent there. Their metrics and traces go to VictoriaMetrics and Tempo |
 | [OpenTelemetry demo](https://opentelemetry.io/docs/demo/) | [shop.yaml](shop.yaml) | A web shop of about 20 services with constant traffic, without its own monitoring |
 
 Beyla runs privileged on every node, and nothing here but x-ray has a login. The gateway listens only on this Mac, but any pod in the cluster can use it too. Use it only for a local test cluster. Beyla looks at the namespaces `shop` and `triage`; add others under `discovery` in its file.

@@ -4,9 +4,11 @@ const $ = (selector) => document.querySelector(selector);
 let chat = { messages: [] }; // also { about, waiting, draft, looked }; kept until the page is closed
 const open = new Set(); // groups whose members are shown
 let issues = []; // resources with a warning within the history, or shortly before
+let events = []; // the last warnings as they came in, the newest first
+let earlier = []; // issues that only the memory still knows, the newest of each cluster first
 let connections = []; // of the service map
 let usage = {}; // by model
-let health = {}; // the summary of all open issues
+let health = {}; // what the reflection loop concluded
 let reflections = {}; // when the reflection loop ran
 let history = 3600; // seconds
 let knownSince = 0; // Unix time; which issues were open before is not known
@@ -28,7 +30,7 @@ const id = (r) => "#" + [r.Cluster, r.Namespace, r.Kind, r.Name].map(encodeURICo
 const lastSeen = (r) => r.Warnings.map((w) => w.LastSeen).reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b));
 const selected = () => issues.find((r) => id(r) === location.hash);
 const flagged = (r) => r.Verdict?.Attention;
-const page = () => ({ "#issues": "issues", "#chat": "chat", "#usage": "usage" })[location.hash] ?? (/^#map(\/|$)/.test(location.hash) ? "map" : "activity");
+const page = () => ({ "#events": "events", "#issues": "issues", "#chat": "chat", "#usage": "usage" })[location.hash] ?? (/^#map(\/|$)/.test(location.hash) ? "map" : "activity");
 const seconds = () => Date.now() / 1000;
 const minutes = (s) => (s < 3570 ? Math.round(s / 60) + " min" : Number((s / 3600).toFixed(1)) + " h");
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
@@ -63,30 +65,29 @@ function toolCalls(f) {
 
 const limitNote = "Stopped at the call limit, so this can be incomplete.";
 
-const urgent = (r) => flagged(r) && r.Verdict.Severity === "high"; // investigated without the reflection loop
+const urgent = (r) => flagged(r) && r.Verdict.Severity === "high"; // investigated at once
+const investigated = (r) => r.Finding || r.Failure; // or at least tried
+const pending = (r) => !investigated(r) && (urgent(r) || r.Requested);
 
 // filters are the parts of the rows. Selecting one shows its problems. Hatched parts
 // are not done yet.
 const filters = {
   all: { name: "problems", color: "seen", test: () => true },
-  attention: { name: "need attention", color: "flagged", test: (r) => flagged(r) && !r.Overruled },
+  attention: { name: "need attention", color: "flagged", test: flagged },
   unchecked: { name: "waiting for a check", color: "idle hatched", test: (r) => !r.Verdict },
-  dismissed: { name: "no action needed", color: "idle", test: (r) => r.Verdict && (!flagged(r) || r.Overruled) },
-  chosen: { name: "chosen to investigate", color: "checked", test: (r) => r.Chosen },
-  waiting: { name: "waiting for the next run", color: "idle hatched", test: (r) => r.Verdict && !urgent(r) && !r.Chosen && !r.Reflection && !r.Finding },
-  declined: { name: "not chosen", color: "idle", test: (r) => !urgent(r) && !r.Chosen && r.Reflection },
-  found: { name: "root cause found", color: "found", test: (r) => flagged(r) && r.Finding?.RootCause },
-  unexplained: { name: "no cause found", color: "flagged", test: (r) => flagged(r) && r.Finding && !r.Finding.RootCause },
-  failed: { name: "failed, will retry", color: "bad", test: (r) => flagged(r) && !r.Finding && r.Failure },
-  queued: { name: "waiting or running", color: "idle hatched", test: (r) => flagged(r) && !r.Finding && !r.Failure && (urgent(r) || r.Chosen) },
+  dismissed: { name: "no action needed", color: "idle", test: (r) => r.Verdict && !flagged(r) },
+  found: { name: "root cause found", color: "found", test: (r) => r.Finding?.RootCause },
+  unexplained: { name: "no cause found", color: "flagged", test: (r) => r.Finding && !r.Finding.RootCause },
+  failed: { name: "failed, will retry", color: "bad", test: (r) => !r.Finding && r.Failure },
+  queued: { name: "waiting or running", color: "idle hatched", test: pending },
+  yours: { name: "left to you", color: "idle", test: (r) => flagged(r) && !investigated(r) && !pending(r) },
 };
 // The parts of a row. A problem is in the first one that fits any of its resources.
 const rows = {
   decisions: ["attention", "unchecked", "dismissed"],
-  reflections: ["chosen", "waiting", "declined"],
-  investigations: ["found", "unexplained", "failed", "queued"],
+  investigations: ["found", "unexplained", "failed", "queued", "yours"],
 };
-const outcomes = [...rows.investigations, "unchecked", "waiting", "declined", "dismissed"]; // what the table says about a problem
+const outcomes = [...rows.investigations, "unchecked", "dismissed"]; // what the table says about a problem
 
 // recent returns the resources with a warning within the history.
 const recent = () => issues.filter((r) => warningsSince(r, seconds() - history) > 0);
@@ -123,7 +124,7 @@ function activityRow(who, number, unit, segments, parts, ...notes) {
   bar.setAttribute("aria-hidden", "true"); // the parts say the same
   return el("section", "step",
     el("div", "", el("h2", "", who), el("strong", "number", number.toLocaleString()), " " + unit),
-    el("div", "", bar, el("p", "muted", ...notes)),
+    el("div", "", segments.length ? bar : "", el("p", "muted", ...notes)),
     el("div", "parts", ...parts));
 }
 
@@ -143,19 +144,16 @@ function activity(events) {
     size: g.members.reduce((sum, r) => sum + warningsSince(r, seconds() - history), 0) })).sort((a, b) => b.size - a.size);
   const noisy = all.length > 50 ? [{ size: 1, color: "seen", title: "" }] // more would be too thin to see
     : all.map(({ name, size }) => ({ size, color: "seen", title: `${name}: ${plural(size, "event")}` }));
-  const decided = countOf("decisions"), reflected = countOf("reflections"), investigated = countOf("investigations");
+  const decided = countOf("decisions"), looked = countOf("investigations");
   const flaggedNow = problems(["attention"]).filter((g) => g.state);
   const severe = flaggedNow.filter((g) => g.members.some(urgent)).length;
-  const added = problems(["chosen"]).filter((g) => g.state && g.members.some((r) => r.Overruled)).length;
-  const investigations = problems(rows.investigations).filter((g) => g.state);
-  const byLoop = investigations.filter((g) => g.members.some((r) => r.Chosen)).length;
 
   const runs = [];
   if (reflections.Runs) runs.push("last run ", age(reflections.Last));
   else runs.push("no run in this time");
   if (health.failure) runs.push(" · the last try failed and will be repeated");
   else if (reflections.Runs && Date.parse(reflections.Next) > 0) runs.push(` · next in ${minutes(Math.max(60, Date.parse(reflections.Next) / 1000 - seconds()))}`);
-  if (added) runs.push(` · ${added} chosen although the decision model said no`);
+  if (health.patterns?.length) runs.push(` · keeps ${plural(health.patterns.length, "pattern")}`);
 
   return [
     activityRow("Watcher", events, events === 1 ? "warning event" : "warning events", noisy,
@@ -163,9 +161,9 @@ function activity(events) {
       all.length ? `on ${plural(recent().length, "resource")}${all.length > 1 ? " · one segment for each problem, the noisiest first" : ""}` : "nothing to do"),
     activityRow("Decision model", total(decided) - decided.unchecked, "checked", segments(decided), parts(decided),
       severe ? `${severe} of high severity, investigated at once` : ""),
-    activityRow("Reflection loop", reflections.Runs, reflections.Runs === 1 ? "run" : "runs", segments(reflected), parts(reflected), ...runs),
-    activityRow("Investigations", total(investigated), total(investigated) === 1 ? "problem to investigate" : "problems to investigate", segments(investigated), parts(investigated),
-      investigations.length ? `${investigations.length - byLoop} at once · ${byLoop} chosen by the reflection loop` : ""),
+    activityRow("Investigator", total(looked) - looked.yours, total(looked) - looked.yours === 1 ? "problem to investigate" : "problems to investigate", segments(looked), parts(looked),
+      looked.yours ? "high severity at once, others when you ask for it" : ""),
+    activityRow("Reflection loop", reflections.Runs, reflections.Runs === 1 ? "run" : "runs", [], [], ...runs),
   ];
 }
 
@@ -175,7 +173,6 @@ function why(r) {
   if (r.Resolved) return r.Resolution + ".";
   if (r.Failure) return r.Failure;
   if (!r.Verdict) return "Not checked yet.";
-  if (r.Reflection) return "The reflection loop says: " + r.Reflection;
   const v = r.Verdict;
   if (v.Assumed) return "The decision model has not answered yet, so this counts as an ongoing problem until it does.";
   return `The decision model says: ${v.Ongoing ? "still happening" : "not happening any more"}, `
@@ -200,16 +197,19 @@ const sorted = (groups, states) =>
 
 const bucket = 300; // seconds; the agent counts warnings per 5 minutes
 
-// openAt tells whether r had a warning in the 15 minutes before a time, or was still
-// broken, and was not resolved. Ongoing problems repeat their warnings about every 5 minutes.
-const openAt = (r, at) => !(r.Resolved && at >= Date.parse(r.Resolved) / 1000)
-  && (Object.keys(r.Activity).some((from) => from <= at && Number(from) + bucket > at - 900)
-    || Boolean(r.Broken) && at >= Date.parse(lastSeen(r)) / 1000 && at < Date.parse(r.Broken) / 1000 + 900);
+// lastSign is when r last had a warning or was seen broken. For a resolved one, that is the
+// end: after a restart, the agent can notice much later that it is over.
+const lastSign = (r) => Math.max(Date.parse(lastSeen(r)), Date.parse(r.Broken) || 0) / 1000;
+
+// openAt tells whether r was open at a time: it had a warning in the 15 minutes before, or
+// was still broken, and was not over. Ongoing problems repeat their warnings about every 5 minutes.
+const openAt = (r, at) => (r.Resolved ? at <= lastSign(r) : at < lastSign(r) + 900)
+  && (Object.keys(r.Activity).some((from) => from <= at && Number(from) + bucket > at - 900) || at >= Date.parse(lastSeen(r)) / 1000);
 // openIn tells whether r was open at any time in the bucket before a time, so that the
-// chart also shows an issue that was soon resolved.
+// chart also shows an issue that was soon over.
 const openIn = (r, at) => {
-  const resolved = Date.parse(r.Resolved) / 1000; // NaN if it is not
-  return openAt(r, resolved > at - bucket && resolved <= at ? resolved - 1 : at);
+  const end = lastSign(r);
+  return openAt(r, r.Resolved && end > at - bucket && end < at ? end : at);
 };
 const isOver = (g) => g.state === "quiet" || g.state === "resolved";
 
@@ -235,21 +235,25 @@ function trend(groups, then) {
   const now = seconds();
   const affected = (at) => issues.filter((r) => flagged(r) && openAt(r, at)).length;
   const open = groups.filter((g) => !isOver(g)).length;
-  const before = groups.filter((g) => g.wasOpen).length;
-  const change = open - before || affected(now) - affected(then); // more copies of the same issue is worse too
+  const past = (from, to) => earlier.filter((e) => Date.parse(e.First) / 1000 <= to && Date.parse(e.Last) / 1000 >= from);
+  const before = groups.filter((g) => g.wasOpen).length + past(then, then).length;
+  const affectedThen = affected(then) + past(then, then).length;
+  const ended = past(then, now);
+  const change = open - before || affected(now) - affectedThen; // more copies of the same issue is worse too
   const word = change > 0 ? "Worse" : change < 0 ? "Better" : "No change";
-  $("#events").replaceChildren(el("strong", "", String(open)), `open issue${open === 1 ? "" : "s"} on ${plural(affected(now), "resource")}`);
+  $("#headline").replaceChildren(el("strong", "", String(open)), `open issue${open === 1 ? "" : "s"} on ${plural(affected(now), "resource")}`);
   $("#change").className = change > 0 ? "bad" : change < 0 ? "found" : "idle";
   $("#change").replaceChildren(el("strong", "", word),
-    ` compared to ${minutes(now - then)} ago: ${plural(before, "open issue")} on ${plural(affected(then), "resource")} then. `
-    + `${groups.filter((g) => g.state === "new").length} new, ${groups.filter((g) => g.state === "resolved").length} resolved, ${groups.filter((g) => g.state === "quiet").length} went quiet.`);
+    ` compared to ${minutes(now - then)} ago: ${plural(before, "open issue")} on ${plural(affectedThen, "resource")} then. `
+    + `${groups.filter((g) => g.state === "new").length} new, ${groups.filter((g) => g.state === "resolved").length + ended.filter((e) => e.End).length} resolved, ${groups.filter((g) => g.state === "quiet").length + ended.filter((e) => !e.End).length} went quiet.`);
 
   const step = bucket * Math.ceil(history / bucket / 60); // at most 60 columns
   const columns = [];
   for (let at = now - history + step; at <= now + 1; at += step) {
     let count = 0;
-    for (let t = at; t > at - step; t -= bucket) {
-      count = Math.max(count, groups.filter((g) => g.members.some((r) => openIn(r, t))).length);
+    if (at + step > now + 1) count = open; // the last column is now, like the number above
+    else for (let t = at; t > at - step; t -= bucket) {
+      count = Math.max(count, groups.filter((g) => g.members.some((r) => openIn(r, t))).length + past(t - bucket, t).length);
     }
     columns.push({ at, count, known: at >= knownSince });
   }
@@ -275,16 +279,130 @@ function trend(groups, then) {
   $("#from").textContent = minutes(history) + " ago";
 }
 
-function showHealth(anyOpen) {
-  $("#health").hidden = !anyOpen && !health.summary && !health.notes?.length;
-  $("#health").replaceChildren(el("p", "prose", ...prose(health.summary || (anyOpen ? "The reflection loop has not written a summary yet." : "No open issues."))));
-  if (health.summary) {
+// showHealth shows what matters most now, and which patterns fit the open issues.
+function showHealth(groups) {
+  const again = patternsOf(groups.flatMap((g) => g.members));
+  $("#health").hidden = !groups.length && !health.headline;
+  const lines = [];
+  const add = (name, ...content) => lines.push(el("dt", "muted", name), el("dd", "", ...content));
+  if (health.resources?.length) {
+    add("Where", ...health.resources.map((res) => {
+      const members = issues.filter((r) => r.Cluster === res.Cluster && r.Namespace === res.Namespace && r.Kind === res.Kind && r.Group === res.Name);
+      const worst = members.find((r) => openAt(r, seconds()));
+      const name = el(members.length ? "a" : "span", "", `${res.Namespace || "cluster"}/${res.Kind}/${res.Name}`);
+      if (members.length) name.href = id(worst ?? members[0]);
+      return el("div", "", name, el("span", "muted", worst ? (worst.Verdict?.Severity ? `, ${worst.Verdict.Severity} severity` : "") : ", over now"));
+    }));
+  }
+  if (health.first_step) add("Do first", ...prose(health.first_step));
+  if (again.length) add("Seen before", ...again.map((p) => fold("again " + p.key, [titleOf(p), el("span", "muted", `, ${plural(p.issues.length, "issue")}`)], () => [el("p", "muted", ...prose(p.text))])));
+  $("#health").replaceChildren(
+    el("p", health.headline ? "lead" : "", ...prose(health.headline || (groups.length ? "The reflection loop has not reviewed this yet." : "No open issues."))),
+    el("dl", "", ...lines));
+  if (health.headline) {
     $("#health").append(el("p", "muted", "Written by the reflection loop ", age(health.written_at), health.outdated ? ". The warnings have changed since." : "."));
   }
-  if (health.notes?.length) {
-    $("#health").append(el("h2", "", "What the agent remembers"), el("ul", "", ...health.notes.map((n) => el("li", "prose", ...prose(n.text)))));
-  }
   if (health.failure) $("#health").append(el("p", "note", `The last try failed and will be repeated. ${health.failure}`));
+}
+
+// titleOf names a pattern. Those from older versions have no title.
+const titleOf = (p) => p.title || p.key.replaceAll("-", " ");
+
+// byFrequency has the patterns with the most issues first.
+const byFrequency = () => (health.patterns ?? []).toSorted((a, b) => b.issues.length - a.issues.length);
+
+// patternsOf returns the patterns with an earlier or current issue of the same workload.
+const patternsOf = (resources) => {
+  const names = new Set(resources.map((r) => `${r.Cluster} ${r.Namespace}/${r.Kind}/${r.Workload} `));
+  return byFrequency().filter((p) => p.issues.some((issue) => names.has(issue.slice(0, -16))));
+};
+
+// showPatterns lists what the reflection loop found in past issues, folded.
+function showPatterns(words) {
+  const found = byFrequency().filter((p) => {
+    const text = [titleOf(p), p.text, ...p.issues].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  $("#patterns").hidden = page() !== "issues" || !found.length;
+  $("#patterns").replaceChildren(fold("patterns", [el("h2", "", `${plural(found.length, "pattern")} in past issues`)], () => found.map((p) => {
+    // An issue is its cluster, resource and start in UTC, see Entry.id in package memory.
+    const seen = p.issues.map((issue) => ({ resource: issue.slice(0, -17), start: issue.slice(-16).replace(" ", "T") + ":00Z" }));
+    const byResource = [...Map.groupBy(seen, (s) => s.resource)];
+    const latest = seen.map((s) => s.start).reduce((a, b) => (a > b ? a : b));
+    return fold("pattern " + p.key, [
+      el("span", "", titleOf(p), el("div", "muted", byResource.map(([name]) => name.slice(name.indexOf(" ") + 1)).join(", "))),
+      el("span", "", plural(seen.length, "issue")), el("span", "muted", age(latest)),
+    ], () => [
+      el("p", "prose", ...prose(p.text)),
+      el("ul", "prose muted", ...byResource.map(([name, list]) => el("li", "", name + ": "
+        + list.map((s) => new Date(s.start).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })).join(" · ")))),
+    ]);
+  })));
+}
+
+const facts = new Map(); // what the memory says about an issue, once it was opened
+
+// showEarlier lists the resources with issues in the memory, the latest first. The facts
+// about an issue are only read when it is opened.
+function showEarlier(words) {
+  const byResource = Map.groupBy(earlier, (e) => e.Cluster + " " + e.Resource);
+  const found = [...byResource].filter(([name]) => words.every((word) => name.toLowerCase().includes(word)));
+  const most = 100; // lines, more are too many to read
+  $("#earlier").hidden = page() !== "issues" || !found.length;
+  $("#earlier").replaceChildren(el("h2", "", `${plural(found.length, "resource")} with earlier issues`), ...found.slice(0, most).map(([name, list]) =>
+    fold(name, [el("span", "", list[0].Resource, el("div", "muted", "on " + list[0].Cluster)), el("span", "", plural(list.length, "issue")), el("span", "muted", age(list[0].Last))], () =>
+      list.slice(0, most).map((e) => {
+        const key = name + e.First;
+        const line = [el("span", "", new Date(e.First).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })), el("span", "", e.Reasons.join(", "), el("div", "muted", e.End || "no more warnings seen")), el("span", "muted", age(e.Last))];
+        return fold(key, line, () => {
+          const text = el("p", "prose", facts.get(key) ?? "Loading…");
+          if (!facts.has(key)) readFacts(e).then((read) => { facts.set(key, read); text.textContent = read; }, (err) => { text.textContent = err.message; });
+          return [text];
+        });
+      }))),
+  ...(found.length > most ? [el("p", "muted", `${found.length - most} more. Search to find them.`)] : []));
+}
+
+async function readFacts(e) {
+  if (e.NoFacts) {
+    const issue = `${e.Cluster} ${e.Resource} ${e.First.slice(0, 16).replace("T", " ")}`;
+    const found = (health.patterns ?? []).filter((p) => p.issues.includes(issue));
+    return found.length ? "The facts became part of a pattern: " + found.map((p) => p.text).join("\n") : "The reflection loop dropped the facts, as they were not worth keeping.";
+  }
+  const res = await fetch("api/earlier?" + new URLSearchParams({ cluster: e.Cluster, resource: e.Resource, first: e.First }));
+  if (!res.ok) throw new Error("The memory cannot be read now. Close and open this to try again.");
+  return (await res.json()) || "The memory has no more facts about this issue.";
+}
+
+// fold is a line that shows its content while it is open.
+function fold(key, line, content) {
+  const summary = el("summary", "", ...line);
+  summary.dataset.key = key;
+  const node = el("details", "", summary);
+  const update = () => node.replaceChildren(summary, ...(node.open ? content() : []));
+  node.open = open.has(key);
+  update();
+  node.addEventListener("toggle", () => {
+    if (node.open === open.has(key)) return; // it was built open
+    if (node.open) open.add(key);
+    else open.delete(key);
+    update();
+    updateAges();
+  });
+  return node;
+}
+
+// eventRow shows one event, and what the agent did about its resource r.
+function eventRow(e, r) {
+  const outcome = filters[outcomes.find((key) => r && filters[key].test(r))];
+  const line = el("a", "row " + (outcome?.color ?? "idle"),
+    el("strong", "", e.Count + "\u00d7"),
+    el("div", "", e.Name, el("div", "muted", `${e.Kind} in ${e.Namespace || "cluster"} on ${e.Cluster}`)),
+    el("div", "", el("div", "", e.Reason, " \u00b7 ", el("span", "status", outcome?.name ?? "over")), el("div", "why muted", e.Note)),
+    el("div", "muted", age(e.LastSeen)));
+  line.href = id(e);
+  line.dataset.key = JSON.stringify([id(e), e.Reason, e.LastSeen]);
+  return line;
 }
 
 function row({ key, state, members }, look) {
@@ -338,12 +456,12 @@ function showUsage() {
 function showOverview() {
   const focused = document.activeElement.dataset.key;
   const at = page();
-  for (const name of ["activity", "issues", "map", "chat", "usage"]) $("#to-" + name).setAttribute("aria-current", at === name ? "page" : "false");
+  for (const name of ["activity", "events", "issues", "map", "chat", "usage"]) $("#to-" + name).setAttribute("aria-current", at === name ? "page" : "false");
   $("#overview").hidden = at === "chat" || at === "usage" || at === "map";
   $("#map").hidden = at !== "map";
   $("#chat").hidden = at !== "chat";
   $("#usage").hidden = at !== "usage";
-  $("#activity").hidden = at === "issues";
+  $("#activity").hidden = at !== "activity";
   $("#trend").hidden = at !== "issues";
   if (at === "chat") return;
   call?.stop(); // never listen while the page does not show it
@@ -360,21 +478,29 @@ function showOverview() {
     const then = Math.max(seconds() - history, knownSince);
     const groups = issueGroups(then);
     trend(groups, then);
-    showHealth(groups.some((g) => !isOver(g)));
+    showHealth(groups.filter((g) => !isOver(g)));
     const found = groups.filter((g) => g.members.some(matches));
     title = plural(found.length, "issue");
     lines = sorted(found, Object.keys(issueStates)).flatMap((g) => row(g, issueStates));
+  } else if (at === "events") {
+    const byId = new Map(issues.map((r) => [id(r), r]));
+    const found = events.filter((e) => words.every((word) => [e.Name, e.Namespace, e.Kind, e.Cluster, e.Reason, e.Note].join(" ").toLowerCase().includes(word)));
+    $("#headline").replaceChildren(`Warning events of the last ${minutes(history)}, as the agent got them`);
+    title = `${plural(found.reduce((sum, e) => sum + e.Count, 0), "event")}, repeats on one line`;
+    lines = found.map((e) => eventRow(e, byId.get(id(e))));
   } else {
     const events = issues.reduce((sum, r) => sum + warningsSince(r, seconds() - history), 0);
-    $("#events").replaceChildren(`What the agent did in the last ${minutes(history)}`);
+    $("#headline").replaceChildren(`What the agent did in the last ${minutes(history)}`);
     $("#activity").replaceChildren(...activity(events));
     const filter = currentFilter();
     const inRow = Object.values(rows).find((parts) => parts.includes(filter)) ?? [];
     const shown = new Set(problems(inRow).filter((g) => filter === "all" || g.state === filter).map((g) => g.key));
     const list = problems(outcomes).filter((g) => shown.has(g.key) && g.members.some(matches));
     title = list.length === 1 && filter === "all" ? "1 problem" : `${list.length.toLocaleString()} ${filters[filter].name}`;
-    lines = sorted(list, ["unexplained", "failed", "found", "queued", "waiting", "unchecked", "declined", "dismissed"]).flatMap((g) => row(g, filters));
+    lines = sorted(list, ["unexplained", "failed", "found", "queued", "yours", "unchecked", "dismissed"]).flatMap((g) => row(g, filters));
   }
+  showPatterns(words);
+  showEarlier(words);
   $("#table-title").textContent = title;
   $("#table").replaceChildren(...(lines.length ? lines : [el("p", "muted", "Nothing to show.")]));
   updateAges();
@@ -478,27 +604,36 @@ function showIssue() {
   const finding = el("section", "", el("h2", "", "Finding"));
   if (f) {
     finding.append(el("p", "prose", ...prose(f.Text || "No answer yet.")));
+    if (f.Why) finding.append(el("p", "note", `Investigated because ${f.Why}.`));
     if (f.LimitReached) finding.append(el("p", "note", limitNote));
     if (f.Source !== r.Name) finding.append(el("p", "note", `Found on ${f.Source}, another copy or run with the same warnings.`));
   } else {
     finding.append(el("p", "muted", !r.Verdict ? "Waiting for the first check."
-      : r.Verdict.Attention ? (r.Verdict.Severity === "high" ? "Investigating. " : "Waits for the reflection loop, because the severity is not high. ") + (r.Reflection ? "The reflection loop says: " + r.Reflection : "")
+      : pending(r) ? "Investigating."
+      : flagged(r) ? "Not investigated, because the severity is not high."
       : "Not investigated, because it does not need attention. " + why(r)));
   }
-  if (flagged(r) && f && r.Reflection) finding.append(el("p", "note", "The reflection loop says: " + r.Reflection));
   if (r.Failure) finding.append(el("p", "note", `The last try failed and will be repeated. ${r.Failure}`));
-  const look = el("button", "look", "Look into this");
+  const start = el("button", "look", "Investigate");
+  start.addEventListener("click", async () => {
+    start.disabled = true;
+    const { Cluster, Namespace, Kind, Name } = r;
+    const res = await fetch("api/investigate", { method: "POST", body: JSON.stringify({ Cluster, Namespace, Kind, Name }) }).catch(() => ({}));
+    if (!res.ok) return start.replaceWith(el("p", "note", "Could not start it. Reload the page and try again."));
+    r.Requested = true; // until the next poll says so
+    if (location.hash === id(r)) showIssue();
+  });
+  const look = el("button", "look", "Ask about this");
   look.disabled = Boolean(chat.waiting);
   look.addEventListener("click", () => {
     chat.about = r;
     location.hash = "#chat";
-    ask(`Look into ${r.Name}: what is wrong, what does it affect, and what should I do?`);
   });
   const parts = [
     el("h1", "", r.Name),
     el("p", "muted", status(r), ` · ${r.Kind} in ${r.Namespace || "cluster"} on ${r.Cluster}`),
     ...(r.Resolved ? [el("p", "note", `Resolved ${new Date(r.Resolved).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ${r.Resolution}.`)] : []),
-    look,
+    el("p", "actions", ...(r.Verdict && !investigated(r) && !pending(r) ? [start, " "] : []), look),
     finding,
     el("section", "", el("h2", "", "Warnings"), el("ul", "warnings", ...r.Warnings.map((w) =>
       el("li", "", el("strong", "", w.Reason), el("span", "muted", ` · ${times(w.Count)}, `, age(w.LastSeen)), el("div", "", w.Note))))),
@@ -665,6 +800,8 @@ function load(data) {
   reflections = data.Reflections;
   usage = data.Usage;
   connections = data.Connections ?? [];
+  earlier = data.Earlier ?? [];
+  events = data.Events ?? [];
   knownSince = Date.parse(data.KnownSince) / 1000 + 900 + bucket;
   const oldest = seconds() - history - 900 - bucket;
   issues = data.Issues.filter((r) => warningsSince(r, oldest) > 0 || r.Broken && Date.parse(r.Broken) / 1000 > oldest);

@@ -176,6 +176,18 @@ func TestStateOfFailedObjectStaysUnknown(t *testing.T) {
 	expectState(t, Unknown, `{"status":{"conditions":[{"type":"Failed","status":"True"}]}}`)
 }
 
+func TestReplicaSetWithAllPodsReadyIsHealthy(t *testing.T) {
+	expectState(t, Healthy, `{"spec":{"replicas":2},"status":{"replicas":2,"readyReplicas":2}}`)
+}
+
+func TestReplicaSetThatLacksPodsIsBroken(t *testing.T) {
+	expectState(t, Broken, `{"spec":{"replicas":2},"status":{"replicas":1,"readyReplicas":1}}`)
+}
+
+func TestDaemonSetWithAllPodsReadyIsHealthy(t *testing.T) {
+	expectState(t, Healthy, `{"status":{"desiredNumberScheduled":3,"numberReady":3}}`)
+}
+
 func TestStateOfObjectWithoutConditionsIsUnknown(t *testing.T) {
 	expectState(t, Unknown, `{"status":{}}`)
 }
