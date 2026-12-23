@@ -9,7 +9,7 @@ spec:
             - {name: MODE, value: watcher}
             - {name: AX_INVESTIGATION_TASK, value: default/investigator-VERSION}
             - {name: AX_REFLECTION_TASK, value: default/reflector-VERSION}
-            - {name: REFLECTION_INTERVAL, value: 90m} # its model has 20 free calls a day
+            - {name: REFLECTION_INTERVAL, value: 3h} # its model has 20 free calls a day
             - {name: GITHUB_TOKEN, value: ""} # only the reasoner uses it
             - name: JOBS_TOKEN
               valueFrom:

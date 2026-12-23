@@ -168,7 +168,7 @@ How it works:
 - The watcher and the reasoner have the same secret in `JOBS_TOKEN`.
 - Investigations, reflections and the chat have a queue each, so none waits for the others. While the reasoner writes, it sends the text so far to the watcher, which shows it on the page. It asks the watcher for the current issues and the service map over MCP.
 - Each task has its own gateway in [task.yaml](task.yaml). It lists all that the sandbox can reach, and adds the API keys to its requests. The task itself only has placeholders.
-- Each task has its own model in [task.yaml](task.yaml). `--investigation-model` for the investigator, `--reflection-model` for the reflector. The reflector has a stronger one, as good patterns need it. It allows only 20 free calls a day, so [watcher.yaml](watcher.yaml) sets `REFLECTION_INTERVAL` to 90 minutes. To change either, edit the file and run `make watcher` again.
+- Each task has its own model in [task.yaml](task.yaml). `--investigation-model` for the investigator, `--reflection-model` for the reflector. The reflector has a stronger one, as good patterns need it. It allows only 20 free calls a day, so [watcher.yaml](watcher.yaml) sets `REFLECTION_INTERVAL` to 3 hours. To change either, edit the file and run `make watcher` again.
 - AX cannot change a task, and never deletes one. So `make watcher` owns them: it creates tasks only if the image or [task.yaml](task.yaml) changed, and after the rollout deletes the older ones, which it knows by their label. The watcher itself only resumes and suspends its tasks.
 
 To do everything in one pod again:
