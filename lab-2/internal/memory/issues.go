@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -75,7 +74,7 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 			continue
 		}
 		if i.Kind == "Pod" {
-			service := servicemap.Service{Cluster: i.Cluster, Namespace: i.Namespace, Name: workloadName(resource(i))}
+			service := servicemap.Service{Cluster: i.Cluster, Namespace: i.Namespace, Name: resource(i).Workload()}
 			problems := m.countProblems(service)
 			m.mu.Lock()
 			m.problems[service] = problems
@@ -108,7 +107,7 @@ func issueText(i store.Issue, lines []string) string {
 
 // issueName is different for each issue of a workload.
 func issueName(i store.Issue) string {
-	return strings.Join([]string{i.Namespace, i.Kind, workloadName(resource(i)), i.FirstSeen.UTC().Format(startFormat)}, ".")
+	return strings.Join([]string{i.Namespace, i.Kind, resource(i).Workload(), i.FirstSeen.UTC().Format(startFormat)}, ".")
 }
 
 // issueTitle is the same for all issues of a workload.
@@ -118,7 +117,7 @@ func issueTitle(res store.Resource) string {
 
 // resourceName names a workload within its cluster.
 func resourceName(res store.Resource) string {
-	return res.Namespace + "/" + res.Kind + "/" + workloadName(res)
+	return res.Namespace + "/" + res.Kind + "/" + res.Workload()
 }
 
 func resource(i store.Issue) store.Resource {
@@ -141,16 +140,4 @@ func failingCalls(i store.Issue) []string {
 		}
 	}
 	return calls
-}
-
-// template matches what a Deployment adds to the name for each version of its pods.
-var template = regexp.MustCompile(`-[bcdfghjklmnpqrstvwxz2456789]{8,10}$`)
-
-// workloadName returns the name that the pods of all versions of a workload share.
-func workloadName(res store.Resource) string {
-	name := strings.TrimSuffix(res.Group().Name, "-*")
-	if res.Kind == "Pod" {
-		name = template.ReplaceAllString(name, "")
-	}
-	return name
 }

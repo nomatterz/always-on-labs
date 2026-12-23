@@ -7,7 +7,7 @@ import (
 )
 
 func TestPatternIsSavedWithTool(t *testing.T) {
-	got := reflectOnPast(t, toolCall("save_pattern", `{"key":"k","text":"t","issues":["old","new"]}`), submit("s"))
+	got := reflectOnPast(t, toolCall("save_pattern", `{"key":"k","title":"t","text":"t","issues":["old","new"]}`), submit("s"))
 	if len(got.Patterns) != 1 || got.Patterns[0].Key != "k" {
 		t.Errorf("got %+v", got.Patterns)
 	}
@@ -15,14 +15,21 @@ func TestPatternIsSavedWithTool(t *testing.T) {
 
 func TestPatternWithUnknownIssueIsRefused(t *testing.T) {
 	m := &memoryChanges{past: past}
-	if m.savePattern(store.Pattern{Key: "k", Text: "t", Issues: []string{"old", "made up"}}) == "" {
+	if m.savePattern(store.Pattern{Key: "k", Title: "t", Text: "t", Issues: []string{"old", "made up"}}) == "" {
 		t.Error("it was saved")
 	}
 }
 
 func TestPatternWithOneIssueIsRefused(t *testing.T) {
 	m := &memoryChanges{past: past}
-	if m.savePattern(store.Pattern{Key: "k", Text: "t", Issues: []string{"old", "old"}}) == "" {
+	if m.savePattern(store.Pattern{Key: "k", Title: "t", Text: "t", Issues: []string{"old", "old"}}) == "" {
+		t.Error("it was saved")
+	}
+}
+
+func TestPatternWithoutTitleIsRefused(t *testing.T) {
+	m := &memoryChanges{past: past}
+	if m.savePattern(store.Pattern{Key: "k", Text: "t", Issues: []string{"old", "new"}}) == "" {
 		t.Error("it was saved")
 	}
 }

@@ -43,19 +43,19 @@ Reflection and investigation are separate jobs. An investigation looks for the c
 
 It follows the course's [build guide](https://github.com/triageagent-dev/alwayson/blob/main/skills/build-always-on-agent/SKILL.md). In each pass the reasoning model gets the past issues and patterns from the memory ([ADR 20](0020-memory-in-x-ray.md)), and all open issues and dismissed records together, each with its place on the service map. Its tools organize the memory:
 
-- `save_pattern`: what at least two past issues have in common, and which ones;
+- `save_pattern`: what at least two past issues have in common, and which ones, with a short title;
 - `remove_pattern`: a pattern that no longer holds;
 - `drop_facts`: the facts of past issues that are not worth keeping. That is refused for 12 hours after the last warning (`--reflection-protect-facts`). Afterwards the loop must decide: a pattern, or drop;
 - two that search x-ray.
 
 Our code checks each call at once and tells the model what is wrong with it. The changes are saved together at the end of the pass, so a pass that fails changes nothing. It must finish with `submit_reflection`, which contains:
 
-- a health summary, which must name the issues of high severity;
+- what matters most now: a headline of one sentence, the resources it is about, and what to do first. A paragraph was too hard to read;
 - an opinion on every record that was not investigated, including dismissed ones: a reason, and whether to investigate it, at most 5 per pass (`--reflection-max-investigations`).
 
-Code checks the submission. If the summary is empty, or opinions or decisions about facts are missing, it goes back to the model once. If a severe issue is missing from the summary, code adds it. Code does not judge the text beyond that: which issues are open and how severe they are comes from the rules, not from the summary.
+Code checks the submission. If the headline is empty, or opinions or decisions about facts are missing, it goes back to the model once. If a severe issue is missing from the resources, code adds it. Code does not judge the text beyond that: which issues are open and how severe they are comes from the rules, not from the headline.
 
-When nothing is open or waiting any more, the summary is dropped, and the patterns stay.
+When nothing is open or waiting any more, the headline is dropped, and the patterns stay.
 
 A pass runs a minute after the start, then every 30 minutes while there are open issues, warnings that were not investigated, new past issues, or old facts to decide about (`--reflection-interval`). A new issue of high severity does not wait for that, only until the warnings have settled for 45 seconds. A request for each event instead would cost hundreds a day for a single failing pod.
 
@@ -79,6 +79,6 @@ Searches of saved results ([ADR 19](0019-large-tool-results.md)) do not count to
 - A problem of medium severity, such as one pod that cannot start, can wait up to 30 minutes for its investigation, or longer while more are waiting than one pass can start.
 - The decision model sees the failing calls of the moment of the warning, which lag by a minute or two. So a critical problem stays critical until it stops: a later answer cannot lower it. What spreads later is noticed when the model is asked again, or by the reflection loop.
 - Many different workloads that fail in one namespace are each investigated at once, which costs about 3 requests each.
-- The summary can be as old as the last pass. It is marked as outdated when something changed since.
+- The headline can be as old as the last pass. It is marked as outdated when something changed since.
 - One pass covers at most 100 resources, the most severe first.
 - Lab 5 workflows can reuse both stages.

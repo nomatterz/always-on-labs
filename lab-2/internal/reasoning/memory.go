@@ -40,8 +40,8 @@ func (m *memoryChanges) tools() ([]tool.Tool, error) {
 func (m *memoryChanges) savePattern(p store.Pattern) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Text) == "" {
-		return "key and text must not be empty"
+	if strings.TrimSpace(p.Key) == "" || strings.TrimSpace(p.Title) == "" || strings.TrimSpace(p.Text) == "" {
+		return "key, title and text must not be empty"
 	}
 	for _, id := range p.Issues {
 		if m.find(id) == nil {

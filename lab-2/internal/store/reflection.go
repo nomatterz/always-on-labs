@@ -9,11 +9,13 @@ import (
 
 // Reflection is what the reasoning model concludes from all warnings and past issues together.
 type Reflection struct {
-	Summary  string
-	Opinions []Opinion
-	Patterns []Pattern // new and changed ones
-	Remove   []string  // keys of patterns
-	Drop     []string  // ids of past issues whose facts are not worth keeping
+	Headline  string // what matters most now
+	Resources []int  // that the headline is about, as indexes among the issues
+	FirstStep string // for the engineer, empty if there is nothing to do
+	Opinions  []Opinion
+	Patterns  []Pattern // new and changed ones
+	Remove    []string  // keys of patterns
+	Drop      []string  // ids of past issues whose facts are not worth keeping
 }
 
 // Opinion says what to do about a resource that was not investigated. The model submits it as
@@ -26,11 +28,13 @@ type Opinion struct {
 
 // Health is the result of the last reflection.
 type Health struct {
-	Summary  string    `json:"summary" jsonschema:"empty if there is none yet"`
-	At       time.Time `json:"written_at"`
-	Outdated bool      `json:"outdated" jsonschema:"the warnings have changed since"`
-	Failure  string    `json:"failure,omitempty" jsonschema:"why the last reflection failed"`
-	Patterns []Pattern `json:"patterns" jsonschema:"what past issues have in common"`
+	Headline  string     `json:"headline" jsonschema:"what matters most now, empty if there was no reflection yet"`
+	Resources []Resource `json:"resources" jsonschema:"what the headline is about, the most important first"`
+	FirstStep string     `json:"first_step" jsonschema:"what to do first"`
+	At        time.Time  `json:"written_at"`
+	Outdated  bool       `json:"outdated" jsonschema:"the warnings have changed since"`
+	Failure   string     `json:"failure,omitempty" jsonschema:"why the last reflection failed"`
+	Patterns  []Pattern  `json:"patterns" jsonschema:"what past issues have in common"`
 
 	about string // Fingerprint of what it is about
 }
@@ -53,7 +57,7 @@ func (s *Store) Health() Health {
 	defer s.mu.Unlock()
 	h := s.health
 	h.Patterns = slices.Clone(h.Patterns)
-	h.Outdated = h.Summary != "" && h.about != now
+	h.Outdated = h.Headline != "" && h.about != now
 	return h
 }
 
@@ -62,7 +66,15 @@ func (s *Store) Health() Health {
 func (s *Store) SetReflection(issues []Issue, result Reflection) []Resource {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.health = Health{Summary: result.Summary, At: time.Now(), about: Fingerprint(issues), Patterns: s.health.Patterns}
+	s.health = Health{Headline: result.Headline, FirstStep: result.FirstStep, At: time.Now(), about: Fingerprint(issues), Patterns: s.health.Patterns}
+	for _, n := range result.Resources {
+		if n >= 0 && n < len(issues) { // or the model made it up
+			i := issues[n]
+			if group := (Resource{i.Cluster, i.Namespace, i.Kind, i.Name}).Group(); !slices.Contains(s.health.Resources, group) {
+				s.health.Resources = append(s.health.Resources, group)
+			}
+		}
+	}
 	s.passes = append(s.recentPasses(), time.Now())
 	var chosen []Resource
 	for _, o := range result.Opinions {

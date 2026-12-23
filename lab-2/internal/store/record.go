@@ -45,6 +45,7 @@ type Finding struct {
 type Record struct {
 	Resource
 	Group      string    // name shared by all copies of the pod or runs of the CronJob
+	Workload   string    // name shared by the pods of all its versions
 	Warnings   []Warning // one per reason
 	Count      int
 	Activity   map[int64]int // warnings per 5 minutes within the history, by Unix time

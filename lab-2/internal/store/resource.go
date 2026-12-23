@@ -2,6 +2,7 @@ package store
 
 import (
 	"regexp"
+	"strings"
 )
 
 // Resource identifies a Kubernetes object across clusters.
@@ -35,4 +36,16 @@ func (res Resource) Group() Resource {
 		res.Name = cronRun.ReplaceAllString(res.Name, "-*")
 	}
 	return res
+}
+
+// template matches what a Deployment adds to the name for each version of its pods.
+var template = regexp.MustCompile(`-[bcdfghjklmnpqrstvwxz2456789]{8,10}$`)
+
+// Workload returns the name that the pods of all versions of a workload share.
+func (res Resource) Workload() string {
+	name := strings.TrimSuffix(res.Group().Name, "-*")
+	if res.Kind == "Pod" {
+		name = template.ReplaceAllString(name, "")
+	}
+	return name
 }

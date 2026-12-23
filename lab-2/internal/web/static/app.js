@@ -8,7 +8,7 @@ let events = []; // the last warnings as they came in, the newest first
 let earlier = []; // issues that only the memory still knows, the newest of each cluster first
 let connections = []; // of the service map
 let usage = {}; // by model
-let health = {}; // the summary of all open issues
+let health = {}; // what the reflection loop concluded
 let reflections = {}; // when the reflection loop ran
 let history = 3600; // seconds
 let knownSince = 0; // Unix time; which issues were open before is not known
@@ -284,20 +284,65 @@ function trend(groups, then) {
   $("#from").textContent = minutes(history) + " ago";
 }
 
-function showHealth(anyOpen) {
-  $("#health").hidden = !anyOpen && !health.summary && !health.patterns?.length;
-  $("#health").replaceChildren(el("p", "prose", ...prose(health.summary || (anyOpen ? "The reflection loop has not written a summary yet." : "No open issues."))));
-  if (health.summary) {
+// showHealth shows what matters most now, and which patterns fit the open issues.
+function showHealth(groups) {
+  const again = patternsOf(groups.flatMap((g) => g.members));
+  $("#health").hidden = !groups.length && !health.headline;
+  const lines = [];
+  const add = (name, ...content) => lines.push(el("dt", "muted", name), el("dd", "", ...content));
+  if (health.resources?.length) {
+    add("Where", ...health.resources.map((res) => {
+      const members = issues.filter((r) => r.Cluster === res.Cluster && r.Namespace === res.Namespace && r.Kind === res.Kind && r.Group === res.Name);
+      const worst = members.find((r) => openAt(r, seconds()));
+      const name = el(members.length ? "a" : "span", "", `${res.Namespace || "cluster"}/${res.Kind}/${res.Name}`);
+      if (members.length) name.href = id(worst ?? members[0]);
+      return el("div", "", name, el("span", "muted", worst ? (worst.Verdict?.Severity ? `, ${worst.Verdict.Severity} severity` : "") : ", over now"));
+    }));
+  }
+  if (health.first_step) add("Do first", ...prose(health.first_step));
+  if (again.length) add("Seen before", ...again.map((p) => fold("again " + p.key, [titleOf(p), el("span", "muted", `, ${plural(p.issues.length, "issue")}`)], () => [el("p", "muted", ...prose(p.text))])));
+  $("#health").replaceChildren(
+    el("p", health.headline ? "lead" : "", ...prose(health.headline || (groups.length ? "The reflection loop has not reviewed this yet." : "No open issues."))),
+    el("dl", "", ...lines));
+  if (health.headline) {
     $("#health").append(el("p", "muted", "Written by the reflection loop ", age(health.written_at), health.outdated ? ". The warnings have changed since." : "."));
   }
-  if (health.patterns?.length) {
-    $("#health").append(el("h2", "", "Patterns in past issues"), el("ul", "", ...health.patterns.map((p) => {
-      const line = el("li", "prose", ...prose(p.text), " ", el("span", "muted", `Seen in ${plural(p.issues.length, "issue")}.`));
-      line.title = p.issues.map((issue) => issue + " UTC").join("\n");
-      return line;
-    })));
-  }
   if (health.failure) $("#health").append(el("p", "note", `The last try failed and will be repeated. ${health.failure}`));
+}
+
+// titleOf names a pattern. Those from older versions have no title.
+const titleOf = (p) => p.title || p.key.replaceAll("-", " ");
+
+// byFrequency has the patterns with the most issues first.
+const byFrequency = () => (health.patterns ?? []).toSorted((a, b) => b.issues.length - a.issues.length);
+
+// patternsOf returns the patterns with an earlier or current issue of the same workload.
+const patternsOf = (resources) => {
+  const names = new Set(resources.map((r) => `${r.Cluster} ${r.Namespace}/${r.Kind}/${r.Workload} `));
+  return byFrequency().filter((p) => p.issues.some((issue) => names.has(issue.slice(0, -16))));
+};
+
+// showPatterns lists what the reflection loop found in past issues, folded.
+function showPatterns(words) {
+  const found = byFrequency().filter((p) => {
+    const text = [titleOf(p), p.text, ...p.issues].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  $("#patterns").hidden = page() !== "issues" || !found.length;
+  $("#patterns").replaceChildren(fold("patterns", [el("h2", "", `${plural(found.length, "pattern")} in past issues`)], () => found.map((p) => {
+    // An issue is its cluster, resource and start in UTC, see Entry.id in package memory.
+    const seen = p.issues.map((issue) => ({ resource: issue.slice(0, -17), start: issue.slice(-16).replace(" ", "T") + ":00Z" }));
+    const byResource = [...Map.groupBy(seen, (s) => s.resource)];
+    const latest = seen.map((s) => s.start).reduce((a, b) => (a > b ? a : b));
+    return fold("pattern " + p.key, [
+      el("span", "", titleOf(p), el("div", "muted", byResource.map(([name]) => name.slice(name.indexOf(" ") + 1)).join(", "))),
+      el("span", "", plural(seen.length, "issue")), el("span", "muted", age(latest)),
+    ], () => [
+      el("p", "prose", ...prose(p.text)),
+      el("ul", "prose muted", ...byResource.map(([name, list]) => el("li", "", name + ": "
+        + list.map((s) => new Date(s.start).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })).join(" · ")))),
+    ]);
+  })));
 }
 
 const facts = new Map(); // what the memory says about an issue, once it was opened
@@ -313,7 +358,7 @@ function showEarlier(words) {
     fold(name, [el("span", "", list[0].Resource, el("div", "muted", "on " + list[0].Cluster)), el("span", "", plural(list.length, "issue")), el("span", "muted", age(list[0].Last))], () =>
       list.slice(0, most).map((e) => {
         const key = name + e.First;
-        const line = [el("span", "", new Date(e.First).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })), el("span", "", e.Reasons.join(", "), el("div", "muted", e.End || "how it ended is not known")), el("span", "muted", age(e.Last))];
+        const line = [el("span", "", new Date(e.First).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })), el("span", "", e.Reasons.join(", "), el("div", "muted", e.End || "no more warnings seen")), el("span", "muted", age(e.Last))];
         return fold(key, line, () => {
           const text = el("p", "prose", facts.get(key) ?? "Loading…");
           if (!facts.has(key)) readFacts(e).then((read) => { facts.set(key, read); text.textContent = read; }, (err) => { text.textContent = err.message; });
@@ -438,7 +483,7 @@ function showOverview() {
     const then = Math.max(seconds() - history, knownSince);
     const groups = issueGroups(then);
     trend(groups, then);
-    showHealth(groups.some((g) => !isOver(g)));
+    showHealth(groups.filter((g) => !isOver(g)));
     const found = groups.filter((g) => g.members.some(matches));
     title = plural(found.length, "issue");
     lines = sorted(found, Object.keys(issueStates)).flatMap((g) => row(g, issueStates));
@@ -459,6 +504,7 @@ function showOverview() {
     title = list.length === 1 && filter === "all" ? "1 problem" : `${list.length.toLocaleString()} ${filters[filter].name}`;
     lines = sorted(list, ["unexplained", "failed", "found", "queued", "waiting", "unchecked", "declined", "dismissed"]).flatMap((g) => row(g, filters));
   }
+  showPatterns(words);
   showEarlier(words);
   $("#table-title").textContent = title;
   $("#table").replaceChildren(...(lines.length ? lines : [el("p", "muted", "Nothing to show.")]));

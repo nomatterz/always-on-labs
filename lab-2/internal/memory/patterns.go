@@ -12,13 +12,18 @@ const (
 	// All patterns are in one entry, as they can be about several clusters.
 	patternsProject, patternsName = "all-clusters", "patterns"
 	patternsTitle                 = "Patterns in past issues, found by the reflection loop"
+	titled                        = "Title: "
 )
 
 func patternsText(patterns []store.Pattern) string {
 	var b strings.Builder
 	b.WriteString(patternsTitle + ".\n")
 	for _, p := range patterns {
-		fmt.Fprintf(&b, "## %s\n%s\n", p.Key, p.Text)
+		fmt.Fprintf(&b, "## %s\n", p.Key)
+		if p.Title != "" { // older ones have none
+			b.WriteString(titled + p.Title + "\n")
+		}
+		b.WriteString(p.Text + "\n")
 		for _, id := range p.Issues {
 			b.WriteString("- " + id + "\n")
 		}
@@ -35,7 +40,11 @@ func parsePatterns(text string) []store.Pattern {
 		} else if len(patterns) == 0 {
 			continue // the title
 		} else if p := &patterns[len(patterns)-1]; p.Text == "" {
-			p.Text = line
+			if title, ok := strings.CutPrefix(line, titled); ok {
+				p.Title = title
+			} else {
+				p.Text = line
+			}
 		} else if id, ok := strings.CutPrefix(line, "- "); ok {
 			p.Issues = append(p.Issues, id)
 		}
@@ -55,7 +64,7 @@ func (m *Memory) setPatterns(patterns []store.Pattern, records *store.Store) {
 func updatePatterns(old []store.Pattern, result store.Reflection, known map[string]bool) []store.Pattern {
 	patterns := slices.DeleteFunc(slices.Clone(old), func(p store.Pattern) bool { return slices.Contains(result.Remove, p.Key) })
 	for _, p := range result.Patterns {
-		p.Key, p.Text = oneLine(p.Key), oneLine(p.Text)
+		p.Key, p.Title, p.Text = oneLine(p.Key), oneLine(p.Title), oneLine(p.Text)
 		n := slices.IndexFunc(patterns, func(o store.Pattern) bool { return o.Key == p.Key })
 		p.Issues = slices.DeleteFunc(slices.Clone(p.Issues), func(id string) bool { return !known[id] })
 		if n >= 0 {

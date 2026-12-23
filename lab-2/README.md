@@ -9,7 +9,7 @@ An always-on agent that watches Kubernetes clusters, picks out the warnings that
 1. **Watch.** It receives the Warning events of the clusters and keeps one record per resource ([ADR 2](../docs/adr/0002-event-trigger.md)).
 2. **Decide.** A decision model and fixed rules set the severity. It is a system one model: made for quick, cheap decisions, not for reasoning. They also look at which services depend on the broken one ([ADR 6](../docs/adr/0006-two-stage-model-pipeline.md), [ADR 14](../docs/adr/0014-service-map.md)).
 3. **Investigate.** For high severity, a reasoning model looks for the cause at once, with read-only Kubernetes, GitHub and Tempo tools ([ADR 8](../docs/adr/0008-read-only-mcp-tools.md), [ADR 15](../docs/adr/0015-traces-for-investigations.md)).
-4. **Reflect.** From time to time the reasoning model reviews all past issues and current warnings together. It finds patterns, writes a health summary, and can ask for more investigations.
+4. **Reflect.** From time to time the reasoning model reviews all past issues and current warnings together. It finds patterns, says what matters most now, and can ask for more investigations.
 
 Here all of this runs in one pod. [Lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) adds a memory, and can move steps 3 and 4 and the chat into a sandbox that sleeps until there is work.
 
@@ -111,7 +111,7 @@ The agent is also an MCP server, at `/mcp` on the same address as the page. Its 
 
 - `get_issues`: what needs attention, with the findings; filtered by cluster, namespace, name, severity or state;
 - `get_events`: all recent warnings, including dismissed ones; filtered by cluster, namespace, kind, name or reason;
-- `get_health`: the number of open issues, the summary and the patterns from the reflection loop;
+- `get_health`: the number of open issues, what matters most and what to do first, and the patterns from the reflection loop;
 - `get_services`: which service calls which, measured from real traffic in the last 24 hours, with request and error rates;
 - `get_dependencies`: what one service depends on and what depends on it, up to 3 calls away;
 - `get_usage`: requests, tokens and limits, by model;

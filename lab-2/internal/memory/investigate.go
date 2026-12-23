@@ -27,7 +27,7 @@ func (m *Memory) Investigate(next pipeline.InvestigateFunc, issues func() []stor
 		r.Facts = m.lookUp(ctx, r.Resource, apiVersion)
 
 		m.mu.Lock()
-		if known := m.services[servicemap.Service{Cluster: r.Cluster, Namespace: r.Namespace, Name: workloadName(r.Resource)}]; known != "" {
+		if known := m.services[servicemap.Service{Cluster: r.Cluster, Namespace: r.Namespace, Name: r.Resource.Workload()}]; known != "" {
 			r.Facts = append(r.Facts, known)
 		}
 		m.mu.Unlock()
@@ -65,7 +65,7 @@ func (m *Memory) lookUp(ctx context.Context, res store.Resource, apiVersion stri
 	defer cancel()
 	facts, err := lookup.Object(ctx, client, apiVersion, res.Kind, res.Namespace, res.Name)
 	if res.Kind == "Pod" || res.Kind == "Deployment" {
-		deployment, deploymentErr := lookup.Deployment(ctx, client, res.Namespace, workloadName(res))
+		deployment, deploymentErr := lookup.Deployment(ctx, client, res.Namespace, res.Workload())
 		facts, err = append(facts, deployment...), errors.Join(err, deploymentErr)
 	}
 	if err != nil {

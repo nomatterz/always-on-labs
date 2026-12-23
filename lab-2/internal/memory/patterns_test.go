@@ -12,7 +12,7 @@ import (
 
 const first, second = "a shop/Pod/db 2026-12-21 14:05", "a shop/Pod/db 2026-12-22 14:05"
 
-var often = store.Pattern{Key: "db fails", Text: "db fails every day.", Issues: []string{first, second}}
+var often = store.Pattern{Key: "db fails", Title: "Fails daily", Text: "db fails every day.", Issues: []string{first, second}}
 
 func TestPatternIsThereAfterRestart(t *testing.T) {
 	m := reflectOn(t, 0, store.Reflection{Patterns: []store.Pattern{often}})
@@ -22,6 +22,13 @@ func TestPatternIsThereAfterRestart(t *testing.T) {
 	}
 	if got := records.Health().Patterns; !reflect.DeepEqual(got, []store.Pattern{often}) {
 		t.Errorf("got %+v, want %+v", got, often)
+	}
+}
+
+func TestPatternWithoutTitleIsRead(t *testing.T) { // from an older version
+	got := parsePatterns("Patterns.\n## db fails\ndb fails every day.\n- " + first + "\n")
+	if len(got) != 1 || got[0].Text != "db fails every day." {
+		t.Errorf("got %+v", got)
 	}
 }
 

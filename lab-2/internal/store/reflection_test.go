@@ -61,12 +61,20 @@ func TestReflectionStartsFewInvestigations(t *testing.T) {
 	}
 }
 
-func TestSummaryIsOutdatedAfterNewWarning(t *testing.T) {
+func TestHeadlineNamesOnlyKnownResources(t *testing.T) {
 	s, r := dismissed()
-	s.SetReflection(s.ToReflect(), Reflection{Summary: "summary"})
+	s.SetReflection(s.ToReflect(), Reflection{Headline: "headline", Resources: []int{0, 0, 7, -1}})
+	if got := s.Health().Resources; len(got) != 1 || got[0] != r.Resource.Group() {
+		t.Errorf("got %v, want only %v", got, r.Resource)
+	}
+}
+
+func TestHeadlineIsOutdatedAfterNewWarning(t *testing.T) {
+	s, r := dismissed()
+	s.SetReflection(s.ToReflect(), Reflection{Headline: "headline"})
 	s.Add(r.Resource, Warning{Reason: "Worse", Count: 1, LastSeen: time.Now()})
 	if !s.Health().Outdated {
-		t.Error("summary is not outdated")
+		t.Error("headline is not outdated")
 	}
 }
 

@@ -56,9 +56,9 @@ func TestErrorOfReasonerComesBack(t *testing.T) {
 
 func TestIssuesAreReflectedOn(t *testing.T) {
 	q := start(t, &sandbox{}, Worker{Reflect: func(_ context.Context, in store.ReflectionInput) (store.Reflection, error) {
-		return store.Reflection{Summary: in.Issues[0].Name}, nil
+		return store.Reflection{Headline: in.Issues[0].Name}, nil
 	}})
-	if r, err := q.Reflect(deadline(t), store.ReflectionInput{Issues: []store.Issue{{Name: "cart"}}}); err != nil || r.Summary != "cart" {
+	if r, err := q.Reflect(deadline(t), store.ReflectionInput{Issues: []store.Issue{{Name: "cart"}}}); err != nil || r.Headline != "cart" {
 		t.Errorf("got %+v, %v", r, err)
 	}
 }

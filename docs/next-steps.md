@@ -44,6 +44,7 @@ So far we have single examples, not measurements. **The first step is a fixed se
 
 **Memory**
 
+- When is a problem really over? Today the status of the affected object decides, which is enough for simple issues. A healthy pod does not prove that its users are fine: failing calls and other services matter too.
 - Should patterns get old? One that was not seen for months may no longer be true.
 - Should a person be able to confirm, correct or delete a pattern on the page? That would also tell us how good they are.
 - Should a pattern lead to action, such as a suggestion to fix the cause for good, instead of only helping the next investigation?

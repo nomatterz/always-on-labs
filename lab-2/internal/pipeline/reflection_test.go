@@ -57,7 +57,7 @@ func TestDuePastIssuesNeedNoWarnings(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		go Reflect(ctx, nil, store.New(time.Hour), 3*time.Hour, func() bool { return calls == 0 }, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
 			calls++
-			return store.Reflection{Summary: "summary"}, nil
+			return store.Reflection{Headline: "summary"}, nil
 		}, zerolog.Nop())
 		time.Sleep(5 * time.Hour)
 		cancel()
@@ -75,7 +75,7 @@ func TestReflectionEndsWithTheLastIssue(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		go Reflect(ctx, nil, records, 90*time.Minute, nil, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
 			calls++
-			return store.Reflection{Summary: "summary"}, nil
+			return store.Reflection{Headline: "summary"}, nil
 		}, zerolog.Nop())
 		warn := func() {
 			r := records.Add(pod, store.Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})
@@ -83,11 +83,11 @@ func TestReflectionEndsWithTheLastIssue(t *testing.T) {
 			time.Sleep(5 * time.Minute)
 		}
 		warn()
-		if h := records.Health(); h.Summary == "" {
-			t.Error("got no summary while there is an issue")
+		if h := records.Health(); h.Headline == "" {
+			t.Error("got no headline while there is an issue")
 		}
 		time.Sleep(2 * time.Hour)
-		if h := records.Health(); h.Summary != "" {
+		if h := records.Health(); h.Headline != "" {
 			t.Errorf("got %+v, want nothing", h)
 		}
 		warn() // the same problem again
@@ -108,7 +108,7 @@ func TestReflectionStartsInvestigation(t *testing.T) {
 		flagged := NewQueue(time.Second)
 		go Investigate(ctx, flagged, records, find, zerolog.Nop())
 		go Reflect(ctx, flagged, records, 3*time.Hour, nil, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
-			return store.Reflection{Summary: "summary", Opinions: []store.Opinion{{ID: 0, Investigate: true}}}, nil
+			return store.Reflection{Headline: "summary", Opinions: []store.Opinion{{ID: 0, Investigate: true}}}, nil
 		}, zerolog.Nop())
 		time.Sleep(5 * time.Minute)
 		cancel()
@@ -145,7 +145,7 @@ func expectPasses(t *testing.T, want int, length time.Duration, err error, sever
 		ctx, cancel := context.WithCancel(t.Context())
 		go Reflect(ctx, nil, records, 3*time.Hour, nil, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
 			calls++
-			return store.Reflection{Summary: "summary"}, err
+			return store.Reflection{Headline: "summary"}, err
 		}, zerolog.Nop())
 		warn := func(name, severity string) {
 			r := records.Add(store.Resource{Kind: "Node", Name: name}, store.Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})

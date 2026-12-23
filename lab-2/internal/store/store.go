@@ -60,7 +60,7 @@ func (s *Store) Add(res Resource, w Warning) Record {
 	s.events = append(s.events, Event{res, w})
 	s.events = s.events[max(0, len(s.events)-maxEvents):]
 	r, known := s.records[res]
-	r.Resource, r.Group = res, res.Group().Name
+	r.Resource, r.Group, r.Workload = res, res.Group().Name, res.Workload()
 	if !known || w.FirstSeen.Before(r.since) {
 		r.since = w.FirstSeen
 	}

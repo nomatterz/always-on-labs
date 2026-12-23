@@ -5,6 +5,7 @@ import "slices"
 // Pattern is what several past issues have in common, as the reflection loop found it.
 type Pattern struct {
 	Key    string   `json:"key" jsonschema:"short and descriptive; an existing key replaces that pattern"`
+	Title  string   `json:"title" jsonschema:"what goes wrong and when, at most 8 words, without names of resources"`
 	Text   string   `json:"text" jsonschema:"one or two sentences"`
 	Issues []string `json:"issues" jsonschema:"ids of the past issues that show it, at least two"`
 }

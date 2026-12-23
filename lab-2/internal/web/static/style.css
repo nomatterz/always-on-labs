@@ -57,6 +57,11 @@ main { max-width: 1040px; margin: 0 auto; padding: 32px; }
 #trend { margin: 20px 0 40px; }
 #change strong { color: var(--c); }
 #health { margin-top: 20px; padding: 12px 16px; max-width: 800px; border-left: 3px solid var(--checked); background: var(--panel); }
+#health .lead { font-size: 17px; font-weight: 700; }
+#health dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 20px; margin: 10px 0; overflow-wrap: anywhere; }
+#health dl:empty { display: none; }
+#health dd { margin: 0; }
+#health summary { cursor: pointer; }
 #chart { position: relative; padding-left: 40px; display: flex; align-items: flex-end; gap: 3px; height: 160px; margin-top: 28px; }
 .tick { position: absolute; left: 40px; right: 0; border-top: 1px solid var(--line); }
 .tick span { position: absolute; right: 100%; margin-right: 10px; transform: translateY(-50%); color: var(--muted); }
@@ -77,12 +82,16 @@ input { padding: 8px 12px; border: 1px solid var(--muted); border-radius: 2px; b
 .row > :last-child { text-align: right; }
 .members { padding: 4px 12px 12px 87px; border-left: 3px solid var(--line); background: var(--panel); overflow-wrap: anywhere; }
 
-#earlier { margin-top: 40px; }
-#earlier summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 92px; gap: 16px; padding: 10px 12px; border-top: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere; }
-#earlier summary:hover, #earlier [open] summary { background: var(--panel); }
-#earlier summary > :last-child { text-align: right; }
-#earlier details details { padding-left: 24px; background: var(--panel); }
-#earlier .prose { margin: 0; padding: 4px 12px 12px; background: var(--panel); }
+#patterns, #earlier { margin-top: 40px; }
+:is(#patterns, #earlier) summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 92px; gap: 16px; padding: 10px 12px; border-top: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere; }
+:is(#patterns, #earlier) summary:hover, #earlier [open] summary, #patterns details details[open] summary { background: var(--panel); }
+:is(#patterns, #earlier) summary > :last-child { text-align: right; }
+#patterns details details summary { grid-template-columns: minmax(0, 1fr) 92px 92px; }
+#patterns > details > summary { display: list-item; padding: 0 0 12px; border: 0; background: none; }
+#patterns > details > summary h2 { display: inline; }
+#earlier details details { background: var(--panel); }
+#earlier details details summary > :first-child, #earlier details details .prose { padding-left: 24px; }
+:is(#patterns, #earlier) .prose { margin: 0; padding: 4px 12px 12px; background: var(--panel); }
 
 #chat h1 { margin: 0; }
 #messages, #chat form { max-width: 800px; }
@@ -162,6 +171,6 @@ button:disabled { opacity: .5; cursor: default; }
   .row { grid-template-columns: 40px minmax(0, 1fr); gap: 4px 12px; }
   .row > :nth-child(n+3) { grid-column: 2; text-align: left; }
   .members { padding-left: 67px; }
-  #earlier summary { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  #earlier summary > :last-child { text-align: left; }
+  :is(#patterns, #earlier) summary, #patterns details details summary { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  :is(#patterns, #earlier) summary > :last-child { text-align: left; }
 }
