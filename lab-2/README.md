@@ -2,6 +2,8 @@
 
 We built our own agent instead of starting the ready one. Its code and description are in [agent](../agent/README.md).
 
+![Lab 2 added the namespace triage, with the agent and its Kubernetes and GitHub MCP servers](../docs/images/lab-2.svg)
+
 ## Run it
 
 1. In [platform](../platform/README.md): `make tools` and `make all`
