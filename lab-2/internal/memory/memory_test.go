@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -146,6 +147,97 @@ func TestInvestigationGetsFacts(t *testing.T) {
 	}
 }
 
+var checkout, payment = servicemap.Service{Cluster: "a", Namespace: "shop", Name: "checkout"}, servicemap.Service{Cluster: "a", Namespace: "shop", Name: "payment"}
+
+func TestRelationKeepsItsFirstTimeAfterRestart(t *testing.T) {
+	url := fakeXRay(t)
+	for day := range 2 { // each with a new agent
+		newMemory(url).saveServices(t.Context(), []servicemap.Connection{{Client: checkout, Server: payment}}, monday.AddDate(0, 0, day))
+	}
+	expectRelations(t, url, "- calls shop/payment, first seen 2026-12-21 14:05 UTC")
+}
+
+func TestRelationWithoutCallsIsKeptAsMissing(t *testing.T) {
+	url := fakeXRay(t)
+	email := servicemap.Service{Cluster: "a", Namespace: "shop", Name: "email"}
+	m := newMemory(url)
+	m.saveServices(t.Context(), []servicemap.Connection{{Client: checkout, Server: payment}, {Client: checkout, Server: email}}, monday)
+	for day := 1; day < 3; day++ { // the second time must not move the date
+		m.saveServices(t.Context(), []servicemap.Connection{{Client: checkout, Server: payment}}, monday.AddDate(0, 0, day))
+	}
+	expectRelations(t, url, "- calls shop/email, first seen 2026-12-21 14:05 UTC, missing since 2026-12-22 14:05 UTC\n- calls shop/payment, first seen 2026-12-21 14:05 UTC")
+}
+
+func TestRelationThatReturnsIsNoLongerMissing(t *testing.T) {
+	url := fakeXRay(t)
+	m, frontend := newMemory(url), servicemap.Service{Cluster: "a", Namespace: "shop", Name: "frontend"}
+	both := []servicemap.Connection{{Client: checkout, Server: payment}, {Client: frontend, Server: checkout}}
+	m.saveServices(t.Context(), both[:1], monday)
+	m.saveServices(t.Context(), both[1:], monday.AddDate(0, 0, 1))
+	m.saveServices(t.Context(), both, monday.AddDate(0, 0, 2))
+	expectRelations(t, url, "- called by shop/frontend, first seen 2026-12-22 14:05 UTC\n- calls shop/payment, first seen 2026-12-21 14:05 UTC")
+}
+
+func TestProblemsOfServiceAreCounted(t *testing.T) {
+	url := fakeXRay(t)
+	m, relation := newMemory(url), []servicemap.Connection{{Client: checkout, Server: payment}}
+	m.saveServices(t.Context(), relation, monday)
+	save(m, quiet("checkout-0", monday), quiet("checkout-0", monday.AddDate(0, 0, 1)), quiet("payment-0", monday))
+	m.saveServices(t.Context(), relation, monday)
+	expectRelations(t, url, "- calls shop/payment, first seen 2026-12-21 14:05 UTC\n- problems so far: 2 (Unhealthy in 2), the last one started 2026-12-22 14:05 UTC")
+}
+
+func TestProblemsFromBeforeRestartAreCounted(t *testing.T) {
+	url := fakeXRay(t)
+	save(newMemory(url), quiet("checkout-0", monday))
+	newMemory(url).saveServices(t.Context(), []servicemap.Connection{{Client: checkout, Server: payment}}, monday)
+	expectRelations(t, url, "- calls shop/payment, first seen 2026-12-21 14:05 UTC\n- problems so far: 1 (Unhealthy in 1), the last one started 2026-12-21 14:05 UTC")
+}
+
+// expectRelations checks which relations x-ray has of checkout.
+func expectRelations(t *testing.T, url, want string) {
+	t.Helper()
+	m := newMemory(url)
+	var node struct{ Content string }
+	if err := m.call(t.Context(), "get_graph_node", map[string]any{"qn": "mem.triage//memory/a/service.shop.checkout.md::service.shop.checkout"}, &node); err != nil {
+		t.Fatal(err)
+	}
+	if _, got, _ := strings.Cut(node.Content, "\n"); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestInvestigationIsToldAboutIssueOfDependency(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	save(m, quiet("payment-0", time.Now().Add(-time.Hour)))
+	if got := dependencies(t, m); len(got) != 1 || !strings.Contains(got[0], "shop/Pod/payment") {
+		t.Errorf("got %q, want the issue of payment", got)
+	}
+}
+
+func TestOldIssueOfDependencyIsLeftOut(t *testing.T) {
+	m := newMemory(fakeXRay(t))
+	save(m, quiet("payment-0", time.Now().Add(-25*time.Hour)))
+	if got := dependencies(t, m); len(got) != 0 {
+		t.Errorf("got %q, want nothing", got)
+	}
+}
+
+// dependencies returns the issues that an investigation of checkout, which calls payment, gets.
+func dependencies(t *testing.T, m *Memory) (got []string) {
+	t.Helper()
+	next := func(_ context.Context, r store.Record) (store.Finding, error) {
+		got = r.Dependencies
+		return store.Finding{}, nil
+	}
+	record := store.Record{Resource: store.Resource{Cluster: "a", Namespace: "shop", Kind: "Pod", Name: "checkout-0"},
+		Service: &servicemap.Facts{Service: "shop/checkout", Calls: []servicemap.Link{{Service: "shop/payment"}}}}
+	if _, err := m.Investigate(next, func() []store.Issue { return nil })(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 // failedPod returns cluster a, which has only the pod db-0, and counts the requests to it.
 func failedPod(t *testing.T, requests *atomic.Int32) map[string]kubernetes.Interface {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -201,6 +293,7 @@ func fakeXRay(t *testing.T) string {
 		Title   string `json:"title,omitempty"`
 		About   string `json:"description,omitempty"`
 		Query   string `json:"query,omitempty"`
+		QN      string `json:"qn,omitempty"`
 		Limit   int    `json:"limit,omitempty"`
 	}
 	named := map[string]args{}
@@ -216,7 +309,7 @@ func fakeXRay(t *testing.T) string {
 		})
 	}
 	add("remember", func(a args) (any, error) {
-		named[a.Project+"/"+a.Name] = a
+		named["mem.triage//memory/"+a.Project+"/"+a.Name+".md::"+a.Name] = a
 		return map[string]any{}, nil
 	})
 	add("recall", func(args) (any, error) {
@@ -225,6 +318,13 @@ func fakeXRay(t *testing.T) string {
 			notes = append(notes, map[string]any{"title": a.Title, "text": a.Text, "attrs": map[string]string{"name": a.Name}})
 		}
 		return map[string]any{"notes": notes}, nil
+	})
+	add("get_graph_node", func(a args) (any, error) {
+		found, ok := named[a.QN]
+		if !ok {
+			return nil, errors.New("node not found: " + a.QN)
+		}
+		return map[string]string{"content": found.Text}, nil
 	})
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

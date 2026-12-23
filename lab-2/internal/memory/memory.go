@@ -1,5 +1,5 @@
 // Package memory keeps facts in x-ray: about issues, as Kubernetes reported them, and
-// about the objects they affect. What a model concluded is not saved, as it can be wrong.
+// about the objects they affect, and which service was ever seen to call which. What a model concluded is not saved, as it can be wrong.
 package memory
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,12 +29,16 @@ type Memory struct {
 	client   *http.Client
 	clusters map[string]kubernetes.Interface // where the facts come from
 	log      zerolog.Logger
+
+	mu       sync.Mutex
+	services map[string]string // text of the entry about each service, by title
+	problems map[string]string // the line in it that counts the issues
 }
 
 // New returns the memory behind url, the MCP endpoint of a tenant.
 func New(url, token string, clusters map[string]kubernetes.Interface, log zerolog.Logger) *Memory {
 	return &Memory{url: url, client: &http.Client{Transport: bearer(token)}, clusters: clusters,
-		log: log.With().Str("component", "memory").Logger()}
+		log: log.With().Str("component", "memory").Logger(), services: map[string]string{}, problems: map[string]string{}}
 }
 
 type bearer string
@@ -44,8 +49,8 @@ func (token bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// Investigate returns next, told what is known about the workload: facts and earlier
-// issues. The issue under investigation is among issues, and is not an earlier one.
+// Investigate returns next, told what is known about the workload: facts, earlier
+// issues, and those of the services that it calls. The issue under investigation is among issues, and is not an earlier one.
 func (m *Memory) Investigate(next pipeline.InvestigateFunc, issues func() []store.Issue) pipeline.InvestigateFunc {
 	return func(ctx context.Context, r store.Record) (store.Finding, error) {
 		var apiVersion string
@@ -54,7 +59,14 @@ func (m *Memory) Investigate(next pipeline.InvestigateFunc, issues func() []stor
 		}
 		r.Facts = m.lookUp(ctx, r.Resource, apiVersion)
 
-		notes, err := m.about(ctx, r.Resource)
+		m.mu.Lock()
+		if known := m.services[r.Cluster+" "+r.Namespace+"/"+workloadName(r.Resource)]; known != "" {
+			r.Facts = append(r.Facts, known)
+		}
+		m.mu.Unlock()
+		r.Dependencies = m.dependencies(ctx, r)
+
+		notes, err := m.about(ctx, issueTitle(r.Resource))
 		if err != nil {
 			m.log.Warn().Err(err).Msg("cannot read the memory, investigating without it")
 		}
@@ -66,7 +78,7 @@ func (m *Memory) Investigate(next pipeline.InvestigateFunc, issues func() []stor
 		for _, n := range notes[:min(maxEarlier, len(notes))] {
 			r.Earlier = append(r.Earlier, n.Text)
 		}
-		m.log.Info().Str("issue", issueTitle(r.Resource)).Int("facts", len(r.Facts)).Int("earlier", len(r.Earlier)).Msg("recalled")
+		m.log.Info().Str("issue", issueTitle(r.Resource)).Int("facts", len(r.Facts)).Int("earlier", len(r.Earlier)).Int("dependencies", len(r.Dependencies)).Msg("recalled")
 		return next(ctx, r)
 	}
 }
@@ -97,20 +109,20 @@ type note struct {
 	Attrs       struct{ Name string }
 }
 
-// about returns the issues of the workload of res, the newest first.
-func (m *Memory) about(ctx context.Context, res store.Resource) ([]note, error) {
+// about returns the issues with a title, the newest first.
+func (m *Memory) about(ctx context.Context, title string) ([]note, error) {
 	var found struct{ Notes []note }
-	if err := m.call(ctx, "recall", map[string]any{"query": issueTitle(res), "limit": 20}, &found); err != nil {
+	if err := m.call(ctx, "recall", map[string]any{"query": title, "limit": 20}, &found); err != nil {
 		return nil, err
 	}
-	notes := slices.DeleteFunc(found.Notes, func(n note) bool { return n.Title != issueTitle(res) })
+	notes := slices.DeleteFunc(found.Notes, func(n note) bool { return n.Title != title })
 	slices.SortFunc(notes, func(a, b note) int { return cmp.Compare(b.Attrs.Name, a.Attrs.Name) }) // they only differ in the time
 	return notes, nil
 }
 
 // save replaces the entry with the same cluster and name.
 func (m *Memory) save(ctx context.Context, cluster, name, title, text string) error {
-	return m.call(ctx, "remember", map[string]any{"project": valid(cluster), "name": name, "title": title, "description": "Facts from Kubernetes", "text": text}, nil)
+	return m.call(ctx, "remember", map[string]any{"project": valid(cluster), "name": name, "title": title, "description": "Facts from the cluster", "text": text}, nil)
 }
 
 // call decodes the result of a tool into out, unless that is nil.

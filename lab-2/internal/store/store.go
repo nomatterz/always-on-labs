@@ -99,8 +99,9 @@ type Record struct {
 	Service *servicemap.Facts `json:",omitempty"` // its place among the services, set by Get and NextToInvestigate, nil if unknown
 
 	// From the memory, for an investigation.
-	Facts   []string `json:"-"` // how the pod stopped, and what its Deployment runs and ran before
-	Earlier []string `json:"-"` // earlier issues of the workload
+	Facts        []string `json:"-"` // how the pod stopped, and what its Deployment runs and ran before
+	Earlier      []string `json:"-"` // earlier issues of the workload
+	Dependencies []string `json:"-"` // recent issues of the services that it calls
 
 	chosen                                            bool // the reflection loop wants it investigated
 	decidedCount, decidedReasons, investigatedReasons int
@@ -129,12 +130,13 @@ func (r Record) Summary() (string, error) {
 	}
 	in := struct {
 		Resource
-		Count    int
-		Warnings []warning
-		Service  *servicemap.Facts `json:",omitempty"`
-		Facts    []string          `json:",omitempty"`
-		Earlier  []string          `json:",omitempty"`
-	}{Resource: r.Resource, Count: r.Count, Service: r.Service, Facts: r.Facts, Earlier: r.Earlier}
+		Count        int
+		Warnings     []warning
+		Service      *servicemap.Facts `json:",omitempty"`
+		Facts        []string          `json:",omitempty"`
+		Earlier      []string          `json:",omitempty"`
+		Dependencies []string          `json:",omitempty"`
+	}{Resource: r.Resource, Count: r.Count, Service: r.Service, Facts: r.Facts, Earlier: r.Earlier, Dependencies: r.Dependencies}
 	for _, w := range r.Warnings {
 		in.Warnings = append(in.Warnings, warning{w.Reason, w.Note, w.Count, time.Since(w.LastSeen).Round(time.Second).String() + " ago"})
 	}

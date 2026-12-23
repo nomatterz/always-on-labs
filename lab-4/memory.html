@@ -38,7 +38,7 @@
 <main>
 <h1>Triage agent: memory</h1>
 <p class="dim">What lab 4 added to the <a href="../lab-2/logic.html">pipeline of lab 2</a>, and what an investigation gets from it.</p>
-<p>In lab 2, an investigation started with little more than the text of the warnings, and a problem was forgotten an hour after it was over. Now our code looks up the affected object, saves the facts in <a href="https://github.com/triageagent-dev/x-ray">x-ray</a>, and gives them to the model before it starts. This takes no model calls.</p>
+<p>In lab 2, an investigation started with little more than the text of the warnings, and a problem was forgotten an hour after it was over. Now our code looks up the affected object, saves the facts in <a href="https://github.com/triageagent-dev/x-ray">x-ray</a>, and gives them to the model before it starts. The live service map says which other services matter, and x-ray collects what we learn about them over time. This takes no model calls.</p>
 
 <figure>
 <svg viewBox="0 0 1000 720" role="img" aria-labelledby="t d">
@@ -52,9 +52,9 @@
   <g><rect x="20" y="530" width="300" height="66"/><text class="name" x="170" y="558">Investigation</text><text x="170" y="579">a model finds the root cause</text></g>
   <g><rect x="20" y="640" width="300" height="66"/><text class="name" x="170" y="668">Finding</text><text x="170" y="689">on the web page, never in the memory</text></g>
   <g class="new"><rect x="450" y="150" width="260" height="110"/><text class="name" x="580" y="190">Save the facts</text><text x="580" y="211">when the issue starts, changes</text><text x="580" y="231">or goes quiet</text></g>
-  <g class="new"><rect x="450" y="353" width="260" height="110"/><text class="name" x="580" y="403">Add the context</text><text x="580" y="424">just before the model starts</text></g>
+  <g class="new"><rect x="450" y="353" width="260" height="110"/><text class="name" x="580" y="403">Add the context</text><text x="580" y="424">the live map says for which services</text></g>
   <g><rect x="800" y="130" width="190" height="66"/><text class="name" x="895" y="158">Kubernetes</text><text x="895" y="179">the affected object</text></g>
-  <g class="new"><rect x="800" y="222" width="190" height="170"/><text class="name" x="895" y="292">x-ray</text><text x="895" y="313">one entry per issue,</text><text x="895" y="333">kept across restarts</text></g>
+  <g class="new"><rect x="800" y="222" width="190" height="170"/><text class="name" x="895" y="292">x-ray</text><text x="895" y="313">issues, and relations</text><text x="895" y="333">over time</text></g>
   <g><rect x="800" y="418" width="190" height="66"/><text class="name" x="895" y="446">Kubernetes</text><text x="895" y="467">the object right now</text></g>
   <path d="M170 106 V158"/><text class="start" x="182" y="137">warnings of one object</text>
   <path d="M320 193 H448"/><text x="384" y="184">attention: yes</text>
@@ -77,7 +77,9 @@
 <tr><td><b>The affected object:</b> what its status says is wrong, or that it no longer exists</td><td>Kubernetes, any kind of object</td></tr>
 <tr><td><b>For pods and Deployments:</b> why containers stopped, what the Deployment runs, and what it ran before</td><td>Pod status, Deployment and its ReplicaSets</td></tr>
 <tr><td><b>Failing calls</b> to and from the service</td><td>Traffic measured by Beyla</td></tr>
-<tr><td><b>The service map:</b> which service calls which</td><td>Traffic measured by Beyla</td><td><code>make -C ../platform map</code></td></tr>
+<tr><td><b>Number of problems</b> of each service so far, by warning reason</td><td>Its issues in x-ray</td><td>When an issue is saved</td></tr>
+<tr><td><b>Relations over time:</b> for each service, what it was ever seen to call or be called by, since when, and since when that is missing</td><td>The agent's live service map</td><td>When a relation is new, missing or back</td></tr>
+<tr><td><b>A picture of the map</b>, for people and for the model to search</td><td>The agent's live service map</td><td><code>make -C ../platform map</code></td></tr>
 <tr><td><b>Notes</b> from a person</td><td>You</td><td><code>make remember</code></td></tr>
 </table></div>
 <p style="margin-top: 16px"><b>Not saved:</b> root causes, suggested fixes, severities and the notes of the reflection loop. They come from a model and can be wrong, and a wrong cause would mislead the next investigation. Environment variables are not saved either, as they can contain secrets.</p>
@@ -97,6 +99,7 @@ Earlier
     BackOff: Back-off restarting failed container email
     Container email: memory limit 100Mi, stopped: OOMKilled, exit code 137
     Failing calls from shop/checkout to shop/email</pre>
+<p><b>And for its neighbours:</b> the relations of the service over time, how many problems it had, and the latest issue of the last day of each service that it calls. If <code>checkout</code> fails because <code>payment</code> was killed, the model is told so at the start.</p>
 <p>If this is not enough, the model can search x-ray itself (<code>recall</code>, <code>search_graph</code>) and use the Kubernetes, GitHub and Tempo tools as before. It cannot write to x-ray.</p>
 
 <h2>What we saw</h2>

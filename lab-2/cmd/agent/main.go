@@ -125,7 +125,7 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 		saved := memory.New(llm.XRayMCPURL, llm.XRayToken, clients, log)
 		investigate = saved.Investigate(investigate, records.Issues)
 		g.Go(func() error {
-			saved.SaveIssues(ctx, records.Issues)
+			saved.Save(ctx, records.Issues, serviceMap)
 			return nil
 		})
 	}

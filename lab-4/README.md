@@ -20,11 +20,17 @@ make deploy
 
 x-ray runs in its multi-tenant mode: each agent has its own memory and its own token. `make xray` in the platform makes the two MCP calls that this takes, `tenant_create` and `agent_create` ([xray-agent.sh](../platform/xray-agent.sh)).
 
-`make deploy` deploys the agent as in lab 2, copies its token to its namespace, and sets the two parameters for the remote memory, `XRAY_MCP_URL` and `XRAY_TOKEN` ([agent-xray.yaml](agent-xray.yaml)). It then saves the facts about each issue in x-ray: what Kubernetes warned about, when, what is wrong with the affected object, what its Deployment runs and ran before, and which calls failed. Each investigation starts with these facts. It does not save what a model concluded, as that can be wrong ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)).
+`make deploy` deploys the agent as in lab 2, copies its token to its namespace, and sets the two parameters for the remote memory, `XRAY_MCP_URL` and `XRAY_TOKEN` ([agent-xray.yaml](agent-xray.yaml)). It then saves the facts about each issue in x-ray: what Kubernetes warned about, when, what is wrong with the affected object, what its Deployment runs and ran before, and which calls failed. Each investigation starts with these facts, and with recent issues of the services that the affected one calls. It does not save what a model concluded, as that can be wrong ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)).
 
 ### The service map
 
-With the demo shop running, save which service calls which:
+The agent has a live map, and saves in x-ray what it learns from it over time: which service was ever seen to call which, and since when. To see it for one service:
+
+```bash
+make recall QUERY="kind-lab shop/checkout"
+```
+
+The agent cannot draw a map in x-ray. This saves a picture of the live one:
 
 ```bash
 make -C ../platform map
@@ -109,6 +115,23 @@ Tasks are not Kubernetes objects: `kubectl` does not list them, `ax get tasks` d
 ## 3. The agent as an AX task
 
 Not done yet.
+
+## Open points
+
+To improve:
+
+- **Measure the benefit.** We saw single examples ([memory.html](memory.html)). Run the same failures several times with and without memory, and compare the causes found and the model calls.
+- **Problems without a warning.** The agent only starts from Warning events, so it misses a service that runs but answers with errors. The live map already has the failure rates.
+- **More facts for some objects.** The exit code of a failed Job is only in its pod, and changes of StatefulSets and DaemonSets are not shown.
+- **Close issues after a restart.** The entry of a problem that ended while the agent was down can keep "until at least".
+- **Draw the map from the memory.** The picture in x-ray is made by hand with `make map`, and shows only the last 24 hours.
+
+To think about:
+
+- **Who may write.** Only our code saves facts now. A model could also propose patterns, such as "runs out of memory every night", if code checks them first, as the mentor's agent does.
+- **What to forget.** Issues never expire, and x-ray returns at most 20 entries per search. Old issues could be summed up and deleted.
+- **How far to look.** An investigation gets issues of the services that are called directly, from the last day. The cause can be further away or older, but more context costs more tokens.
+- **What the decision model dismisses** is not saved, so a wrong "harmless" leaves no trace.
 
 ## Common failures
 

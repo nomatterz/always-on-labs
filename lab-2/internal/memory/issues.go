@@ -9,19 +9,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 )
 
 const (
-	timeFormat = "2006-01-02 15:04"
-	seen       = "Seen meanwhile:\n"
-	maxSeen    = 20 // lines, as messages can differ each time
+	timeFormat  = "2006-01-02 15:04"
+	startFormat = "20060102T1504" // in the name of an entry
+	seen        = "Seen meanwhile:\n"
+	maxSeen     = 20 // lines, as messages can differ each time
 )
 
-// SaveIssues saves each issue when it starts, changes and goes quiet, until ctx is done.
+// Save saves each issue when it starts, changes and goes quiet, and what is new on the
+// service map, until ctx is done. services can be nil.
 //
 // shortcut: entries stay until a person forgets them; delete old ones once x-ray holds thousands.
-func (m *Memory) SaveIssues(ctx context.Context, issues func() []store.Issue) {
+func (m *Memory) Save(ctx context.Context, issues func() []store.Issue, services *servicemap.Map) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	s := newSaved()
@@ -31,6 +34,10 @@ func (m *Memory) SaveIssues(ctx context.Context, issues func() []store.Issue) {
 			return
 		case <-ticker.C:
 			m.saveIssues(ctx, issues(), s)
+			if services != nil {
+				connections, _ := services.Connections()
+				m.saveServices(ctx, connections, time.Now())
+			}
 		}
 	}
 }
@@ -50,7 +57,7 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 		name, res := issueName(i), resource(i)
 		current[name] = true
 		if _, known := s.states[name]; !known { // it can be from before a restart
-			notes, err := m.about(ctx, res)
+			notes, err := m.about(ctx, issueTitle(res))
 			if err != nil {
 				m.log.Warn().Err(err).Msg("cannot read the memory, will retry")
 				continue
@@ -82,6 +89,14 @@ func (m *Memory) saveIssues(ctx context.Context, issues []store.Issue, s saved) 
 			m.log.Warn().Err(err).Str("issue", name).Msg("cannot save, will retry")
 			continue
 		}
+		if i.Kind == "Pod" {
+			workload := workloadName(resource(i))
+			if problems, err := m.countProblems(ctx, i.Cluster, i.Namespace, workload); err == nil {
+				m.mu.Lock()
+				m.problems[i.Cluster+" "+i.Namespace+"/"+workload] = problems
+				m.mu.Unlock()
+			}
+		}
 		s.states[name] = state
 		m.log.Info().Str("issue", name).Str("state", string(i.State)).Msg("saved")
 	}
@@ -109,7 +124,7 @@ func issueText(i store.Issue, lines []string) string {
 
 // issueName is different for each issue of a workload.
 func issueName(i store.Issue) string {
-	return valid(strings.Join([]string{i.Namespace, i.Kind, workloadName(resource(i)), i.FirstSeen.UTC().Format("20060102T1504")}, "."))
+	return valid(strings.Join([]string{i.Namespace, i.Kind, workloadName(resource(i)), i.FirstSeen.UTC().Format(startFormat)}, "."))
 }
 
 // issueTitle is the same for all issues of a workload.
