@@ -49,7 +49,7 @@ When nothing is open or waiting any more, the summary is dropped, and the notes 
 
 A pass runs a minute after the start, then every 30 minutes while there are open issues or warnings that were not investigated (`--reflection-interval`). A new issue of high severity does not wait for that, only until the warnings have settled for 45 seconds. A request for each event instead would cost hundreds a day for a single failing pod.
 
-Different from the guide: notes and the prompt are not in x-ray before lab 4, so notes are lost on restart; there are no messages, risks, temporary rules or issue actions.
+Different from the guide: the prompt is not in x-ray, nor are the notes ([ADR 20](0020-memory-in-x-ray.md)); there are no messages, risks, temporary rules or issue actions.
 
 The reasoning model has two limits, applied to each investigation, reflection and chat question:
 

@@ -1,17 +1,21 @@
 CLUSTER ?= lab
 KUBECTL := kubectl --context kind-$(CLUSTER)
 HELM    := helm --kube-context kind-$(CLUSTER) upgrade --install
+AX      := $(HOME)/.ax/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help all tools up cache gateway deploy shop status stop start down
+.PHONY: help all tools axtools up cache gateway deploy xray ax studio map load flag shop pause resume status stop start down
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / {printf "%-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-all: up gateway deploy shop ## Create the cluster and everything in it
+all: up gateway deploy xray ax shop ## Create the cluster and everything in it
 
-tools: ## Install kind, kubectl, Helm, Docker CLI and colima (Homebrew)
+tools: axtools ## Install kind, kubectl, Helm, Docker CLI and colima (Homebrew), ax and AX Studio
 	brew install kind kubernetes-cli helm docker colima
+
+axtools: # Used by tools: puts them into ~/.ax/bin
+	sh axtools.sh v0.4.0 $(AX)
 
 up: ## Start Docker (colima) if needed and create the cluster
 	docker info >/dev/null 2>&1 || colima start --cpu 6 --memory 12
@@ -43,10 +47,47 @@ deploy: ## Deploy metrics-server, Beyla, VictoriaMetrics, Tempo, Grafana and Pho
 	$(KUBECTL) -n monitoring rollout status daemonset/beyla --timeout 5m
 	$(KUBECTL) -n monitoring wait deployment --all --for condition=Available --timeout 5m
 
+xray: ## Deploy x-ray, the memory of the agent
+	$(KUBECTL) create namespace xray --dry-run=client -o yaml | $(KUBECTL) apply -f -
+	docker build -t xray-embedder:v1 - < embedder.Dockerfile
+	kind load docker-image xray-embedder:v1 --name $(CLUSTER)
+	$(HELM) xray oci://ghcr.io/triageagent-dev/charts/xray --version 2.20.2 -n xray -f xray.yaml --wait --timeout 10m
+	CLUSTER=$(CLUSTER) sh xray-agent.sh triage
+
+ax: ## Deploy Agent Substrate and AX, which run tasks in sandboxes
+	$(AX)/ax local start --name $(CLUSTER) --workers 2 # ax contains the version of Substrate that it needs
+	$(KUBECTL) apply -f substrate-otel.yaml
+	$(KUBECTL) -n otel-system delete deployment,service jaeger prometheus --ignore-not-found # we have Tempo and VictoriaMetrics
+	$(KUBECTL) -n otel-system rollout restart deployment/opentelemetry-collector
+	$(KUBECTL) -n otel-system rollout status deployment/opentelemetry-collector --timeout 2m
+
+studio: ## Open AX Studio, the web page of AX, until Ctrl-C
+	CLUSTER=$(CLUSTER) $(AX)/ax-studio --port 8088 --ax-bin $(CURDIR)/ax-studio-cli.sh
+
 shop: ## Deploy the demo shop
 	$(HELM) shop opentelemetry-demo --version 0.43.1 \
 		--repo https://open-telemetry.github.io/opentelemetry-helm-charts \
 		-n shop -f shop.yaml --wait --timeout 10m
+	# For the flag failedReadinessProbe. The chart has no probe for cart, and only takes HTTP ones.
+	$(KUBECTL) -n shop patch deployment cart -p '{"spec":{"template":{"spec":{"containers":[{"name":"cart","readinessProbe":{"grpc":{"port":8080}}}]}}}}'
+
+flag: ## Break the demo shop on purpose: make flag FLAG=emailMemoryLeak VALUE=10000x, off again with VALUE=off
+	@curl -sS --fail http://shop.localhost/feature/api/read | \
+		jq --arg flag "$(FLAG)" --arg value "$(VALUE)" 'if .flags[$$flag].variants | has($$value) then {data: (.flags[$$flag].defaultVariant = $$value)} else error("no such flag or value") end' | \
+		curl -sS --fail -o /dev/null -H 'Content-Type: application/json' -d @- http://shop.localhost/feature/api/write
+	@curl -sS --fail http://shop.localhost/feature/api/read | jq -r '.flags["$(FLAG)"].defaultVariant'
+
+load: ## Change the artificial traffic of the demo shop, 5 users until it restarts: make load USERS=20
+	@curl -sS --fail -d user_count=$(USERS) -d spawn_rate=1 http://shop.localhost/loadgen/swarm | jq -r .message
+
+map: ## Save the measured service map in x-ray
+	CLUSTER=$(CLUSTER) sh xray-map.sh
+
+pause: ## Stop the demo shop to free memory
+	$(KUBECTL) -n shop scale deployment --all --replicas 0
+
+resume: ## Start the demo shop again
+	$(KUBECTL) -n shop scale deployment --all --replicas 1
 
 status: ## Show the nodes and pods
 	$(KUBECTL) get nodes
@@ -57,6 +98,7 @@ stop: ## Pause the cluster and keep everything
 
 start: ## Continue a paused cluster
 	docker start $$(kind get nodes --name $(CLUSTER))
+	$(MAKE) ax # restarted nodes lose the kernel settings that the sandboxes need
 
 down: ## Delete the cluster but keep the downloaded images
 	kind delete cluster --name $(CLUSTER)

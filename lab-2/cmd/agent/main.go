@@ -26,6 +26,7 @@ import (
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/decision"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/mcpserver"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/memory"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/pipeline"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/reasoning"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/servicemap"
@@ -119,6 +120,15 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 	if llm.GitHubToken == "" {
 		log.Warn().Str("component", "agent").Msg("GITHUB_TOKEN is not set, investigating without GitHub tools")
 	}
+	investigate := pipeline.InvestigateFunc(reasoner.Investigate)
+	if llm.XRayMCPURL != "" {
+		saved := memory.New(llm.XRayMCPURL, llm.XRayToken, clients, log)
+		investigate = saved.Investigate(investigate, records.Issues)
+		g.Go(func() error {
+			saved.SaveIssues(ctx, records.Issues)
+			return nil
+		})
+	}
 	queue := pipeline.NewQueue(time.Second)
 	flagged := pipeline.NewQueue(30 * time.Second) // investigations cost more, so retry later
 	add := func(res store.Resource, w store.Warning) store.Record {
@@ -131,7 +141,7 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 		return nil
 	})
 	g.Go(func() error {
-		pipeline.Investigate(ctx, flagged, records, reasoner.Investigate, log)
+		pipeline.Investigate(ctx, flagged, records, investigate, log)
 		return nil
 	})
 

@@ -54,6 +54,7 @@ type Warning struct {
 	Reason, Note        string
 	Count               int
 	FirstSeen, LastSeen time.Time
+	APIVersion          string `json:"-"` // of the resource
 }
 
 // Verdict is the decision model's opinion of a record.
@@ -97,6 +98,10 @@ type Record struct {
 
 	Service *servicemap.Facts `json:",omitempty"` // its place among the services, set by Get and NextToInvestigate, nil if unknown
 
+	// From the memory, for an investigation.
+	Facts   []string `json:"-"` // how the pod stopped, and what its Deployment runs and ran before
+	Earlier []string `json:"-"` // earlier issues of the workload
+
 	chosen                                            bool // the reflection loop wants it investigated
 	decidedCount, decidedReasons, investigatedReasons int
 }
@@ -127,7 +132,9 @@ func (r Record) Summary() (string, error) {
 		Count    int
 		Warnings []warning
 		Service  *servicemap.Facts `json:",omitempty"`
-	}{Resource: r.Resource, Count: r.Count, Service: r.Service}
+		Facts    []string          `json:",omitempty"`
+		Earlier  []string          `json:",omitempty"`
+	}{Resource: r.Resource, Count: r.Count, Service: r.Service, Facts: r.Facts, Earlier: r.Earlier}
 	for _, w := range r.Warnings {
 		in.Warnings = append(in.Warnings, warning{w.Reason, w.Note, w.Count, time.Since(w.LastSeen).Round(time.Second).String() + " ago"})
 	}
@@ -137,7 +144,7 @@ func (r Record) Summary() (string, error) {
 
 // Store keeps the records and the result of the last reflection. It is safe for concurrent use.
 //
-// shortcut: in memory and lost on restart; x-ray replaces it in lab 4.
+// shortcut: in memory and lost on restart; package memory saves the facts about issues.
 type Store struct {
 	// Read-only once in use.
 	History time.Duration

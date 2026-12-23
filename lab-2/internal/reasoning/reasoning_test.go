@@ -280,6 +280,22 @@ func TestExpensiveTempoToolIsNotOffered(t *testing.T) {
 	}
 }
 
+func TestXRayToolGetsOnlyQuery(t *testing.T) {
+	url, got := fakeTool(t, "recall")
+	investigateWith(t, Config{XRayMCPURL: url, XRayToken: "token"}, toolCall("xray_recall", `{"query":"q"}`), answer)
+	if len(*got) != 1 || (*got)["query"] != "q" {
+		t.Errorf("tool got %v, want only the query", *got)
+	}
+}
+
+func TestModelCannotWriteToXRay(t *testing.T) {
+	url, got := fakeTool(t, "remember")
+	investigateWith(t, Config{XRayMCPURL: url, XRayToken: "token"}, toolCall("xray_remember", `{"text":"t"}`), answer)
+	if *got != nil {
+		t.Errorf("tool was called with %v", *got)
+	}
+}
+
 func TestSilentStreamOfTempoDoesNotBlock(t *testing.T) {
 	url, got := fakeTool(t, "traceql-metrics-instant")
 	target, err := neturl.Parse(url)
@@ -366,7 +382,7 @@ func TestMissingToolsDoNotUseUpToolCalls(t *testing.T) {
 	}
 }
 
-// investigateWith uses the GitHub and Tempo tools of c.
+// investigateWith uses the GitHub, Tempo and x-ray tools of c.
 func investigateWith(t *testing.T, c Config, replies ...string) store.Finding {
 	t.Helper()
 	r, _, _ := newReasoner(t, 5, 5, replies...)
@@ -375,7 +391,7 @@ func investigateWith(t *testing.T, c Config, replies ...string) store.Finding {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.github, r.tempo = configured.github, configured.tempo
+	r.github, r.tempo, r.xray = configured.github, configured.tempo, configured.xray
 	f, err := r.Investigate(t.Context(), store.Record{Resource: store.Resource{Cluster: "a"}})
 	if err != nil {
 		t.Fatal(err)

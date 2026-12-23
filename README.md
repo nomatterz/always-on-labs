@@ -1,13 +1,13 @@
 # always-on-labs
 
-Will complete the labs by Dec 31, 2026
+Will complete the labs by Dec 24, 2026
 
 An always-on agent in Go that watches Kubernetes clusters, decides which warnings matter, and finds the cause of the serious ones. It explains problems and never changes the cluster.
 
 | Folder | What it is | State |
 |---|---|---|
 | [lab-2](lab-2/README.md) | The agent: what it does, how it works, its limitations, and how to run it | Done |
-| lab-4 | The same agent on AX, with x-ray as its memory | Planned |
+| [lab-4](lab-4/README.md) | The same agent on AX, with x-ray as its memory | In progress |
 | lab-5 | Optional Temporal workflows | Planned |
 | [platform](platform/README.md) | The local cluster that all labs run on, with monitoring and a demo shop | Done |
 | [docs/adr](docs/adr/README.md) | The decisions and the reasons for them | |

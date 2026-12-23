@@ -1,0 +1,11 @@
+# The smallest AX task: a shell in a gVisor sandbox, with no network access.
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: sample
+  atespace: default
+spec:
+  profile:
+    image: ghcr.io/google/ax/ax-runner@sha256:a01acd89df60235eae7675ab9fa7883c6f2e19488745d4c74aa3e6974aadab25 # v0.4.0
+  commands: ["sh", "-c", "echo hello from the sandbox | tee /workspace/hello.txt; sleep infinity"]
+  debug: true # lets ax ssh in

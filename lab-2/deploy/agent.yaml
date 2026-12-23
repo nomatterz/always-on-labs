@@ -1,6 +1,6 @@
 ---
-# The triage agent. Its account only reads events; the models' tools use the
-# account of kubernetes-mcp instead.
+# The triage agent. Its account has the built-in "view" role, which excludes Secrets,
+# plus nodes. The models' tools use the account of kubernetes-mcp instead.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -20,6 +20,23 @@ rules:
   - apiGroups: ["events.k8s.io"]
     resources: ["events"]
     verbs: ["get", "list", "watch"]
+  # With the role "view" below: to look up what a warning is about, see ADR 20.
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: triage-agent-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: triage-agent
+    namespace: triage
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

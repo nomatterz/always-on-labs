@@ -25,7 +25,7 @@ Open [logic.html](logic.html) in a browser for the full flow, and [interfaces.ht
 | Limitation | Why |
 |---|---|
 | It only notices problems that cause a Warning event | [ADR 2](../docs/adr/0002-event-trigger.md) |
-| A restart loses its findings, until x-ray stores them in lab 4 | [ADR 2](../docs/adr/0002-event-trigger.md) |
+| A restart loses its findings; with [x-ray](../lab-4/README.md) it still knows earlier problems | [ADR 20](../docs/adr/0020-memory-in-x-ray.md) |
 | "Went quiet" means no recent warnings, which does not prove a fix | [ADR 2](../docs/adr/0002-event-trigger.md) |
 | Problems of medium severity can wait 30 minutes or longer | [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) |
 | It recommends fixes but cannot apply them | [ADR 8](../docs/adr/0008-read-only-mcp-tools.md) |
@@ -53,7 +53,7 @@ make deploy
 
 This builds the agent and deploys three things to the test cluster:
 
-- [deploy/agent.yaml](deploy/agent.yaml): the agent. Its account can only read events, and it gets everything in `.env` through a Kubernetes Secret.
+- [deploy/agent.yaml](deploy/agent.yaml): the agent. Its account can only read, except Secrets, which it cannot see. It gets everything in `.env` through a Kubernetes Secret.
 - [deploy/kubernetes-mcp.yaml](deploy/kubernetes-mcp.yaml): the Kubernetes MCP server, which gives the reasoning model its read-only tools. It cannot read Secrets.
 - [deploy/github-mcp.yaml](deploy/github-mcp.yaml): the GitHub MCP server, with read-only tools for releases, tags and files. It holds no token: the agent sends its own with each request.
 

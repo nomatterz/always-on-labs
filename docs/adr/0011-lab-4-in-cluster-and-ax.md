@@ -17,7 +17,7 @@ The same agent runs inside the cluster, with no code fork:
 - deployed as an AX Task too;
 - configured by the same flags plus mounted Secrets;
 - with working access to x-ray and to the Kubernetes and GitHub MCP servers, fixing what is broken;
-- with x-ray replacing lab 2's in-memory storage of records and issues.
+- with facts about issues saved in x-ray ([ADR 20](0020-memory-in-x-ray.md)).
 
 We also run a sample AX sandbox. Stretch goal: actor management and scheduling, such as "cluster report in 5 min".
 

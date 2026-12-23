@@ -23,6 +23,7 @@ Decisions for the always-on cluster triage agent and the three certificate labs 
 | [17](0017-model-limits.md) | Limits for model use | 2, 4, 5 |
 | [18](0018-voice.md) | Voice answers from memory first | 2, 4, 5 |
 | [19](0019-large-tool-results.md) | Keep large tool results out of the prompt | 2, 4, 5 |
+| [20](0020-memory-in-x-ray.md) | Keep only facts in x-ray | 4, 5 |
 
 ## Still open
 

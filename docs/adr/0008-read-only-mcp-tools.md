@@ -22,7 +22,7 @@ The agent runs unattended, and a model picks its tool calls while reading untrus
 - The agent diagnoses and reports; it never fixes, restarts or comments.
 - Read-only is enforced twice: in the MCP servers' own read-only mode, and in the credentials (read-only RBAC without access to Secrets, a read-only GitHub token).
 - Read-only does not mean harmless: whatever the tools read is sent to the model provider, and what the model searches for is sent to GitHub.
-- From lab 4 the agent's own code writes issues to x-ray ([ADR 2](0002-event-trigger.md)). The models do not get x-ray's write tools.
+- From lab 4 the agent's own code writes facts about issues to x-ray ([ADR 20](0020-memory-in-x-ray.md)). The models do not get x-ray's write tools.
 - The MCP server can be upgraded, restarted or shared without touching the agent. While it is down, investigations fail and are retried. Without GitHub, for example after the token expired, they continue and the finding shows that the GitHub tools were missing.
 - One MCP server serves all watched clusters, so both read the same kubeconfig.
 - Each lab README says which env vars or Secrets to create. Manifests refer to them by name only.

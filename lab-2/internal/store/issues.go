@@ -23,22 +23,24 @@ const (
 
 // Issue is a resource with warnings, or all copies of a pod with the same verdict.
 type Issue struct {
-	Cluster   string            `json:"cluster"`
-	Namespace string            `json:"namespace"`
-	Kind      string            `json:"kind"`
-	Name      string            `json:"name" jsonschema:"ends in -* if it stands for the copies of a pod or the runs of a CronJob"`
-	Severity  decision.Severity `json:"severity"`
-	Because   string            `json:"because,omitempty" jsonschema:"why the severity is high"`
-	State     State             `json:"state" jsonschema:"open, or quiet if there was no warning lately, which does not prove a fix"`
-	Resources []string          `json:"resources" jsonschema:"names of the affected resources"`
-	Warnings  int               `json:"warnings" jsonschema:"number of warning events"`
-	Reasons   []string          `json:"reasons"`
-	Notes     []string          `json:"notes" jsonschema:"the latest message for each reason"`
-	LastSeen  time.Time         `json:"last_seen"`
-	Finding   string            `json:"finding,omitempty" jsonschema:"result of the investigation, empty if there is none yet"`
-	RootCause bool              `json:"root_cause_found"`
-	Attention bool              `json:"needs_attention"`
-	Waiting   bool              `json:"waiting" jsonschema:"has warnings that were not investigated"`
+	Cluster    string            `json:"cluster"`
+	Namespace  string            `json:"namespace"`
+	Kind       string            `json:"kind"`
+	Name       string            `json:"name" jsonschema:"ends in -* if it stands for the copies of a pod or the runs of a CronJob"`
+	Severity   decision.Severity `json:"severity"`
+	Because    string            `json:"because,omitempty" jsonschema:"why the severity is high"`
+	State      State             `json:"state" jsonschema:"open, or quiet if there was no warning lately, which does not prove a fix"`
+	Resources  []string          `json:"resources" jsonschema:"names of the affected resources"`
+	Warnings   int               `json:"warnings" jsonschema:"number of warning events"`
+	Reasons    []string          `json:"reasons"`
+	Notes      []string          `json:"notes" jsonschema:"the latest message for each reason"`
+	FirstSeen  time.Time         `json:"first_seen"`
+	LastSeen   time.Time         `json:"last_seen"`
+	APIVersion string            `json:"-"`
+	Finding    string            `json:"finding,omitempty" jsonschema:"result of the investigation, empty if there is none yet"`
+	RootCause  bool              `json:"root_cause_found"`
+	Attention  bool              `json:"needs_attention"`
+	Waiting    bool              `json:"waiting" jsonschema:"has warnings that were not investigated"`
 
 	Service *servicemap.Facts `json:"service,omitempty" jsonschema:"its place among the services, measured from real traffic"`
 }
@@ -84,9 +86,13 @@ func (s *Store) groups() []Issue {
 		i.Warnings += r.Count
 		i.Waiting = i.Waiting || r.uninvestigated()
 		for _, w := range r.Warnings {
+			i.APIVersion = w.APIVersion
 			if !slices.Contains(i.Reasons, w.Reason) {
 				i.Reasons = append(i.Reasons, w.Reason)
 				i.Notes = append(i.Notes, w.Note)
+			}
+			if i.FirstSeen.IsZero() || w.FirstSeen.Before(i.FirstSeen) {
+				i.FirstSeen = w.FirstSeen
 			}
 			if w.LastSeen.After(i.LastSeen) {
 				i.LastSeen = w.LastSeen

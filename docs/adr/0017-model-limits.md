@@ -18,5 +18,5 @@ An investigation or a burst of warnings can use up the quota of a model in a min
 
 - The day starts at midnight UTC. The provider may reset its quota at another time.
 - Tokens are only known after a call, so the last one in a minute can exceed the limit.
-- The counts start at zero when the agent restarts. X-ray will keep them in lab 4.
+- The counts start at zero when the agent restarts. x-ray does not keep them ([ADR 20](0020-memory-in-x-ray.md)).
 - When the decision model reaches its limit for the day, problems count as ongoing until it answers again (ADR 6), so severe ones are still investigated.
