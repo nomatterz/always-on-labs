@@ -107,3 +107,12 @@ grep -rn 'shortcut:' lab-2
 - **The gateway of the sandbox after sleep.** If the Mac slept, its certificate can expire, and someone has to [restart it](../lab-4/README.md#common-failures).
 - **Voice in the sandbox** waits for a release of AX with Substrate 1.1.0 ([ADR 18](adr/0018-voice.md)).
 - **Old images of the agent** stay in the local registry, about 24 MB for each version.
+
+**Built, but not tested for real:**
+
+- [ ] The whole way from an empty cluster to the running page. So far only the single steps ran.
+- [ ] `make -C platform stop`, then `start`.
+- [ ] A spoken conversation, since the chat moved to the reasoner.
+- [ ] Closing the page in the middle of an answer. The reasoner should stop; only an automated test covers it.
+- [ ] Another model provider. That path only ran against a fake model.
+- [ ] Several clusters at once, and a node or a disk that really fails.

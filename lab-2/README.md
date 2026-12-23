@@ -119,6 +119,10 @@ make substrate
 
 Like `broken`, it is investigated at once. The agent should see that the version does not exist, look up the real releases on GitHub, and name one to use. The finding for `ate-controller` is on the page, with the GitHub calls under "What the agent looked at". Compare it with the [releases](https://github.com/agent-substrate/substrate/releases). The agent only recommends a version: it cannot change the deployment.
 
+In our run, it found that `v1.0.2` was never released, and suggested `v1.0.1` or `v1.1.0` (from an earlier version of the page):
+
+![The finding for ate-controller: version v1.0.2 was never released, use v1.0.1 or v1.1.0](../docs/images/finding.jpg)
+
 ## Ask from another agent
 
 The agent is also an MCP server, at `/mcp` on the same address as the page. Its read-only tools are:
