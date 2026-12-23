@@ -1,6 +1,6 @@
 # Lab 4: the agent with a memory, in the cluster and in a sandbox
 
-This folder covers two labs: the one on x-ray's memory, and lab 4. It is the same agent as in [lab 2](../lab-2/README.md), on a [platform](../platform/README.md) with x-ray, Agent Substrate and AX. It has two steps: the agent gets a memory (part 1), and its reasoner moves into a sandbox that sleeps until there is work (part 3). For a picture of what the memory adds to the pipeline, open [memory.html](memory.html) in a browser.
+This folder covers two labs: the one on x-ray's memory, and lab 4. It is the same agent as in [lab 2](../lab-2/README.md), on a [platform](../platform/README.md) with x-ray, Agent Substrate and AX. It has two steps: the agent gets a memory (part 1), and its reasoner moves into sandboxes that sleep until there is work (part 3). For a picture of what the memory adds to the pipeline, open [memory.html](memory.html) in a browser.
 
 ## Before you start
 
@@ -18,7 +18,7 @@ The commands below run in `lab-4`.
 make deploy
 ```
 
-![Facts and the service map are saved in x-ray and given to later investigations; causes are not saved](../docs/images/memory.svg)
+![Facts and the service map are saved in x-ray and given to later investigations; the reflection loop turns them into patterns; causes are not saved](../docs/images/memory.svg)
 
 x-ray runs in its multi-tenant mode: each agent has its own memory and its own token. `make xray` in the platform makes the two MCP calls that this takes, `tenant_create` and `agent_create` ([xray-agent.sh](../platform/xray-agent.sh)).
 
@@ -82,7 +82,9 @@ make recall QUERY="test of a bad image"
 make forget QN="<the qn>"
 ```
 
-The model can only search the memory. The agent's own code saves issues, and only a person can forget an entry ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)).
+The model can only search the memory; only code writes to it.
+
+The agent also organizes its memory by itself. Its reflection loop looks for patterns in past issues, such as a service that fails again and again, and later investigations start with them. The facts about an issue are protected for 12 hours (`--protect-facts`). After that the loop decides whether they become part of a pattern or are dropped. A line about each issue stays ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)). The patterns are at http://triage.localhost/#issues.
 
 ## 2. A sample sandbox in AX
 
@@ -114,16 +116,17 @@ make -C ../platform studio
 
 Tasks are not Kubernetes objects: `kubectl` does not list them, `ax get tasks` does. They run inside the pods in the namespace `ate-workers`.
 
-## 3. The reasoner as an AX task that sleeps
+## 3. The reasoner as AX tasks that sleep
 
-The watcher stays a pod. The reasoner, the part of the agent that investigates, reflects and answers the chat, becomes a task of AX that is only awake while there is work:
+The watcher stays a pod. The reasoner, the part of the agent that investigates, reflects and answers the chat, becomes two tasks of AX that are only awake while there is work for them:
 
-![The watcher wakes the reasoner in its sandbox, which reaches models, tools and x-ray only through the AX gateway](../docs/images/sandbox.svg)
+![The watcher wakes the investigator or the reflector, each in its sandbox, which reach models, tools and x-ray only through an AX gateway](../docs/images/sandbox.svg)
 
 Why it is split like this ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)):
 
 - **The watcher cannot sleep,** because a suspended process sees no events. The whole agent as a task would never sleep either, and gain nothing from AX.
 - **Reasoning is rare,** but needs the most: a reasoning model, many tools, and text from logs that nobody checked. It fits a sandbox that sleeps, reaches only the listed hosts and never has the real keys. That is why all of it is there: investigations, reflections and the chat.
+- **There are two tasks,** because they need different things. The *investigator* also answers the chat, and reaches Kubernetes, GitHub and traces. The *reflector* reviews and organizes the memory, and reaches only x-ray and its model.
 - **The decision model stays in the watcher,** because it decides whether the reasoner is worth waking.
 - **The memory is in the watcher too.** It saves the facts and sends those that fit along with each job. The reasoner can only search for more.
 - **The reasoner asks for its work,** because Substrate lets only AX call into a sandbox.
@@ -133,10 +136,10 @@ It is one image, and `--mode` says what it does:
 | Mode | What it does |
 |---|---|
 | `full` (default) | Everything in one pod, as in part 1 |
-| `watcher` | Leaves investigations, reflections and the chat to the reasoner in `--ax-task`. It has no voice |
-| `reasoner` | Only investigates, reflects and answers the chat, for the watcher at `--watcher-url` |
+| `watcher` | Leaves investigations, reflections and the chat to the reasoners in `--ax-task` and `--ax-reflection-task`. It has no voice |
+| `reasoner` | Only does the `--jobs` of the watcher at `--watcher-url`: `investigation`, `reflection`, `chat` |
 
-You choose between `full` and `watcher`. `reasoner` is only for the AX task: in another mode, it would watch the cluster a second time and save everything twice.
+You choose between `full` and `watcher`. `reasoner` is only for the AX tasks: in another mode, it would watch the cluster a second time and save everything twice.
 
 To split the agent:
 
@@ -144,7 +147,7 @@ To split the agent:
 make watcher
 ```
 
-This pushes the image to a registry next to the cluster, as AX only runs images from one, creates the task ([task.yaml](task.yaml)) and sets the mode of the pod ([watcher.yaml](watcher.yaml)). To see it work, break something and watch the task:
+This pushes the image to a registry next to the cluster, as AX only runs images from one, creates the tasks ([task.yaml](task.yaml)) and sets the mode of the pod ([watcher.yaml](watcher.yaml)). To see it work, break something and watch the tasks:
 
 ```bash
 kubectl --context kind-lab -n shop set image deployment/checkout checkout=ghcr.io/open-telemetry/demo:9.9.9-checkout
@@ -154,7 +157,7 @@ kubectl --context kind-lab -n shop set image deployment/checkout checkout=ghcr.i
 ax get tasks
 ```
 
-The task changes to `Running` within a few seconds, the finding appears on http://triage.localhost, and after a minute without work (`--ax-idle`) the task is `Suspended` again. Undo the change:
+The `investigator` changes to `Running` within a few seconds, the finding appears on http://triage.localhost, and after a minute without work (`--ax-idle`) the task is `Suspended` again. Undo the change:
 
 ```bash
 kubectl --context kind-lab -n shop rollout undo deployment/checkout
@@ -163,9 +166,10 @@ kubectl --context kind-lab -n shop rollout undo deployment/checkout
 How it works:
 
 - The watcher and the reasoner have the same secret in `JOBS_TOKEN`.
-- The chat has its own queue, so a question does not wait for an investigation. While the reasoner writes, it sends the text so far to the watcher, which shows it on the page. It asks the watcher for the current issues and the service map over MCP.
-- The gateway in [task.yaml](task.yaml) lists all that the sandbox can reach, and adds the API keys to its requests. The reasoner itself only has placeholders.
-- AX cannot change a task, and never deletes one. So `make watcher` owns them: it creates a task only if the image or [task.yaml](task.yaml) changed, and after the rollout deletes the older ones, which it knows by their label. The watcher itself only resumes and suspends its task.
+- Investigations, reflections and the chat have a queue each, so none waits for the others. While the reasoner writes, it sends the text so far to the watcher, which shows it on the page. It asks the watcher for the current issues and the service map over MCP.
+- Each task has its own gateway in [task.yaml](task.yaml). It lists all that the sandbox can reach, and adds the API keys to its requests. The task itself only has placeholders.
+- Each task has its own `--llm-model` in [task.yaml](task.yaml). Change it there and run `make watcher` again.
+- AX cannot change a task, and never deletes one. So `make watcher` owns them: it creates tasks only if the image or [task.yaml](task.yaml) changed, and after the rollout deletes the older ones, which it knows by their label. The watcher itself only resumes and suspends its tasks.
 
 To do everything in one pod again:
 
@@ -187,10 +191,10 @@ To improve:
 
 To think about:
 
-- **One investigation at a time.** The reflection waits while the reasoner investigates, and the other way round. Several reasoners could work at once: a worker of AX takes as many sandboxes as fit into its CPU and memory. But an investigation takes seconds and about 3 model calls, so our limit of 10 calls a minute is reached first ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)).
+- **One investigation at a time.** Several reasoners could work at once: a worker of AX takes as many sandboxes as fit into its CPU and memory. But an investigation takes seconds and about 3 model calls, so our limit of 10 calls a minute is reached first ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)).
 - **Voice only works in the mode `full`.** It belongs to the reasoner, as it uses the same tools. But it needs a WebSocket to Gemini, which the gateway of AX refuses if it has to add the key. Substrate 1.1.0 allows it, and AX 0.4.0 installs 1.0.0. So wait for the next AX ([ADR 18](../docs/adr/0018-voice.md)).
-- **Who may write.** Only our code saves facts now. A model could also propose patterns, such as "runs out of memory every night", if code checks them first, as the mentor's agent does.
-- **What to forget.** Issues never expire. Old issues could be summed up and deleted.
+- **How good the patterns are.** Code checks which issues a pattern is based on, but not its wording. A better model finds more of them.
+- **What to forget.** Facts are dropped after 12 hours, but the list keeps a line about each issue forever.
 - **How far to look.** An investigation gets issues of the services that are called directly, from the last day. The cause can be further away or older, but more context costs more tokens.
 - **What the decision model dismisses** is not saved, so a wrong "harmless" leaves no trace.
 

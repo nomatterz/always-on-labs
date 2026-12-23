@@ -322,6 +322,10 @@ func fakeXRay(t *testing.T) string {
 		named["mem.triage//memory/"+a.Project+"/"+a.Name+".md::"+a.Name] = a
 		return map[string]any{}, nil
 	})
+	add("forget", func(a args) (any, error) {
+		delete(named, a.QN)
+		return map[string]any{}, nil
+	})
 	add("get_graph_node", func(a args) (any, error) {
 		found, ok := named[a.QN]
 		if !ok {

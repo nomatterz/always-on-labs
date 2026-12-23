@@ -132,6 +132,9 @@ func (m *Memory) dependencies(ctx context.Context, r store.Record) []string {
 			continue
 		}
 		text, err := m.read(ctx, r.Cluster, issues[0].name())
+		if text == "" {
+			text = issues[0].text()
+		}
 		if err != nil {
 			m.log.Warn().Err(err).Msg("cannot read the memory, investigating without it")
 			return found

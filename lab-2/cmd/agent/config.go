@@ -5,22 +5,26 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
 
+	"github.com/nomatterz/always-on-labs/lab-2/internal/jobs"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/reasoning"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
 )
 
 // config holds the settings. Those for the reasoning model are in its own config.
 type config struct {
-	mode             string // one of the modes below
-	watcherURL       string // for modeReasoner
-	jobsToken        string // shared by the watcher and its reasoner
-	axServer, axTask string // for modeWatcher
-	axIdle           time.Duration
+	mode                     string // one of the modes below
+	watcherURL               string // for modeReasoner
+	jobsToken                string // shared by the watcher and its reasoner
+	axServer                 string // for modeWatcher, as the next three
+	axTask, axReflectionTask string
+	axIdle                   time.Duration
+	jobs                     string // for modeReasoner
 
 	kubeconfig, contexts string
 	addr                 string
@@ -31,6 +35,7 @@ type config struct {
 	blastRadius        int
 
 	reflectionInterval time.Duration
+	protectFacts       time.Duration
 	maxInvestigations  int
 
 	decisionProvider, decisionModel string
@@ -73,11 +78,13 @@ func loadConfig(flags *flag.FlagSet, args []string) (config, error) {
 }
 
 func (c *config) addFlags(flags *flag.FlagSet) {
-	flags.StringVar(&c.mode, "mode", modeFull, "full does everything in this process; watcher leaves investigations, reflections and the chat to the reasoner in --ax-task, and has no voice; reasoner does them for the watcher at --watcher-url")
-	flags.StringVar(&c.axTask, "ax-task", "", "AX `task`, as atespace/name, that runs the reasoner for --mode=watcher; it is resumed when there is work")
+	flags.StringVar(&c.mode, "mode", modeFull, "full does everything in this process; watcher leaves investigations, reflections and the chat to the reasoners in --ax-task and --ax-reflection-task, and has no voice; reasoner does them for the watcher at --watcher-url")
+	flags.StringVar(&c.axTask, "ax-task", "", "AX `task`, as atespace/name, that investigates and answers the chat for --mode=watcher; it is resumed when there is work")
+	flags.StringVar(&c.axReflectionTask, "ax-reflection-task", "", "AX `task`, as atespace/name, that reflects for --mode=watcher")
+	flags.StringVar(&c.jobs, "jobs", strings.Join(jobs.Lanes, ","), "comma-separated kinds of `jobs` that --mode=reasoner does")
 	flags.StringVar(&c.watcherURL, "watcher-url", "", "`URL` of the watcher, for --mode=reasoner")
-	flags.StringVar(&c.axServer, "ax-server", "ax-server.ax-system:8080", "`address` of the API of AX, for --ax-task")
-	flags.DurationVar(&c.axIdle, "ax-idle", time.Minute, "suspend the AX task after this time without work")
+	flags.StringVar(&c.axServer, "ax-server", "ax-server.ax-system:8080", "`address` of the API of AX, for the tasks")
+	flags.DurationVar(&c.axIdle, "ax-idle", time.Minute, "suspend an AX task after this time without work")
 	flags.StringVar(&c.kubeconfig, "kubeconfig", "", "kubeconfig `path` (default $KUBECONFIG, then ~/.kube/config)")
 	flags.StringVar(&c.contexts, "contexts", "", "comma-separated kubeconfig contexts to watch (default all)")
 	flags.StringVar(&c.addr, "http-addr", "localhost:8090", "listen `address` for the web page, /mcp, /healthz and /readyz")
@@ -85,13 +92,15 @@ func (c *config) addFlags(flags *flag.FlagSet) {
 	flags.StringVar(&c.criticalNamespaces, "critical-namespaces", "kube-system", "comma-separated `namespaces` in which problems are of high severity, which are investigated at once")
 	flags.IntVar(&c.blastRadius, "blast-radius", 5, "this many failing pods in one namespace are of high severity")
 	flags.DurationVar(&c.reflectionInterval, "reflection-interval", 30*time.Minute, "time between two passes of the reflection loop; new issues of high severity do not wait for it")
+	flags.DurationVar(&c.protectFacts, "protect-facts", 12*time.Hour, "how long after the last warning the facts about an issue stay in x-ray; then the reflection loop makes them part of a pattern or drops them")
 	flags.IntVar(&c.maxInvestigations, "reflection-max-investigations", 5, "how many investigations one pass can start; the rest waits for the next pass")
 	flags.StringVar(&c.decisionProvider, "decision-provider", "gemini", "`provider` of the decision model: gemini (key in GEMINI_API_KEY) or openai (any endpoint with OpenAI's Decisions API)")
 	flags.StringVar(&c.decisionModel, "decision-model", "gemini-decision-1", "decision model `name`, such as gpt-6-luna for --decision-provider=openai")
 	flags.StringVar(&c.decisionBaseURL, "decision-base-url", "", "endpoint `URL` for --decision-provider=openai, such as https://api.openai.com/v1/")
 	flags.StringVar(&c.decisionKeyEnv, "decision-api-key-env", "", "`name` of the env var holding the API key for --decision-provider=openai; no key is sent if empty")
 	flags.StringVar(&c.reasoning.Provider, "llm-provider", "gemini", "`provider` of the reasoning model: gemini or openai (any OpenAI-compatible endpoint)")
-	flags.StringVar(&c.reasoning.Model, "llm-model", "gemini-3.5-flash-lite", "reasoning model `name`")
+	flags.StringVar(&c.reasoning.Model, "llm-model", "gemini-3.5-flash-lite", "reasoning model `name`, for investigations and the chat")
+	flags.StringVar(&c.reasoning.ReflectionModel, "reflection-model", "", "reasoning model `name` for the reflection loop, of the same provider (default --llm-model)")
 	flags.StringVar(&c.reasoning.BaseURL, "llm-base-url", "", "OpenAI-compatible endpoint `URL`, for --llm-provider=openai")
 	flags.StringVar(&c.llmKeyEnv, "llm-api-key-env", "", "`name` of the env var holding the API key of the reasoning model (default GEMINI_API_KEY for --llm-provider=gemini; for openai, no key is sent if empty)")
 	flags.IntVar(&c.reasoning.MaxToolCalls, "reasoning-max-tool-calls", 10, "tool calls per investigation, reflection or chat question")
@@ -127,8 +136,13 @@ func (c *config) validate() error {
 	if c.mode != modeFull && c.mode != modeWatcher && c.mode != modeReasoner {
 		return fmt.Errorf("unknown --mode %q", c.mode)
 	}
-	if c.mode == modeWatcher && c.axTask == "" {
-		return errors.New("--mode=watcher needs --ax-task")
+	if c.mode == modeWatcher && (c.axTask == "" || c.axReflectionTask == "") {
+		return errors.New("--mode=watcher needs --ax-task and --ax-reflection-task")
+	}
+	for _, name := range splitList(c.jobs) {
+		if !slices.Contains(jobs.Lanes, name) {
+			return fmt.Errorf("unknown kind of job %q in --jobs", name)
+		}
 	}
 	if c.mode == modeReasoner && c.watcherURL == "" {
 		return errors.New("--mode=reasoner needs --watcher-url")

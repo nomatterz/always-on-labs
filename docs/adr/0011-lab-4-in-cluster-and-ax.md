@@ -15,9 +15,9 @@ One image has three modes:
 
 - `full` does everything in one pod, as in lab 2;
 - `watcher` watches events, asks the decision model, keeps the memory, and serves the page. It leaves all reasoning to a reasoner: investigations, reflections and the chat;
-- `reasoner` does only that, in an AX Task. In another mode, the Task would watch the cluster a second time.
+- `reasoner` does only that, in an AX Task. In another mode, the Task would watch the cluster a second time. `--jobs` says which part of it.
 
-A deployment is either `full`, or a `watcher` with its `reasoner`. The watcher resumes the Task when there is work and suspends it after a minute without. The reasoner asks the watcher for a job over HTTP and sends back the result. [Lab 4](../../lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps) has a picture.
+A deployment is either `full`, or a `watcher` with two Tasks in the mode `reasoner`: the **investigator** investigates and answers the chat, and the **reflector** reviews and organizes the memory. The watcher resumes a Task when there is work for it and suspends it after a minute without. The reasoner asks the watcher for a job over HTTP and sends back the result. [Lab 4](../../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) has a picture.
 
 We also run a sample AX sandbox.
 
@@ -27,6 +27,8 @@ We also run a sample AX sandbox.
 - **The decision model stays in the watcher**, because it decides whether the reasoner is worth waking.
 - **The chat is in the reasoner**, because it is reasoning too: the same model and tools, and the same untrusted text from logs. We first left it in the watcher, which then still needed all keys and tools. It gets the issues that the watcher knows over MCP.
 - **The reasoner asks for work**, instead of being called. The router of Substrate only lets AX itself call into a sandbox, and we did not want to loosen that.
+- **Two Tasks**, because the two parts need different things. The investigator must reach Kubernetes, GitHub and traces, and reads logs that anyone can write to. The reflector decides what the memory keeps, and only reaches x-ray. Each can also have its own model and wakes only for its own work.
+- **The chat stays with the investigations**, because it uses the same tools.
 
 ## Consequences
 
@@ -36,8 +38,8 @@ We also run a sample AX sandbox.
 - The watcher has no GitHub token. It still has the key of Gemini, for the decision model.
 - There is no voice in this mode ([ADR 18](0018-voice.md)).
 - The reasoner starts from zero each time, so the watcher counts its model calls and sends the count along ([ADR 17](0017-model-limits.md)).
-- There are two queues, with one job at a time each: one for investigations and reflections, and one for the chat, so that a person does not wait for an investigation. That is enough while the limit of the model, 10 calls a minute, allows about 3 investigations a minute. For more, raise that limit first, and then let the watcher hand out several jobs to several Tasks. Substrate puts several on one worker, as many as fit into its CPU and memory.
-- AX keeps tasks forever. The deployment owns them: it creates one per version and deletes the older ones. The watcher can only resume and suspend, as a process that reads untrusted logs should not create sandboxes. If it ever needs several reasoners at once, it has to own them.
+- There are three queues, with one job at a time each: investigations, reflections and the chat. So nobody waits for a job of another kind. That is enough while the limit of the model, 10 calls a minute, allows about 3 investigations a minute. For more, raise that limit first, and then let the watcher hand out several jobs to several Tasks. Substrate puts several on one worker, as many as fit into its CPU and memory.
+- AX keeps tasks forever. The deployment owns them: it creates two per version and deletes the older ones. The watcher can only resume and suspend, as a process that reads untrusted logs should not create sandboxes. If it ever needs several investigators at once, it has to own them.
 - Anyone in the cluster who can reach the API of AX can resume and suspend tasks, as it has no login.
 - AX is in heavy development and expects breaking changes. We pin the versions of AX, Agent Substrate and x-ray, and image digests.
 - Our cluster stays small and we learn how the parts fit, but we install and debug them ourselves. If that takes too long, abox is the fallback.

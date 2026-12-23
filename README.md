@@ -24,7 +24,7 @@ Each row is a requirement from the lab texts, with its number there.
 | 1 | Run in abox, and fix the agent's access to x-ray and the Kubernetes and GitHub MCP servers | The agent uses all three, from its pod and from a sandbox. We use our own cluster instead of abox | [Try it](lab-4/README.md#remember-analyze-forget), [rules of the sandbox](lab-4/task.yaml) |
 | 2 | Get to know AX and AX Studio | Both installed and used | [Part 2](lab-4/README.md#2-a-sample-sandbox-in-ax) |
 | 3 | Start a sample sandbox, and see what AX can do | Started, looked inside, suspended and resumed | [Part 2](lab-4/README.md#2-a-sample-sandbox-in-ax), [sample.yaml](lab-4/sample.yaml) |
-| MAX | The agent manages actors | Its reasoning part is an AX task, which it wakes for work and suspends after a minute without | [Part 3](lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps), [code](lab-2/internal/jobs) |
+| MAX | The agent manages actors | Its reasoning part is two AX tasks: one investigates, one organizes the memory. It wakes each for work and suspends it after a minute without | [Part 3](lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep), [code](lab-2/internal/jobs) |
 | MAX | The agent schedules tasks: "cluster report in 5 min" | So far, a health summary every 30 minutes while there are problems, but no report on request | [ADR 6](docs/adr/0006-two-stage-model-pipeline.md#reflection-loop) |
 | Optional | Codelab on Agent Substrate | Not part of this repo | |
 
@@ -43,13 +43,13 @@ The agent's web page, with the GitHub calls that led to the answer:
 
 ## How it works
 
-![The watcher collects and rates warnings; the reasoner finds causes and answers questions, with x-ray as memory and read-only tools](docs/images/overview.svg)
+![The watcher collects and rates warnings; the reasoner finds causes and patterns, and answers questions, with x-ray as memory and read-only tools](docs/images/overview.svg)
 
 - The **watcher** collects the warnings, has a decision model rate them, and remembers facts about earlier problems.
-- The **reasoner** uses a reasoning model to look for the cause of the serious ones, answer the chat, and regularly sum up how the clusters are doing. It is only needed now and then.
+- The **reasoner** uses a reasoning model to look for the cause of the serious ones and to answer the chat. In its **reflection loop** it regularly reviews what happened, finds patterns, and decides what the memory keeps. It is only needed now and then.
 - The **decision model** is a system one model: it answers yes-or-no questions with probabilities, quickly and cheaply, and does not reason. So the expensive reasoning model only runs for what matters ([ADR 6](docs/adr/0006-two-stage-model-pipeline.md)).
 
-Both can run in one pod, or apart: then the reasoner sleeps in a sandbox until there is work.
+Both can run in one pod, or apart: then the reasoner sleeps in two sandboxes until there is work, one for investigations and the chat, one for the reflection loop.
 
 The start page shows what each part did:
 
@@ -61,7 +61,7 @@ You need a Mac with Apple Silicon, 12 GB of memory for Docker, and a Gemini API 
 
 1. [Start the cluster](platform/README.md#start-it)
 2. [Add your keys](lab-2/README.md#run)
-3. Deploy the agent: [everything in one pod](lab-4/README.md#1-the-agent-as-a-pod-with-its-memory-in-x-ray), or with [the reasoner in a sandbox](lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps)
+3. Deploy the agent: [everything in one pod](lab-4/README.md#1-the-agent-as-a-pod-with-its-memory-in-x-ray), or with [the reasoner in a sandbox](lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep)
 4. Open http://triage.localhost and [break something](lab-4/README.md#a-real-problem)
 
 ## What is where
@@ -99,11 +99,11 @@ This is a lab, not a finished product. The points on memory and the sandbox have
 - [ ] Measure whether the memory helps: the same failures with and without it, several times. We only have single examples.
 - [ ] Notice services that answer with errors but cause no warning. The service map already has the numbers.
 - [ ] Restart the gateway of the sandbox by itself after the Mac slept.
-- [ ] Delete old images of the agent from the local registry, and old entries from x-ray.
+- [ ] Delete old images of the agent from the local registry, which stay forever.
 
 **To think about**
 
 - **Trust in the decision model:** what it dismisses is not saved. The reflection loop looks at it again, but a wrong "harmless" can still go unnoticed.
 - **More than one investigation at a time:** our limit for model calls is reached first, so raise that before adding reasoners.
-- **Who may write to the memory:** only our code does. A model could propose patterns, such as "runs out of memory every night", if code checks them.
+- **How good the patterns are:** code checks which issues a pattern is based on, but not its wording. A stronger model for the reflection loop should help.
 - **Beyond the laptop:** the web pages would need a login, and logs would go to a model provider that is allowed to see them.

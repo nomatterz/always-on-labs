@@ -115,7 +115,7 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 	}
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Investigate: reasoner.Investigate, Reflect: reasoner.Reflect, Answer: answer,
+		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Lanes: splitList(c.jobs), Investigate: reasoner.Investigate, Reflect: reasoner.Reflect, Answer: answer,
 			Usage: c.reasoning.Usage, Log: log}.Run(ctx)
 		return nil
 	})
@@ -127,7 +127,7 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 	return g.Wait()
 }
 
-// runWatcher runs everything, but leaves all reasoning to an AX task in modeWatcher.
+// runWatcher runs everything, but leaves all reasoning to AX tasks in modeWatcher.
 func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	clients, err := newClients(c.kubeconfig, c.contexts, log)
 	if err != nil {
@@ -155,11 +155,15 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	var answer web.AnswerFunc
 	var talk web.TalkFunc
 	if c.mode == modeWatcher {
-		task, err := jobs.NewAXTask(c.axServer, c.axTask)
+		investigator, err := jobs.NewAXTask(c.axServer, c.axTask)
 		if err != nil {
 			return fmt.Errorf("invalid --ax-server or --ax-task: %w", err)
 		}
-		queue := jobs.NewQueue(c.jobsToken, c.reasoning.Usage, task, c.axIdle, log)
+		reflector, err := jobs.NewAXTask(c.axServer, c.axReflectionTask)
+		if err != nil {
+			return fmt.Errorf("invalid --ax-reflection-task: %w", err)
+		}
+		queue := jobs.NewQueue(c.jobsToken, c.reasoning.Usage, investigator, reflector, c.axIdle, log)
 		queue.Clusters = clusters
 		// No voice: the gateway of AX refuses the WebSocket that it needs.
 		investigate, reflect, answer = queue.Investigate, queue.Reflect, queue.Answer
@@ -178,12 +182,16 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		investigate, reflect, answer, talk = reasoner.Investigate, reasoner.Reflect, reasoner.Answer, reasoner.Talk
 	}
 	var remembered web.Memory
+	var due func() bool
 	if c.reasoning.XRayMCPURL != "" {
 		saved := memory.New(c.reasoning.XRayMCPURL, c.reasoning.XRayToken, clients, log)
+		saved.Protect = c.protectFacts
+		reflect = saved.Reflect(reflect, records)
+		due = func() bool { return saved.Due(records) }
 		investigate = saved.Investigate(investigate, records.Issues)
 		remembered = saved
 		g.Go(func() error {
-			saved.Save(ctx, records.Issues, serviceMap)
+			saved.Save(ctx, records, serviceMap)
 			return nil
 		})
 	}
@@ -204,7 +212,7 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	})
 
 	g.Go(func() error {
-		pipeline.Reflect(ctx, flagged, records, c.reflectionInterval, reflect, log)
+		pipeline.Reflect(ctx, flagged, records, c.reflectionInterval, due, reflect, log)
 		return nil
 	})
 

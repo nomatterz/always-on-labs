@@ -12,7 +12,7 @@ Events and logs often do not say why a pod that runs fails, for example its heal
 - Investigations and the chat get one read-only tool of Tempo, `traceql-metrics-instant`, which counts requests. The prompt has the query that shows which calls of a service fail.
 - They do not get its search and trace tools: one search returned 41,000 characters, and the count that answered the same question 370.
 - The prompt says to use it only if events and logs do not explain the problem, and not for pods that never started.
-- The reflection loop does not get it, because its input already has the failure rates of the service map.
+- The reflection loop does not get it, as it cannot look into the cluster. Its input has the failure rates of the service map.
 - It is optional (`--tempo-mcp-url`). If Tempo is down, the investigation goes on without it.
 
 ## Consequences

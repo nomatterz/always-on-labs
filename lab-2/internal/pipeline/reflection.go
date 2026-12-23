@@ -20,13 +20,14 @@ const (
 	reflectLimit = 5 * time.Minute
 )
 
-// ReflectFunc thinks about all warnings together, given the notes from before.
-type ReflectFunc func(ctx context.Context, issues []store.Issue, notes []store.Note) (store.Reflection, error)
+// ReflectFunc thinks about all warnings and past issues together.
+type ReflectFunc func(context.Context, store.ReflectionInput) (store.Reflection, error)
 
 // Reflect runs the reflection loop until ctx is done. A pass starts every
 // interval while there are warnings, and earlier for a new issue of high severity.
+// It also runs without warnings if due says that there are past issues to decide about; due can be nil.
 // What a pass wants investigated is queued in flagged.
-func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval time.Duration, reflect ReflectFunc, log zerolog.Logger) {
+func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval time.Duration, due func() bool, reflect ReflectFunc, log zerolog.Logger) {
 	log = log.With().Str("component", "reflection").Logger()
 	started := time.Now()
 	var done, last string // fingerprints at the last pass and at the last tick
@@ -52,7 +53,9 @@ func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval 
 		if len(issues) == 0 {
 			records.ClearReflection()
 			done, knownHigh = "", nil // what comes back is new, even if it is the same
-			continue
+			if due == nil || !due() {
+				continue
+			}
 		}
 		if time.Since(started) < time.Minute || time.Now().Before(retryAt) {
 			continue
@@ -71,7 +74,7 @@ func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval 
 		}
 
 		result, err := within(ctx, reflectLimit, func(ctx context.Context) (store.Reflection, error) {
-			return reflect(ctx, issues, records.Health().Notes)
+			return reflect(ctx, store.ReflectionInput{Issues: issues, Patterns: records.Health().Patterns})
 		})
 		if err != nil {
 			failures++
@@ -91,7 +94,7 @@ func Reflect(ctx context.Context, flagged Queue, records *store.Store, interval 
 		}
 		done, passedAt, failures, knownHigh = now, time.Now(), 0, high
 		log.Info().Str("trigger", trigger).Int("resources", len(issues)).Int("opinions", len(result.Opinions)).
-			Int("investigate", len(chosen)).Int("remember", len(result.Remember)).Msg("reflected")
+			Int("investigate", len(chosen)).Int("patterns", len(result.Patterns)).Int("drop", len(result.Drop)).Msg("reflected")
 	}
 }
 

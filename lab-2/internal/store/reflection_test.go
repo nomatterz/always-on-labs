@@ -70,33 +70,6 @@ func TestSummaryIsOutdatedAfterNewWarning(t *testing.T) {
 	}
 }
 
-func TestNoteWithKnownKeyIsReplaced(t *testing.T) {
-	expectNote(t, "new", Reflection{Remember: []Note{{"k", "new"}}})
-}
-
-func TestNoteIsKeptWhenNotMentioned(t *testing.T) {
-	expectNote(t, "old", Reflection{})
-}
-
-func TestNoteIsForgotten(t *testing.T) {
-	expectNote(t, "", Reflection{Forget: []string{"k"}})
-}
-
-// expectNote checks the text of note k, which was "old" before a reflection.
-func expectNote(t *testing.T, want string, result Reflection) {
-	t.Helper()
-	s := New(time.Hour)
-	s.SetReflection(nil, Reflection{Remember: []Note{{"k", "old"}}})
-	s.SetReflection(nil, result)
-	got := ""
-	for _, n := range s.Health().Notes {
-		got += n.Text
-	}
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
 func TestQuietIssueStillWaitsForReflection(t *testing.T) {
 	s := New(time.Hour)
 	r := s.Add(Resource{Kind: "Pod", Name: "web"}, Warning{Reason: "OOMKilling", Count: 1, LastSeen: time.Now().Add(-20 * time.Minute)})

@@ -1,5 +1,5 @@
-# Added to the Deployment of lab 2 by make watcher: the pod only watches, and an AX task
-# investigates and answers the chat. make full takes it back.
+# Added to the Deployment of lab 2 by make watcher: the pod only watches, and two AX
+# tasks investigate, reflect and answer the chat. make full takes it back.
 spec:
   template:
     spec:
@@ -7,7 +7,8 @@ spec:
         - name: agent
           env:
             - {name: MODE, value: watcher}
-            - {name: AX_TASK, value: default/NAME}
+            - {name: AX_TASK, value: default/investigator-VERSION}
+            - {name: AX_REFLECTION_TASK, value: default/reflector-VERSION}
             - {name: GITHUB_TOKEN, value: ""} # only the reasoner uses it
             - name: JOBS_TOKEN
               valueFrom:

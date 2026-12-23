@@ -19,6 +19,7 @@ type Entry struct {
 	First, Last       time.Time // warning
 	Reasons           []string  // of the warnings
 	End               string    `json:",omitempty"` // how it was over, if that is known
+	NoFacts           bool      `json:",omitempty"` // the reflection loop dropped them, only this is left
 }
 
 func (e Entry) name() string { // as issueName
@@ -36,7 +37,7 @@ const listName = "problematic-resources"
 
 var (
 	listedResource = regexp.MustCompile(`^- (\S+): \d+ issues?$`)
-	listedIssue    = regexp.MustCompile(`^  - from (.{16}) until (.{16}) UTC \(([^)]*)\)(?:: (.*))?$`)
+	listedIssue    = regexp.MustCompile(`^  - from (.{16}) until (.{16}) UTC \(([^)]*)\)( without facts)?(?:: (.*))?$`)
 )
 
 // listText is the list with the entries of a cluster.
@@ -61,6 +62,9 @@ func listText(cluster string, entries []Entry) string {
 		fmt.Fprintf(&b, "- %s: %d issue%s\n", r, len(byResource[r]), plural)
 		for _, e := range byResource[r] {
 			fmt.Fprintf(&b, "  - from %s until %s UTC (%s)", e.First.Format(timeFormat), e.Last.Format(timeFormat), strings.Join(e.Reasons, ", "))
+			if e.NoFacts {
+				b.WriteString(" without facts")
+			}
 			if e.End != "" {
 				b.WriteString(": " + strings.ReplaceAll(e.End, "\n", " "))
 			}
@@ -81,7 +85,7 @@ func parseList(cluster, text string) []Entry {
 			first, err1 := time.Parse(timeFormat, found[1])
 			last, err2 := time.Parse(timeFormat, found[2])
 			if err1 == nil && err2 == nil {
-				entries = append(entries, Entry{Cluster: cluster, Resource: res, First: first, Last: last, Reasons: strings.Split(found[3], ", "), End: found[4]})
+				entries = append(entries, Entry{Cluster: cluster, Resource: res, First: first, Last: last, Reasons: strings.Split(found[3], ", "), NoFacts: found[4] != "", End: found[5]})
 			}
 		}
 	}
@@ -112,6 +116,8 @@ func (m *Memory) loadList(ctx context.Context, cluster string) error {
 
 // addToList saves the list of a cluster, which must be loaded, with an issue that is new or has changed.
 func (m *Memory) addToList(ctx context.Context, e Entry) error {
+	m.saving.Lock() // a slow older list must not replace a newer one
+	defer m.saving.Unlock()
 	m.mu.Lock()
 	m.entries[e.Cluster][e.name()] = e
 	entries := newestFirst(m.entries[e.Cluster])

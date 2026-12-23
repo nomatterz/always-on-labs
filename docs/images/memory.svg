@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" role="img">
 <title>What the agent remembers</title>
 <style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
 <defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
-<rect x=".5" y=".5" width="999" height="299" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<rect x=".5" y=".5" width="999" height="439" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
 <path d="M190 65 L270 65" class="a" marker-end="url(#e)"/>
 <path d="M450 65 L560 65" class="a" marker-end="url(#e)"/>
 <path d="M740 65 L810 65" class="a" marker-end="url(#e)"/>
@@ -10,6 +10,9 @@
 <path d="M190 231 L270 231" class="a" marker-end="url(#e)"/>
 <path d="M450 216 L610 216 L610 100" class="a" marker-end="url(#e)"/>
 <path d="M690 100 L690 246 L450 246" class="a" stroke-dasharray="5 4" marker-end="url(#e)"/>
+<path d="M320 266 L320 346" class="a" marker-end="url(#e)"/>
+<path d="M400 346 L400 266" class="a" marker-end="url(#e)"/>
+<path d="M450 381 L895 381 L895 346" class="a" marker-end="url(#e)"/>
 <rect x="20" y="30" width="170" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="105.0" y="61" class="t">A warning</text>
 <text x="105.0" y="80" class="s">needs attention</text>
 <rect x="270" y="30" width="180" height="70" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="360.0" y="61" class="t">Look up</text>
@@ -22,14 +25,21 @@
 <rect x="20" y="196" width="170" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="105.0" y="227" class="t">Service map</text>
 <text x="105.0" y="246" class="s">measured now</text>
 <rect x="270" y="196" width="180" height="70" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="360.0" y="227" class="t">x-ray</text>
-<text x="360.0" y="246" class="s">the memory: only facts</text>
+<text x="360.0" y="246" class="s">facts and patterns</text>
 <text x="505" y="41" class="l" text-anchor="middle">facts of</text>
 <text x="505" y="57" class="l" text-anchor="middle">this moment</text>
 <text x="350" y="144" class="l" text-anchor="end">saves warnings</text>
 <text x="350" y="160" class="l" text-anchor="end">and facts</text>
 <text x="230" y="207" class="l" text-anchor="middle">who calls</text>
 <text x="230" y="223" class="l" text-anchor="middle">whom</text>
-<text x="600" y="150" class="l" text-anchor="end">earlier problems, also of</text>
-<text x="600" y="166" class="l" text-anchor="end">the services it calls</text>
+<text x="600" y="150" class="l" text-anchor="end">patterns, and</text>
+<text x="600" y="166" class="l" text-anchor="end">earlier problems</text>
 <text x="700" y="180" class="l" text-anchor="start">can search for more</text>
+<rect x="270" y="346" width="180" height="70" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="360.0" y="377" class="t">Reflect</text>
+<text x="360.0" y="396" class="s">reasoning model</text>
+<text x="310" y="302" class="l" text-anchor="end">all past issues</text>
+<text x="410" y="302" class="l" text-anchor="start">saves patterns, and drops facts</text>
+<text x="410" y="318" class="l" text-anchor="start">older than 12 hours</text>
+<rect x="810" y="286" width="170" height="60" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="895.0" y="312" class="t">Health summary</text>
+<text x="895.0" y="331" class="s">on the web page</text>
 </svg>

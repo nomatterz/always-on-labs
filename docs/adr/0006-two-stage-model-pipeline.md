@@ -39,19 +39,27 @@ The questions, the rules and how they combine are all in the package `decision`,
 
 ### Reflection loop
 
-It follows the course's [build guide](https://github.com/triageagent-dev/alwayson/blob/main/skills/build-always-on-agent/SKILL.md). In each pass the reasoning model gets all open issues and all dismissed records together, each with its place on the service map. It has the read-only tools and must finish with `submit_reflection`, which contains:
+Reflection and investigation are separate jobs. An investigation looks for the cause of one problem, with tools. The reflection loop reviews and organizes what the agent knows. It does not look for causes and cannot reach the cluster, but it can ask for an investigation. Both can run at the same time, and each can have its own model (`--llm-model` and `--reflection-model`): finding patterns in many issues is a different task than using tools to find one cause.
+
+It follows the course's [build guide](https://github.com/triageagent-dev/alwayson/blob/main/skills/build-always-on-agent/SKILL.md). In each pass the reasoning model gets the past issues and patterns from the memory ([ADR 20](0020-memory-in-x-ray.md)), and all open issues and dismissed records together, each with its place on the service map. Its tools organize the memory:
+
+- `save_pattern`: what at least two past issues have in common, and which ones;
+- `remove_pattern`: a pattern that no longer holds;
+- `drop_facts`: the facts of past issues that are not worth keeping. That is refused for 12 hours after the last warning (`--protect-facts`). Afterwards the loop must decide: a pattern, or drop;
+- two that search x-ray.
+
+Our code checks each call at once and tells the model what is wrong with it. The changes are saved together at the end of the pass, so a pass that fails changes nothing. It must finish with `submit_reflection`, which contains:
 
 - a health summary, which must name the issues of high severity;
-- an opinion on every record that was not investigated, including dismissed ones: a reason, and whether to investigate it, at most 5 per pass (`--reflection-max-investigations`);
-- at most three notes to remember, and notes to forget. The next pass gets them.
+- an opinion on every record that was not investigated, including dismissed ones: a reason, and whether to investigate it, at most 5 per pass (`--reflection-max-investigations`).
 
-Code checks the submission. If the summary is empty or opinions are missing, it goes back to the model once. If a severe issue is missing from the summary, code adds it. Code does not judge the text beyond that: which issues are open and how severe they are comes from the rules, not from the summary.
+Code checks the submission. If the summary is empty, or opinions or decisions about facts are missing, it goes back to the model once. If a severe issue is missing from the summary, code adds it. Code does not judge the text beyond that: which issues are open and how severe they are comes from the rules, not from the summary.
 
-When nothing is open or waiting any more, the summary is dropped, and the notes stay.
+When nothing is open or waiting any more, the summary is dropped, and the patterns stay.
 
-A pass runs a minute after the start, then every 30 minutes while there are open issues or warnings that were not investigated (`--reflection-interval`). A new issue of high severity does not wait for that, only until the warnings have settled for 45 seconds. A request for each event instead would cost hundreds a day for a single failing pod.
+A pass runs a minute after the start, then every 30 minutes while there are open issues, warnings that were not investigated, new past issues, or old facts to decide about (`--reflection-interval`). A new issue of high severity does not wait for that, only until the warnings have settled for 45 seconds. A request for each event instead would cost hundreds a day for a single failing pod.
 
-Different from the guide: the prompt is not in x-ray, nor are the notes ([ADR 20](0020-memory-in-x-ray.md)); there are no messages, risks, temporary rules or issue actions.
+Different from the guide: the prompt is not in x-ray; there are no messages, risks, temporary rules or issue actions.
 
 The reasoning model has two limits, applied to each investigation, reflection and chat question:
 

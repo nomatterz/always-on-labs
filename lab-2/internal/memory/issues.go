@@ -23,22 +23,20 @@ const (
 // Save saves each issue when it starts, changes and is over, and what is new on the
 // service map, until ctx is done. services can be nil.
 //
-// shortcut: entries stay until a person forgets them; delete old ones once x-ray holds thousands.
-func (m *Memory) Save(ctx context.Context, issues func() []store.Issue, services *servicemap.Map) {
+// shortcut: the lists keep a line about each issue forever; see listText.
+func (m *Memory) Save(ctx context.Context, records *store.Store, services *servicemap.Map) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	s := newSaved()
 	for {
-		for cluster := range m.clusters { // the page shows them
-			if err := m.loadList(ctx, cluster); err != nil {
-				m.log.Warn().Err(err).Str("cluster", cluster).Msg("cannot read the list of issues, will retry")
-			}
+		if err := m.load(ctx, records); err != nil { // the page shows them
+			m.log.Warn().Err(err).Msg("cannot read the past issues, will retry")
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			m.saveIssues(ctx, issues(), s)
+			m.saveIssues(ctx, records.Issues(), s)
 			if services != nil {
 				connections, _ := services.Connections()
 				m.saveServices(ctx, connections, time.Now())

@@ -43,7 +43,7 @@
 <figure>
 <svg viewBox="0 0 1000 720" role="img" aria-labelledby="t d">
   <title id="t">The pipeline with memory</title>
-  <desc id="d">A Warning event goes to the decision model. If it needs attention, our code looks up the affected object in Kubernetes and saves the facts in x-ray. When the issue is investigated, our code looks the object up again, reads earlier issues from x-ray, and gives both to the model. The finding is shown on the web page and is not saved in x-ray.</desc>
+  <desc id="d">A Warning event goes to the decision model. If it needs attention, our code looks up the affected object in Kubernetes and saves the facts in x-ray. When the issue is investigated, our code looks the object up again, reads earlier issues from x-ray, and gives both to the model, with the patterns. Regularly, the reflection loop finds patterns in the past issues, and drops old facts. The finding is shown on the web page and is not saved in x-ray.</desc>
   <defs><marker id="head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z"/></marker></defs>
   <text x="170" y="22">pipeline of lab 2</text><text x="580" y="22">added: code in the watcher, no model</text><text x="895" y="22">outside the agent</text>
   <g><rect x="20" y="40" width="300" height="66"/><text class="name" x="170" y="68">Watcher</text><text x="170" y="89">Warning events are the only trigger</text></g>
@@ -67,7 +67,7 @@
   <path d="M580 463 V563 H322"/><text class="start" x="340" y="554">warnings + facts + earlier issues</text>
   <path d="M170 596 V638"/>
 </svg>
-<figcaption><span class="key"></span> new in lab 4. Saving runs beside the investigation, which never waits for it. All but the investigation is in the watcher, also if the agent is <a href="README.md#3-the-reasoner-as-an-ax-task-that-sleeps">split</a>.</figcaption>
+<figcaption><span class="key"></span> new in lab 4. Saving runs beside the investigation, which never waits for it. All but the investigation is in the watcher, also if the agent is <a href="README.md#3-the-reasoner-as-ax-tasks-that-sleep">split</a>.</figcaption>
 </figure>
 
 <h2>What is saved</h2>
@@ -80,9 +80,10 @@
 <tr><td><b>Number of problems</b> of each service so far, by warning reason</td><td>Its issues in x-ray</td><td>When an issue is saved</td></tr>
 <tr><td><b>Relations over time:</b> for each service, what it was ever seen to call or be called by, since when, and since when that is missing</td><td>The agent's live service map</td><td>When a relation is new, missing or back</td></tr>
 <tr><td><b>A picture of the map</b>, for people and for the model to search</td><td>The agent's live service map</td><td><code>make -C ../platform map</code></td></tr>
+<tr><td><b>Patterns:</b> what several issues have in common, and which ones</td><td>The reflection loop; code checks that the issues exist</td><td>When it finds one. Facts older than 12 hours are then deleted, or if they are not worth keeping</td></tr>
 <tr><td><b>Notes</b> from a person</td><td>You</td><td><code>make remember</code></td></tr>
 </table></div>
-<p style="margin-top: 16px"><b>Not saved:</b> root causes, suggested fixes, severities and the notes of the reflection loop. They come from a model and can be wrong, and a wrong cause would mislead the next investigation. Environment variables are not saved either, as they can contain secrets.</p>
+<p style="margin-top: 16px"><b>Not saved:</b> root causes, suggested fixes and severities. They come from a model and can be wrong, and a wrong cause would mislead the next investigation. Environment variables are not saved either, as they can contain secrets.</p>
 
 <h2>What the model gets</h2>
 <p>An example from our cluster: the <code>email</code> service was given an image that does not exist.</p>
@@ -101,13 +102,18 @@ Earlier
     Failing calls from shop/checkout to shop/email</pre>
 <p><b>And for its neighbours:</b> the relations of the service over time, how many problems it had, and the latest issue of the last day of each service that it calls. If <code>checkout</code> fails because <code>payment</code> was killed, the model is told so at the start.</p>
 <p>If this is not enough, the model can search x-ray itself (<code>recall</code>, <code>search_graph</code>) and use the Kubernetes, GitHub and Tempo tools as before. It cannot write to x-ray.</p>
+<p><b>Patterns come first.</b> If the reflection loop found one with this workload, the investigation starts with it, such as "Pattern in 3 issues: shop/ad fails after each new image".</p>
+
+<h2>How the memory is organized</h2>
+<p>An issue is saved as facts. They are protected for 12 hours after its last warning. After that, the reflection loop must decide: they become part of a pattern, or they are dropped. Only a line on the list stays for each issue: when, what Kubernetes warned about, and how it ended. The loop can find patterns at any time. It has tools for this, and our code refuses calls that break these rules.</p>
 
 <h2>Who uses the memory</h2>
-<p>The agent has two parts, which run in one pod or apart. If they are apart, the reasoner sleeps in a sandbox and starts from nothing each time, so everything it should know comes with the job.</p>
+<p>The agent has two parts, which run in one pod or apart. If they are apart, the reasoner sleeps in two sandboxes and starts from nothing each time, so everything it should know comes with the job.</p>
 <div class="wide"><table>
 <tr><th>Part</th><th>Saves</th><th>Reads</th></tr>
 <tr><td><b>Watcher</b>, always on</td><td>All facts</td><td>What fits the problem, before each investigation</td></tr>
-<tr><td><b>Reasoner</b>, awake only for work</td><td>Nothing</td><td>What the watcher sends along. It can search for more</td></tr>
+<tr><td><b>Reflection loop</b>, in the reasoner</td><td>Patterns, through the watcher. It also decides which facts are dropped</td><td>All past issues and patterns</td></tr>
+<tr><td><b>Investigation</b>, in the reasoner</td><td>Nothing</td><td>What the watcher sends along. It can search for more</td></tr>
 <tr><td><b>Chat</b>, in the reasoner</td><td>Nothing</td><td>The issues that the watcher knows. It can search for more</td></tr>
 </table></div>
 

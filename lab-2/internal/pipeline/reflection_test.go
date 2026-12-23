@@ -44,10 +44,27 @@ func TestNoWarningsNeedNoModel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		// A model call would panic.
-		go Reflect(ctx, nil, store.New(time.Hour), 3*time.Hour, nil, zerolog.Nop())
+		go Reflect(ctx, nil, store.New(time.Hour), 3*time.Hour, nil, nil, zerolog.Nop())
 		time.Sleep(5 * time.Minute)
 		cancel()
 		synctest.Wait()
+	})
+}
+
+func TestDuePastIssuesNeedNoWarnings(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		ctx, cancel := context.WithCancel(t.Context())
+		go Reflect(ctx, nil, store.New(time.Hour), 3*time.Hour, func() bool { return calls == 0 }, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
+			calls++
+			return store.Reflection{Summary: "summary"}, nil
+		}, zerolog.Nop())
+		time.Sleep(5 * time.Hour)
+		cancel()
+		synctest.Wait()
+		if calls != 1 {
+			t.Errorf("got %d model calls, want 1", calls)
+		}
 	})
 }
 
@@ -56,9 +73,9 @@ func TestReflectionEndsWithTheLastIssue(t *testing.T) {
 		records := store.New(time.Hour)
 		calls := 0
 		ctx, cancel := context.WithCancel(t.Context())
-		go Reflect(ctx, nil, records, 90*time.Minute, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
+		go Reflect(ctx, nil, records, 90*time.Minute, nil, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
 			calls++
-			return store.Reflection{Summary: "summary", Remember: []store.Note{{Key: "k", Text: "t"}}}, nil
+			return store.Reflection{Summary: "summary"}, nil
 		}, zerolog.Nop())
 		warn := func() {
 			r := records.Add(pod, store.Warning{Reason: "Bad", Count: 1, LastSeen: time.Now()})
@@ -70,8 +87,8 @@ func TestReflectionEndsWithTheLastIssue(t *testing.T) {
 			t.Error("got no summary while there is an issue")
 		}
 		time.Sleep(2 * time.Hour)
-		if h := records.Health(); h.Summary != "" || len(h.Notes) != 1 {
-			t.Errorf("got %+v, want only the note", h)
+		if h := records.Health(); h.Summary != "" {
+			t.Errorf("got %+v, want nothing", h)
 		}
 		warn() // the same problem again
 		cancel()
@@ -90,7 +107,7 @@ func TestReflectionStartsInvestigation(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		flagged := NewQueue(time.Second)
 		go Investigate(ctx, flagged, records, find, zerolog.Nop())
-		go Reflect(ctx, flagged, records, 3*time.Hour, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
+		go Reflect(ctx, flagged, records, 3*time.Hour, nil, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
 			return store.Reflection{Summary: "summary", Opinions: []store.Opinion{{ID: 0, Investigate: true}}}, nil
 		}, zerolog.Nop())
 		time.Sleep(5 * time.Minute)
@@ -126,7 +143,7 @@ func expectPasses(t *testing.T, want int, length time.Duration, err error, sever
 		calls := 0
 		records := store.New(24 * time.Hour)
 		ctx, cancel := context.WithCancel(t.Context())
-		go Reflect(ctx, nil, records, 3*time.Hour, func(context.Context, []store.Issue, []store.Note) (store.Reflection, error) {
+		go Reflect(ctx, nil, records, 3*time.Hour, nil, func(context.Context, store.ReflectionInput) (store.Reflection, error) {
 			calls++
 			return store.Reflection{Summary: "summary"}, err
 		}, zerolog.Nop())

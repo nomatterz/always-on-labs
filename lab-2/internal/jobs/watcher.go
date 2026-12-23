@@ -17,7 +17,7 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
 )
 
-// Queue is the watcher's side. Its Investigate, Reflect and Answer wait for the reasoner.
+// Queue is the watcher's side. Its Investigate, Reflect and Answer wait for a reasoner.
 type Queue struct {
 	Clusters []string // that chats are about
 
@@ -26,10 +26,17 @@ type Queue struct {
 	lanes map[string]*lane
 	log   zerolog.Logger
 
-	idle     time.Duration
+	investigator, reflector *sleeper
+}
+
+// sleeper is a sandbox that is only awake while it has jobs.
+type sleeper struct {
+	idle time.Duration
+	log  zerolog.Logger
+
+	changing chan struct{} // holds one value while someone uses what is below
 	sandbox  Sandbox
-	changing chan struct{} // holds one value while someone uses the sandbox or the two below
-	active   int           // jobs
+	active   int // jobs
 	lastUsed time.Time
 }
 
@@ -37,7 +44,8 @@ type Queue struct {
 //
 // shortcut: one for each kind of work, for one reasoner; add more once jobs have to wait long.
 type lane struct {
-	turn chan struct{} // holds one value while there is a job
+	worker *sleeper
+	turn   chan struct{} // holds one value while there is a job
 
 	mu       sync.Mutex
 	job      *job          // nil if there is none
@@ -47,13 +55,22 @@ type lane struct {
 	gone     <-chan struct{} // closed when nobody waits for the job
 }
 
-// NewQueue returns a queue for the reasoner that knows token. It resumes
-// sandbox for a job and suspends it after idle without one.
-func NewQueue(token string, counter *usage.Counter, sandbox Sandbox, idle time.Duration, log zerolog.Logger) *Queue {
-	q := &Queue{token: token, usage: counter, sandbox: sandbox, idle: idle, log: log.With().Str("component", "jobs").Logger(),
-		lanes: map[string]*lane{}, changing: make(chan struct{}, 1)}
-	for _, name := range []string{background, chat} {
-		q.lanes[name] = &lane{turn: make(chan struct{}, 1), added: make(chan struct{})}
+// NewQueue returns a queue for reasoners that know token. One in the sandbox reflector reflects,
+// and one in the sandbox investigator does the rest. Each is resumed for a job and suspended after
+// idle without one.
+func NewQueue(token string, counter *usage.Counter, investigator, reflector Sandbox, idle time.Duration, log zerolog.Logger) *Queue {
+	log = log.With().Str("component", "jobs").Logger()
+	newSleeper := func(name string, sandbox Sandbox) *sleeper {
+		return &sleeper{idle: idle, log: log.With().Str("sandbox", name).Logger(), changing: make(chan struct{}, 1), sandbox: sandbox}
+	}
+	q := &Queue{token: token, usage: counter, log: log, lanes: map[string]*lane{},
+		investigator: newSleeper("investigator", investigator), reflector: newSleeper("reflector", reflector)}
+	for _, name := range Lanes {
+		worker := q.investigator
+		if name == reflection {
+			worker = q.reflector
+		}
+		q.lanes[name] = &lane{worker: worker, turn: make(chan struct{}, 1), added: make(chan struct{})}
 	}
 	return q
 }
@@ -62,13 +79,13 @@ func NewQueue(token string, counter *usage.Counter, sandbox Sandbox, idle time.D
 func (q *Queue) Investigate(ctx context.Context, rec store.Record) (f store.Finding, err error) {
 	j := job{}
 	j.setRecord(rec)
-	err = q.do(ctx, background, j, nil, &f)
+	err = q.do(ctx, investigation, j, nil, &f)
 	return f, err
 }
 
 // Reflect has the reasoner think about all issues together.
-func (q *Queue) Reflect(ctx context.Context, issues []store.Issue, notes []store.Note) (r store.Reflection, err error) {
-	err = q.do(ctx, background, job{Issues: issues, Notes: notes}, nil, &r)
+func (q *Queue) Reflect(ctx context.Context, in store.ReflectionInput) (r store.Reflection, err error) {
+	err = q.do(ctx, reflection, job{Reflect: &in}, nil, &r)
 	return r, err
 }
 
@@ -97,10 +114,10 @@ func (q *Queue) do(ctx context.Context, laneName string, j job, onProgress func(
 	case <-ctx.Done():
 		return fmt.Errorf("waiting for the job before: %w", ctx.Err())
 	}
-	if err := q.resume(ctx); err != nil {
+	if err := l.worker.resume(ctx); err != nil {
 		return fmt.Errorf("resuming the reasoner: %w", err)
 	}
-	defer func() { q.release(errors.Is(ctx.Err(), context.DeadlineExceeded)) }() // then it may hang
+	defer func() { l.worker.release(errors.Is(ctx.Err(), context.DeadlineExceeded)) }() // then it may hang
 
 	j.ID, j.Trace, j.Usage = time.Now().UnixNano(), propagation.MapCarrier{}, q.usage.Today()
 	j.Deadline, _ = ctx.Deadline()
@@ -227,67 +244,76 @@ func read(w http.ResponseWriter, req *http.Request, into any) bool {
 	return err == nil
 }
 
-// Run suspends the sandbox once it is idle, and when ctx is done.
+// Run suspends the sandboxes once they are idle, and when ctx is done.
 func (q *Queue) Run(ctx context.Context) {
-	q.changing <- struct{}{}
-	q.suspendLater() // it may still run from before a restart
-	<-q.changing
+	workers := []*sleeper{q.investigator, q.reflector}
+	for _, w := range workers {
+		w.changing <- struct{}{}
+		w.suspendLater() // it may still run from before a restart
+		<-w.changing
+	}
 	<-ctx.Done()
 	for _, l := range q.lanes {
 		l.turn <- struct{}{} // the jobs end with ctx too
 	}
-	q.changing <- struct{}{}
-	q.suspend()
+	var suspending sync.WaitGroup
+	for _, w := range workers {
+		suspending.Go(func() {
+			w.changing <- struct{}{}
+			w.suspend()
+		})
+	}
+	suspending.Wait()
 }
 
 // resume wakes the reasoner for a job. If it succeeds, release must follow.
-func (q *Queue) resume(ctx context.Context) error {
+func (s *sleeper) resume(ctx context.Context) error {
 	select {
-	case q.changing <- struct{}{}:
-		defer func() { <-q.changing }()
+	case s.changing <- struct{}{}:
+		defer func() { <-s.changing }()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	start := time.Now()
-	if err := q.sandbox.Resume(ctx); err != nil {
+	if err := s.sandbox.Resume(ctx); err != nil {
 		return err
 	}
-	q.active++
-	q.log.Info().Dur("took_ms", time.Since(start)).Msg("reasoner resumed")
+	s.active++
+	s.log.Info().Dur("took_ms", time.Since(start)).Msg("resumed")
 	return nil
 }
 
 // release says that a job is over. now suspends the reasoner at once, unless it has another job.
-func (q *Queue) release(now bool) {
-	q.changing <- struct{}{}
-	defer func() { <-q.changing }()
-	q.active--
-	if now && q.active == 0 {
-		q.suspend()
+func (s *sleeper) release(now bool) {
+	s.changing <- struct{}{}
+	defer func() { <-s.changing }()
+	s.active--
+	if now && s.active == 0 {
+		s.suspend()
 		return
 	}
-	q.suspendLater()
+	s.suspendLater()
 }
 
 // suspendLater must be called while changing.
-func (q *Queue) suspendLater() {
-	q.lastUsed = time.Now()
-	time.AfterFunc(q.idle, func() {
-		q.changing <- struct{}{}
-		defer func() { <-q.changing }()
-		if q.active == 0 && time.Since(q.lastUsed) >= q.idle { // else the job after this one calls it
-			q.suspend()
+func (s *sleeper) suspendLater() {
+	s.lastUsed = time.Now()
+	time.AfterFunc(s.idle, func() {
+		s.changing <- struct{}{}
+		defer func() { <-s.changing }()
+		if s.active == 0 && time.Since(s.lastUsed) >= s.idle { // else the job after this one calls it
+			s.suspend()
 		}
 	})
 }
 
 // suspend must be called while changing.
-func (q *Queue) suspend() {
+func (s *sleeper) suspend() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := q.sandbox.Suspend(ctx); err != nil {
-		q.log.Warn().Err(err).Msg("cannot suspend the reasoner")
+	if err := s.sandbox.Suspend(ctx); err != nil {
+		s.log.Warn().Err(err).Msg("cannot suspend")
 		return
 	}
-	q.log.Info().Msg("reasoner suspended")
+	s.log.Info().Msg("suspended")
 }

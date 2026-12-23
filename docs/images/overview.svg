@@ -27,8 +27,8 @@
 <text x="360.0" y="208" class="s">warnings</text>
 <rect x="552" y="112" width="172" height="126" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="638.0" y="153" class="t">Reasoner</text>
 <text x="638.0" y="172" class="s">only when needed;</text>
-<text x="638.0" y="190" class="s">finds causes, answers,</text>
-<text x="638.0" y="208" class="s">sums up health</text>
+<text x="638.0" y="190" class="s">finds causes and</text>
+<text x="638.0" y="208" class="s">patterns, answers</text>
 <text x="500" y="126" class="l" text-anchor="middle">problems,</text>
 <text x="500" y="142" class="l" text-anchor="middle">questions</text>
 <text x="500" y="222" class="l" text-anchor="middle">causes,</text>

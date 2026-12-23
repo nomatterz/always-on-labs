@@ -1,0 +1,33 @@
+package store
+
+import "slices"
+
+// Pattern is what several past issues have in common, as the reflection loop found it.
+type Pattern struct {
+	Key    string   `json:"key" jsonschema:"short and descriptive; an existing key replaces that pattern"`
+	Text   string   `json:"text" jsonschema:"one or two sentences"`
+	Issues []string `json:"issues" jsonschema:"ids of the past issues that show it, at least two"`
+}
+
+// PastIssue is an issue in the memory.
+type PastIssue struct {
+	ID      string   `json:"id"` // cluster, resource and start
+	Last    string   `json:"last_warning"`
+	Reasons []string `json:"reasons"`
+	End     string   `json:"end,omitempty"`
+	Facts   string   `json:"facts,omitempty"` // only if it is time to decide about them
+}
+
+// ReflectionInput is what the reflection loop thinks about.
+type ReflectionInput struct {
+	Issues   []Issue
+	Past     []PastIssue // the newest first; empty without a memory
+	Patterns []Pattern
+}
+
+// SetPatterns stores the patterns for the page and for later reflections.
+func (s *Store) SetPatterns(patterns []Pattern) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.health.Patterns = slices.Clone(patterns)
+}

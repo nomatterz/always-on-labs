@@ -285,13 +285,17 @@ function trend(groups, then) {
 }
 
 function showHealth(anyOpen) {
-  $("#health").hidden = !anyOpen && !health.summary && !health.notes?.length;
+  $("#health").hidden = !anyOpen && !health.summary && !health.patterns?.length;
   $("#health").replaceChildren(el("p", "prose", ...prose(health.summary || (anyOpen ? "The reflection loop has not written a summary yet." : "No open issues."))));
   if (health.summary) {
     $("#health").append(el("p", "muted", "Written by the reflection loop ", age(health.written_at), health.outdated ? ". The warnings have changed since." : "."));
   }
-  if (health.notes?.length) {
-    $("#health").append(el("h2", "", "What the agent remembers"), el("ul", "", ...health.notes.map((n) => el("li", "prose", ...prose(n.text)))));
+  if (health.patterns?.length) {
+    $("#health").append(el("h2", "", "Patterns in past issues"), el("ul", "", ...health.patterns.map((p) => {
+      const line = el("li", "prose", ...prose(p.text), " ", el("span", "muted", `Seen in ${plural(p.issues.length, "issue")}.`));
+      line.title = p.issues.map((issue) => issue + " UTC").join("\n");
+      return line;
+    })));
   }
   if (health.failure) $("#health").append(el("p", "note", `The last try failed and will be repeated. ${health.failure}`));
 }
@@ -320,6 +324,11 @@ function showEarlier(words) {
 }
 
 async function readFacts(e) {
+  if (e.NoFacts) {
+    const issue = `${e.Cluster} ${e.Resource} ${e.First.slice(0, 16).replace("T", " ")}`;
+    const found = (health.patterns ?? []).filter((p) => p.issues.includes(issue));
+    return found.length ? "The facts became part of a pattern: " + found.map((p) => p.text).join("\n") : "The reflection loop dropped the facts, as they were not worth keeping.";
+  }
   const res = await fetch("api/earlier?" + new URLSearchParams({ cluster: e.Cluster, resource: e.Resource, first: e.First }));
   if (!res.ok) throw new Error("The memory cannot be read now. Close and open this to try again.");
   return (await res.json()) || "The memory has no more facts about this issue.";

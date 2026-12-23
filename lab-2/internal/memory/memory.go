@@ -32,10 +32,15 @@ type Memory struct {
 	clusters map[string]kubernetes.Interface // where the facts come from
 	log      zerolog.Logger
 
+	Protect time.Duration // facts are not dropped for so long after the last warning
+
+	saving   sync.Mutex // of the lists
 	mu       sync.Mutex
 	services map[servicemap.Service]string // text of the entry about each service
 	problems map[servicemap.Service]string // the line in it that counts the issues
 	entries  map[string]map[string]Entry   // the lists of issues, by cluster and name of the entry
+	patterns []store.Pattern               // nil until loaded
+	reviewed int                           // how many listed issues the last reflection knew
 }
 
 // New returns the memory behind url, the MCP endpoint of a tenant.
@@ -67,7 +72,8 @@ func (m *Memory) Investigate(next pipeline.InvestigateFunc, issues func() []stor
 			r.Facts = append(r.Facts, known)
 		}
 		m.mu.Unlock()
-		if err := m.loadList(ctx, r.Cluster); err != nil {
+		err := m.loadList(ctx, r.Cluster)
+		if err != nil {
 			m.log.Warn().Err(err).Msg("cannot read the list of issues, investigating without it")
 		}
 		r.Dependencies = m.dependencies(ctx, r)
@@ -76,11 +82,14 @@ func (m *Memory) Investigate(next pipeline.InvestigateFunc, issues func() []stor
 		for _, i := range issues() {
 			earlier = slices.DeleteFunc(earlier, func(e Entry) bool { return e.Cluster == i.Cluster && e.name() == issueName(i) })
 		}
+		r.Earlier = m.patternsOf(r.Cluster, resourceName(r.Resource))
 		for _, e := range earlier[:min(maxEarlier, len(earlier))] {
-			text, err := m.read(ctx, e.Cluster, e.name())
-			if err != nil {
-				m.log.Warn().Err(err).Msg("cannot read the memory, investigating without it")
-				break
+			text := e.text()
+			if !e.NoFacts {
+				if text, err = m.read(ctx, e.Cluster, e.name()); err != nil {
+					m.log.Warn().Err(err).Msg("cannot read the memory, investigating without it")
+					break
+				}
 			}
 			r.Earlier = append(r.Earlier, text)
 		}
@@ -114,11 +123,16 @@ func (m *Memory) save(ctx context.Context, cluster, name, title, text string) er
 	return m.call(ctx, "remember", map[string]any{"project": valid(cluster), "name": name, "title": title, "description": "Facts from the cluster", "text": text}, nil)
 }
 
+// address is how x-ray calls an entry.
+func (m *Memory) address(cluster, name string) string {
+	tenant := m.url[strings.LastIndex(m.url, "/")+1:]
+	return "mem." + tenant + "//memory/" + valid(cluster) + "/" + name + ".md::" + name
+}
+
 // read returns the text of an entry, which is empty if there is none.
 func (m *Memory) read(ctx context.Context, cluster, name string) (string, error) {
-	tenant := m.url[strings.LastIndex(m.url, "/")+1:]
 	var node struct{ Content string }
-	err := m.call(ctx, "get_graph_node", map[string]any{"qn": "mem." + tenant + "//memory/" + valid(cluster) + "/" + name + ".md::" + name}, &node)
+	err := m.call(ctx, "get_graph_node", map[string]any{"qn": m.address(cluster, name)}, &node)
 	if err != nil && strings.Contains(err.Error(), "node not found") {
 		err = nil
 	}

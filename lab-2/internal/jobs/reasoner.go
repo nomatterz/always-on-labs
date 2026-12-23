@@ -23,6 +23,7 @@ import (
 // Worker is the reasoner's side.
 type Worker struct {
 	WatcherURL, Token string
+	Lanes             []string // which kinds of jobs it does
 	Investigate       pipeline.InvestigateFunc
 	Reflect           pipeline.ReflectFunc
 	Answer            func(ctx context.Context, clusters []string, rec *store.Record, messages []string, progress func(text, toolCall string)) (store.Finding, error)
@@ -37,11 +38,11 @@ var errGone = errors.New("the watcher does not wait for this job any more")
 func (w Worker) Run(ctx context.Context) {
 	w.Log = w.Log.With().Str("component", "jobs").Logger()
 	reported := &reported{counter: w.Usage}
-	var lanes sync.WaitGroup
-	for _, lane := range []string{background, chat} {
-		lanes.Go(func() { w.runLane(ctx, lane, reported) })
+	var running sync.WaitGroup
+	for _, lane := range w.Lanes {
+		running.Go(func() { w.runLane(ctx, lane, reported) })
 	}
-	lanes.Wait()
+	running.Wait()
 }
 
 func (w Worker) runLane(ctx context.Context, lane string, reported *reported) {
@@ -91,8 +92,10 @@ func (w Worker) do(ctx context.Context, j job) result {
 		})
 	case j.Record != nil:
 		value, err = w.Investigate(ctx, *j.Record)
+	case j.Reflect != nil:
+		value, err = w.Reflect(ctx, *j.Reflect)
 	default:
-		value, err = w.Reflect(ctx, j.Issues, j.Notes)
+		err = errors.New("unknown kind of job")
 	}
 	r := result{ID: j.ID}
 	if err == nil {
