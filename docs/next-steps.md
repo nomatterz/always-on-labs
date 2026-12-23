@@ -33,6 +33,7 @@ So far we have single examples, not measurements. **The first step is a fixed se
 |---|---|---|
 | Does the memory help? | It is the point of lab 4, but we only saw examples | Same failures with and without x-ray: right causes, model calls, tokens |
 | Do patterns help, or do they mislead? | They come from a model, and an investigation reads them first | Same failures with facts only, with patterns only, and with both. Add a wrong pattern on purpose |
+| Does the reflection loop organize the memory well? | Code checks what it may do, not whether a pattern is true or useful. The first nine were mostly concrete, but one mixed two problems and one repeated three others. The facts behind a poor pattern are deleted after 12 hours | A fixed set of past issues with known patterns: count what the loop finds, misses and invents, over several passes |
 | Which model for reflection? | The light `gemini-3.5-flash-lite` wrote "fails repeatedly". `gemini-4-hydrogen` saw that three services failed right after a wrong image. That was one pass each | Same past issues, several models, several passes. A person rates the patterns |
 | Which model for investigations? | They run more often, so the price matters more | Same failures: right causes for the money |
 | How often to reflect? | Every 3 hours was chosen to fit into 20 free calls a day, not because it is best. One pass used 2 calls, 33,500 input and 6,800 output tokens, about $0.10 if paid | Compare 30 minutes, 3 hours and once a day: new patterns per pass, and how old the headline gets |
@@ -45,7 +46,7 @@ So far we have single examples, not measurements. **The first step is a fixed se
 **Memory**
 
 - When is a problem really over? Today the status of the affected object decides, which is enough for simple issues. A healthy pod does not prove that its users are fine: failing calls and other services matter too.
-- Should patterns get old? One that was not seen for months may no longer be true.
+- When should a pattern expire? One that no new issue confirms may no longer be true. We would start with 30 days, as in the mentor's agent.
 - Should a person be able to confirm, correct or delete a pattern on the page? That would also tell us how good they are.
 - Should a pattern lead to action, such as a suggestion to fix the cause for good, instead of only helping the next investigation?
 - Should a cause be saved once a person confirmed it, or once the fix worked? Then it is a fact.
