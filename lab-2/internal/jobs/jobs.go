@@ -15,18 +15,30 @@ import (
 )
 
 const (
-	nextPath, resultPath = "/jobs/next", "/jobs/result"
+	nextPath, progressPath, resultPath = "/jobs/next/", "/jobs/progress/", "/jobs/result/" // and the name of a lane
+
+	// ToolsPath is where the watcher serves what it knows, over MCP.
+	ToolsPath = "/jobs/mcp"
 
 	pollTime  = 20 * time.Second // how long the watcher keeps a request for a job open
 	maxResult = 1 << 20
 )
 
-// job is to investigate a record or, without one, to reflect on issues.
+// Each lane has one job at a time, so that a person does not wait for an investigation.
+const (
+	background = "background" // investigations and reflections
+	chat       = "chat"
+)
+
+// job is to answer Chat, to investigate a record or, with neither, to reflect on issues.
 type job struct {
 	ID       int64
 	Deadline time.Time
 	Trace    propagation.MapCarrier // the step of the watcher that it belongs to
 	Usage    map[string]usage.Model // so that the reasoner keeps the limits, also after a restart
+
+	Chat     []string `json:",omitempty"`
+	Clusters []string `json:",omitempty"` // that the chat is about
 
 	Record                       *store.Record `json:",omitempty"`
 	Facts, Earlier, Dependencies []string      `json:",omitempty"` // of the record, whose JSON for the web page leaves them out
@@ -35,11 +47,17 @@ type job struct {
 	Notes  []store.Note  `json:",omitempty"`
 }
 
+// progress is what a chat has so far.
+type progress struct {
+	ID             int64
+	Text, ToolCall string `json:",omitempty"`
+}
+
 type result struct {
-	ID    int64
-	Value json.RawMessage `json:",omitempty"` // a store.Finding or store.Reflection
-	Error string          `json:",omitempty"`
-	Usage map[string]usage.Model
+	ID            int64
+	Value         json.RawMessage        `json:",omitempty"` // a store.Finding or store.Reflection
+	Error         string                 `json:",omitempty"`
+	Before, After map[string]usage.Model // what the reasoner counted since its last result
 }
 
 // Sandbox runs the reasoner only while there is work. Both calls can be repeated.

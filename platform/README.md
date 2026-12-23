@@ -18,6 +18,12 @@ This takes a few minutes the first time. If colima already runs with less memory
 
 Every part is installed by the [Makefile](Makefile), with a fixed version, so `make down` and `make all` give the same platform again. The notes in x-ray, the AX tasks and the traces are lost with the cluster.
 
+If the Mac slept for long, tasks in AX can fail with `certificate has expired`. This renews the certificates:
+
+```bash
+kubectl --context kind-lab -n ate-system rollout restart deployment/atenet-egress
+```
+
 If memory gets tight, `make pause` stops the demo shop and `make resume` starts it again.
 
 ## Web pages
@@ -41,9 +47,32 @@ Tempo has no page of its own: use it through Grafana. Beyla has none either.
 
 ## What is in it
 
-```text
-shop <── seen by ── Beyla ── metrics ──> VictoriaMetrics ──┬──> Grafana
-                          └─ traces ───> Tempo ────────────┴──> the agent ── traces ──> Phoenix
+Why we chose these parts is in [ADR 13](../docs/adr/0013-platform.md), and for x-ray and AX in [ADR 20](../docs/adr/0020-memory-in-x-ray.md) and [ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md).
+
+```mermaid
+flowchart LR
+  B([Your browser]) --> GW["agentgateway<br>*.localhost"]
+  GW --> pages["All web pages"]
+  subgraph apps [What runs]
+    S["Demo shop<br>about 20 services"]
+    A["<b>The agent</b><br>from lab 2 or 4"]
+    AX["Agent Substrate and AX<br>sandboxes"]
+  end
+  subgraph mon [What sees it]
+    BE["Beyla<br>eBPF"]
+    VM[("VictoriaMetrics<br>metrics")]
+    TE[("Tempo<br>traces")]
+    GR["Grafana"]
+    PH["Phoenix<br>traces of the agent"]
+  end
+  S -.->|watched by| BE
+  BE --> VM & TE
+  VM & TE --> GR
+  VM -->|service map| A
+  TE -->|failed calls| A
+  A -->|its own steps| PH
+  A <-->|memory| X[("x-ray")]
+  A -->|runs the reasoner in| AX
 ```
 
 | Part | File | Purpose |
@@ -57,7 +86,7 @@ shop <── seen by ── Beyla ── metrics ──> VictoriaMetrics ──�
 | [Phoenix](https://arize.com/docs/phoenix) | [monitoring/phoenix.yaml](monitoring/phoenix.yaml) | Shows the traces of the agent itself, kept for 14 days |
 | Grafana | [monitoring/grafana.yaml](monitoring/grafana.yaml) | Service map, requests and errors |
 | [x-ray](https://github.com/triageagent-dev/x-ray) | [xray.yaml](xray.yaml), [embedder.Dockerfile](embedder.Dockerfile) | The memory of the agent, kept as Kubernetes objects |
-| [Agent Substrate](https://github.com/agent-substrate/substrate) and [AX](https://github.com/google/ax) | [Makefile](Makefile), [substrate-otel.yaml](substrate-otel.yaml) | Run tasks in gVisor sandboxes that can be suspended. Their metrics and traces go to VictoriaMetrics and Tempo |
+| [Agent Substrate](https://github.com/agent-substrate/substrate) and [AX](https://github.com/google/ax) | [Makefile](Makefile), [substrate-otel.yaml](substrate-otel.yaml) | Run tasks in gVisor sandboxes that can be suspended. [Lab 4](../lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps) runs the reasoner of the agent there. Their metrics and traces go to VictoriaMetrics and Tempo |
 | [OpenTelemetry demo](https://opentelemetry.io/docs/demo/) | [shop.yaml](shop.yaml) | A web shop of about 20 services with constant traffic, without its own monitoring |
 
 Beyla runs privileged on every node, and nothing here but x-ray has a login. The gateway listens only on this Mac, but any pod in the cluster can use it too. Use it only for a local test cluster. Beyla looks at the namespaces `shop` and `triage`; add others under `discovery` in its file.

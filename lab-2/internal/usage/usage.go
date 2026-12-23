@@ -31,7 +31,7 @@ type model struct {
 // Counter is safe for concurrent use. A nil Counter counts nothing, and one
 // without Limits allows everything.
 //
-// shortcut: in memory, so it starts at zero with the agent; x-ray keeps it in lab 4.
+// shortcut: in memory, so it starts at zero with the agent; save it once restarts are frequent.
 type Counter struct {
 	Limits Limits // must not change after the first request
 

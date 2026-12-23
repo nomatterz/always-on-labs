@@ -1,6 +1,6 @@
 # Lab 4: the agent with a memory, in the cluster and in a sandbox
 
-This folder covers two labs: the one on x-ray's memory, and lab 4. It is the same agent as in [lab 2](../lab-2/README.md), on a [platform](../platform/README.md) with x-ray, Agent Substrate and AX. For a picture of what the memory adds to the pipeline, open [memory.html](memory.html) in a browser.
+This folder covers two labs: the one on x-ray's memory, and lab 4. It is the same agent as in [lab 2](../lab-2/README.md), on a [platform](../platform/README.md) with x-ray, Agent Substrate and AX. It has two steps: the agent gets a memory (part 1), and its reasoner moves into a sandbox that sleeps until there is work (part 3). For a picture of what the memory adds to the pipeline, open [memory.html](memory.html) in a browser.
 
 ## Before you start
 
@@ -16,6 +16,16 @@ The commands below run in `lab-4`.
 
 ```bash
 make deploy
+```
+
+```mermaid
+flowchart LR
+  W["A warning<br>needs attention"] --> L["Look up the<br>affected object"]
+  L -->|save facts| X[("x-ray")]
+  S["Live service map"] -->|save who calls whom| X
+  X -->|earlier problems,<br>also of the services it calls| I["Investigation"]
+  L -->|facts of this moment| I
+  I --> P["Cause, on the web page.<br>Not saved: can be wrong"]
 ```
 
 x-ray runs in its multi-tenant mode: each agent has its own memory and its own token. `make xray` in the platform makes the two MCP calls that this takes, `tenant_create` and `agent_create` ([xray-agent.sh](../platform/xray-agent.sh)).
@@ -114,39 +124,27 @@ Tasks are not Kubernetes objects: `kubectl` does not list them, `ax get tasks` d
 
 ## 3. The reasoner as an AX task that sleeps
 
-The watcher stays a pod. The reasoner, the part of the agent that investigates and reflects, becomes a task of AX that is only awake while there is work:
+The watcher stays a pod. The reasoner, the part of the agent that investigates, reflects and answers the chat, becomes a task of AX that is only awake while there is work:
 
-```
- Kubernetes               WATCHER (pod, always on)
-┌────────────┐           ┌──────────────────────────────────┐
-│ Warning    │──────────▶│ 1. collect events per resource   │
-│ events     │           │ 2. decision model + rules:       │◀──▶ Gemini (decision model)
-│ affected   │◀──look────│    how severe is it?             │
-│ objects    │    up     │ 3. gather the context            │◀──▶ x-ray (saves and reads facts)
-└────────────┘           │ 4. queue, one job at a time      │◀─── VictoriaMetrics (service map)
-                         │ web page, chat, voice            │
-                         └───┬──────────────────────▲───────┘
-                a) resume /  │                      │ b) ask for a job
-                   suspend   ▼                      │ c) send the result
-                         ┌────────┐      ┌──────────┴───────┐
-                         │ AX API │─────▶│ REASONER (AX     │
-                         └────────┘      │ task, gVisor)    │
-                                         │ investigate,     │
-                                         │ reflect          │
-                                         └──────────┬───────┘
-                                                    ▼
-                                AX gateway: only the listed hosts, adds the keys
-                                                    │
-                    ┌───────────────┬───────────────┼────────┬────────┐
-                    ▼               ▼               ▼        ▼        ▼
-                 Gemini      Kubernetes MCP    GitHub MCP  Tempo    x-ray
-            (reasoning model)  (read-only)                (traces) (search)
+```mermaid
+flowchart TD
+  K["Kubernetes warnings,<br>service map"] --> W
+  W["<b>Watcher</b>: a pod, always on<br>events, severity, context, queues, web page"]
+  W <--> D(["Decision model"])
+  W <-->|saves and reads| X[("x-ray")]
+  W -->|1. wake, later suspend| A["AX"]
+  A --> R
+  R["<b>Reasoner</b>: an AX task in a gVisor sandbox, asleep without work<br>investigations, reflections, chat"]
+  R -->|"2. ask for a job<br>3. send the result"| W
+  R --> G["<b>AX gateway</b><br>only listed hosts, adds the real keys"]
+  G --> L(["Reasoning model"])
+  G --> T["Kubernetes, GitHub, Tempo, x-ray:<br>only reading"]
 ```
 
 Why it is split like this ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)):
 
-- **The watcher cannot sleep,** because a suspended process sees no events. The whole agent as a task would never sleep either, and block a worker for nothing.
-- **Investigations are rare,** but need the most: a large model, many tools, and text from logs that nobody checked. They fit a sandbox that sleeps, reaches only the listed hosts and never has the real keys.
+- **The watcher cannot sleep,** because a suspended process sees no events. The whole agent as a task would never sleep either, and gain nothing from AX.
+- **Reasoning is rare,** but needs the most: a large model, many tools, and text from logs that nobody checked. It fits a sandbox that sleeps, reaches only the listed hosts and never has the real keys. That is why all of it is there: investigations, reflections and the chat.
 - **The decision model stays in the watcher,** because it decides whether the reasoner is worth waking.
 - **The memory is in the watcher too.** It saves the facts and sends those that fit along with each job. The reasoner can only search for more.
 - **The reasoner asks for its work,** because Substrate lets only AX call into a sandbox.
@@ -156,8 +154,8 @@ It is one image, and `--mode` says what it does:
 | Mode | What it does |
 |---|---|
 | `full` (default) | Everything in one pod, as in part 1 |
-| `watcher` | Leaves investigations and reflections to the reasoner in `--ax-task` |
-| `reasoner` | Does only those, for the watcher at `--watcher-url` |
+| `watcher` | Leaves investigations, reflections and the chat to the reasoner in `--ax-task`. It has no voice |
+| `reasoner` | Only investigates, reflects and answers the chat, for the watcher at `--watcher-url` |
 
 You choose between `full` and `watcher`. `reasoner` is only for the AX task: in another mode, it would watch the cluster a second time and save everything twice.
 
@@ -186,7 +184,8 @@ kubectl --context kind-lab -n shop rollout undo deployment/checkout
 How it works:
 
 - The watcher and the reasoner have the same secret in `JOBS_TOKEN`.
-- The gateway in [task.yaml](task.yaml) lists all that the sandbox can reach, and adds the API keys to its requests. The agent itself only has placeholders.
+- The chat has its own queue, so a question does not wait for an investigation. While the reasoner writes, it sends the text so far to the watcher, which shows it on the page. It asks the watcher for the current issues and the service map over MCP.
+- The gateway in [task.yaml](task.yaml) lists all that the sandbox can reach, and adds the API keys to its requests. The reasoner itself only has placeholders.
 - AX cannot change a task, and never deletes one. So `make watcher` owns them: it creates a task only if the image or [task.yaml](task.yaml) changed, and after the rollout deletes the older ones, which it knows by their label. The watcher itself only resumes and suspends its task.
 
 To do everything in one pod again:
@@ -204,11 +203,13 @@ To improve:
 - **More facts for some objects.** The exit code of a failed Job is only in its pod, and changes of StatefulSets and DaemonSets are not shown.
 - **Close issues after a restart.** The entry of a problem that ended while the agent was down can keep "until at least".
 - **Draw the map from the memory.** The picture in x-ray is made by hand with `make map`, and shows only the last 24 hours.
+- **Keep the gateway of AX working after sleep.** If the Mac slept, someone has to restart it by hand, see below.
+- **Delete old images.** Each version of the agent stays in the local registry, with about 24 MB.
 
 To think about:
 
-- **One job at a time.** The reflection waits while the agent investigates, and the other way round. More tasks would do more at once, but the cluster has only two workers.
-- **The chat runs in the watcher,** as it answers live and needs its state. So the pod still has the key of the model provider.
+- **One investigation at a time.** The reflection waits while the reasoner investigates, and the other way round. Several reasoners could work at once: a worker of AX takes as many sandboxes as fit into its CPU and memory. But an investigation takes seconds and about 3 model calls, so our limit of 10 calls a minute is reached first ([ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md)).
+- **Voice only works in the mode `full`.** It belongs to the reasoner, as it uses the same tools. But it needs a WebSocket to Gemini, which the gateway of AX refuses if it has to add the key. Substrate 1.1.0 allows it, and AX 0.4.0 installs 1.0.0. So wait for the next AX ([ADR 18](../docs/adr/0018-voice.md)).
 - **Who may write.** Only our code saves facts now. A model could also propose patterns, such as "runs out of memory every night", if code checks them first, as the mentor's agent does.
 - **What to forget.** Issues never expire, and x-ray returns at most 20 entries per search. Old issues could be summed up and deleted.
 - **How far to look.** An investigation gets issues of the services that are called directly, from the last day. The cause can be further away or older, but more context costs more tokens.

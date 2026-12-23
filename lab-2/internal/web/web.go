@@ -119,7 +119,7 @@ func converse(ctx context.Context, conn *websocket.Conn, in chatRequest, records
 	})
 }
 
-// Handler serves the page and its API. serviceMap can be nil. It has no login, so it only answers
+// Handler serves the page and its API. serviceMap can be nil, and so can talk if there is no voice. It has no login, so it only answers
 // requests made to localhost or a name below it, such as triage.localhost.
 func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
 	log = log.With().Str("component", "web").Logger()
@@ -154,7 +154,8 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 			Health         store.Health
 			Reflections    store.Reflections
 			Usage          map[string]usage.Model
-		}{records.History.Seconds(), knownSince, issues, connections, records.Health(), records.Reflections(), counter.Today()})
+			Voice          bool
+		}{records.History.Seconds(), knownSince, issues, connections, records.Health(), records.Reflections(), counter.Today(), talk != nil})
 	})
 	mux.HandleFunc("POST /api/chat", func(w http.ResponseWriter, req *http.Request) {
 		var in chatRequest
@@ -187,6 +188,9 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 		log.Info().Int("tool_calls", len(f.ToolCalls)).Bool("limit_reached", f.LimitReached).Msg("chat answered")
 		send(chatPart{Answer: &f})
 	})
+	if talk == nil {
+		return LocalOnly(mux)
+	}
 	mux.HandleFunc("GET /api/voice", func(w http.ResponseWriter, req *http.Request) {
 		conn, err := websocket.Accept(w, req, nil) // refuses other websites
 		if err != nil {

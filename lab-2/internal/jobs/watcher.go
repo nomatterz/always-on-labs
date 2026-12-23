@@ -17,102 +17,146 @@ import (
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
 )
 
-// Queue is the watcher's side. Its Investigate and Reflect wait for the reasoner.
-//
-// shortcut: one job at a time, for one reasoner; run several once jobs have to wait long.
+// Queue is the watcher's side. Its Investigate, Reflect and Answer wait for the reasoner.
 type Queue struct {
-	token   string
-	usage   *usage.Counter
-	sandbox Sandbox
-	idle    time.Duration
-	log     zerolog.Logger
+	Clusters []string // that chats are about
 
-	turn     chan struct{} // holds one value while there is a job or the sandbox changes
-	lastUsed time.Time     // only used in turn
+	token string
+	usage *usage.Counter
+	lanes map[string]*lane
+	log   zerolog.Logger
 
-	mu      sync.Mutex
-	job     *job          // nil if there is none
-	added   chan struct{} // closed when there is a job
-	results chan result
+	idle     time.Duration
+	sandbox  Sandbox
+	changing chan struct{} // holds one value while someone uses the sandbox or the two below
+	active   int           // jobs
+	lastUsed time.Time
+}
+
+// lane hands over one job at a time.
+//
+// shortcut: one for each kind of work, for one reasoner; add more once jobs have to wait long.
+type lane struct {
+	turn chan struct{} // holds one value while there is a job
+
+	mu       sync.Mutex
+	job      *job          // nil if there is none
+	added    chan struct{} // closed when there is a job
+	progress chan progress
+	results  chan result
+	gone     <-chan struct{} // closed when nobody waits for the job
 }
 
 // NewQueue returns a queue for the reasoner that knows token. It resumes
 // sandbox for a job and suspends it after idle without one.
 func NewQueue(token string, counter *usage.Counter, sandbox Sandbox, idle time.Duration, log zerolog.Logger) *Queue {
-	return &Queue{token: token, usage: counter, sandbox: sandbox, idle: idle, log: log.With().Str("component", "jobs").Logger(),
-		turn: make(chan struct{}, 1), added: make(chan struct{})}
+	q := &Queue{token: token, usage: counter, sandbox: sandbox, idle: idle, log: log.With().Str("component", "jobs").Logger(),
+		lanes: map[string]*lane{}, changing: make(chan struct{}, 1)}
+	for _, name := range []string{background, chat} {
+		q.lanes[name] = &lane{turn: make(chan struct{}, 1), added: make(chan struct{})}
+	}
+	return q
 }
 
 // Investigate has the reasoner look for the cause of the warnings in rec.
 func (q *Queue) Investigate(ctx context.Context, rec store.Record) (f store.Finding, err error) {
-	err = q.do(ctx, job{Record: &rec, Facts: rec.Facts, Earlier: rec.Earlier, Dependencies: rec.Dependencies}, &f)
+	j := job{}
+	j.setRecord(rec)
+	err = q.do(ctx, background, j, nil, &f)
 	return f, err
 }
 
 // Reflect has the reasoner think about all issues together.
 func (q *Queue) Reflect(ctx context.Context, issues []store.Issue, notes []store.Note) (r store.Reflection, err error) {
-	err = q.do(ctx, job{Issues: issues, Notes: notes}, &r)
+	err = q.do(ctx, background, job{Issues: issues, Notes: notes}, nil, &r)
 	return r, err
 }
 
+// Answer has the reasoner reply to the last message of a chat. rec is what the user is
+// looking at, or nil. progress gets the text so far whenever it grows, and each tool call.
+func (q *Queue) Answer(ctx context.Context, rec *store.Record, messages []string, progress func(text, toolCall string)) (f store.Finding, err error) {
+	j := job{Chat: messages, Clusters: q.Clusters}
+	if rec != nil {
+		j.setRecord(*rec)
+	}
+	err = q.do(ctx, chat, j, progress, &f)
+	return f, err
+}
+
+func (j *job) setRecord(rec store.Record) {
+	j.Record, j.Facts, j.Earlier, j.Dependencies = &rec, rec.Facts, rec.Earlier, rec.Dependencies
+}
+
 // do has the reasoner do j, and stores what it returns in value. ctx must have a deadline.
-func (q *Queue) do(ctx context.Context, j job, value any) error {
+// onProgress can be nil.
+func (q *Queue) do(ctx context.Context, laneName string, j job, onProgress func(text, toolCall string), value any) error {
+	l := q.lanes[laneName]
 	select {
-	case q.turn <- struct{}{}:
-		defer func() { <-q.turn }()
+	case l.turn <- struct{}{}:
+		defer func() { <-l.turn }()
 	case <-ctx.Done():
 		return fmt.Errorf("waiting for the job before: %w", ctx.Err())
 	}
-	start := time.Now()
-	if err := q.sandbox.Resume(ctx); err != nil {
+	if err := q.resume(ctx); err != nil {
 		return fmt.Errorf("resuming the reasoner: %w", err)
 	}
-	q.log.Info().Dur("took_ms", time.Since(start)).Msg("reasoner resumed")
-	defer q.suspendLater()
+	defer func() { q.release(errors.Is(ctx.Err(), context.DeadlineExceeded)) }() // then it may hang
 
 	j.ID, j.Trace, j.Usage = time.Now().UnixNano(), propagation.MapCarrier{}, q.usage.Today()
 	j.Deadline, _ = ctx.Deadline()
 	propagation.TraceContext{}.Inject(ctx, j.Trace)
-	results := make(chan result, 1)
-	q.mu.Lock()
-	q.job, q.results = &j, results
-	close(q.added)
-	q.mu.Unlock()
-	defer func() {
-		q.mu.Lock()
-		q.job, q.added = nil, make(chan struct{})
-		q.mu.Unlock()
-	}()
+	updates, results := make(chan progress), make(chan result, 1)
+	l.mu.Lock()
+	l.job, l.progress, l.results, l.gone = &j, updates, results, ctx.Done()
+	close(l.added)
+	l.mu.Unlock()
+	defer l.remove(j.ID)
 
-	select {
-	case r := <-results:
-		q.usage.Add(j.Usage, r.Usage)
-		if r.Error != "" {
-			return errors.New(r.Error)
+	for {
+		select {
+		case p := <-updates:
+			if onProgress != nil {
+				onProgress(p.Text, p.ToolCall)
+			}
+		case r := <-results:
+			if r.Error != "" {
+				return errors.New(r.Error)
+			}
+			return json.Unmarshal(r.Value, value)
+		case <-ctx.Done():
+			return fmt.Errorf("no result from the reasoner: %w", ctx.Err())
 		}
-		return json.Unmarshal(r.Value, value)
-	case <-ctx.Done():
-		q.suspend() // it may hang, and starts again with the next job
-		return fmt.Errorf("no result from the reasoner: %w", ctx.Err())
 	}
 }
 
-// Handler answers the reasoner.
-func (q *Queue) Handler() http.Handler {
+// remove takes back the job with id, if it is still there. It reports whether it was.
+func (l *lane) remove(id int64) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.job == nil || l.job.ID != id {
+		return false
+	}
+	l.job, l.added = nil, make(chan struct{})
+	return true
+}
+
+// Handler answers the reasoner. tools serves what the watcher knows, over MCP.
+func (q *Queue) Handler(tools http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+nextPath, func(w http.ResponseWriter, req *http.Request) {
+	mux.Handle(ToolsPath, tools)
+	mux.HandleFunc("GET "+nextPath+"{lane}", q.inLane(func(l *lane, w http.ResponseWriter, req *http.Request) {
 		// A job stays until its result is there, so a reasoner that lost it gets it again.
-		q.mu.Lock()
-		added := q.added
-		q.mu.Unlock()
+		l.mu.Lock()
+		added := l.added
+		l.mu.Unlock()
 		select {
 		case <-added:
 		case <-time.After(pollTime):
 		case <-req.Context().Done():
 		}
-		q.mu.Lock()
-		j := q.job
-		q.mu.Unlock()
+		l.mu.Lock()
+		j := l.job
+		l.mu.Unlock()
 		if j == nil {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -121,24 +165,39 @@ func (q *Queue) Handler() http.Handler {
 		if err := json.NewEncoder(w).Encode(j); err != nil {
 			q.log.Warn().Err(err).Msg("cannot send the job")
 		}
-	})
-	mux.HandleFunc("POST "+resultPath, func(w http.ResponseWriter, req *http.Request) {
+	}))
+	mux.HandleFunc("POST "+progressPath+"{lane}", q.inLane(func(l *lane, w http.ResponseWriter, req *http.Request) {
+		var p progress
+		if !read(w, req, &p) {
+			return
+		}
+		l.mu.Lock()
+		current, updates, gone := l.job != nil && l.job.ID == p.ID, l.progress, l.gone
+		l.mu.Unlock()
+		if current {
+			select {
+			case updates <- p:
+				return
+			case <-gone:
+			}
+		}
+		http.Error(w, "nobody waits for this job any more", http.StatusGone)
+	}))
+	mux.HandleFunc("POST "+resultPath+"{lane}", q.inLane(func(l *lane, w http.ResponseWriter, req *http.Request) {
 		var r result
-		if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxResult)).Decode(&r); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !read(w, req, &r) {
 			return
 		}
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		if q.job == nil || q.job.ID != r.ID {
-			http.Error(w, "nobody waits for this result any more", http.StatusGone)
+		q.usage.Add(r.Before, r.After) // it was paid for, even if nobody waits any more
+		l.mu.Lock()
+		results := l.results
+		l.mu.Unlock()
+		if !l.remove(r.ID) {
+			http.Error(w, "nobody waits for this job any more", http.StatusGone)
 			return
 		}
-		select {
-		case q.results <- r:
-		default: // the reasoner sent it twice
-		}
-	})
+		results <- r // has room for one
+	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(req.Header.Get("Authorization")), []byte("Bearer "+q.token)) != 1 {
 			http.Error(w, "wrong token", http.StatusUnauthorized)
@@ -148,29 +207,81 @@ func (q *Queue) Handler() http.Handler {
 	})
 }
 
+func (q *Queue) inLane(next func(*lane, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		l := q.lanes[req.PathValue("lane")]
+		if l == nil {
+			http.NotFound(w, req)
+			return
+		}
+		next(l, w, req)
+	}
+}
+
+// read reports whether req had a valid body. If not, it has answered.
+func read(w http.ResponseWriter, req *http.Request, into any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxResult)).Decode(into)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	}
+	return err == nil
+}
+
 // Run suspends the sandbox once it is idle, and when ctx is done.
 func (q *Queue) Run(ctx context.Context) {
-	q.turn <- struct{}{}
+	q.changing <- struct{}{}
 	q.suspendLater() // it may still run from before a restart
-	<-q.turn
+	<-q.changing
 	<-ctx.Done()
-	q.turn <- struct{}{} // the job ends with ctx too
+	for _, l := range q.lanes {
+		l.turn <- struct{}{} // the jobs end with ctx too
+	}
+	q.changing <- struct{}{}
 	q.suspend()
 }
 
-// suspendLater must be called in turn.
+// resume wakes the reasoner for a job. If it succeeds, release must follow.
+func (q *Queue) resume(ctx context.Context) error {
+	select {
+	case q.changing <- struct{}{}:
+		defer func() { <-q.changing }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	start := time.Now()
+	if err := q.sandbox.Resume(ctx); err != nil {
+		return err
+	}
+	q.active++
+	q.log.Info().Dur("took_ms", time.Since(start)).Msg("reasoner resumed")
+	return nil
+}
+
+// release says that a job is over. now suspends the reasoner at once, unless it has another job.
+func (q *Queue) release(now bool) {
+	q.changing <- struct{}{}
+	defer func() { <-q.changing }()
+	q.active--
+	if now && q.active == 0 {
+		q.suspend()
+		return
+	}
+	q.suspendLater()
+}
+
+// suspendLater must be called while changing.
 func (q *Queue) suspendLater() {
 	q.lastUsed = time.Now()
 	time.AfterFunc(q.idle, func() {
-		q.turn <- struct{}{}
-		defer func() { <-q.turn }()
-		if time.Since(q.lastUsed) >= q.idle { // else the job after this one calls it
+		q.changing <- struct{}{}
+		defer func() { <-q.changing }()
+		if q.active == 0 && time.Since(q.lastUsed) >= q.idle { // else the job after this one calls it
 			q.suspend()
 		}
 	})
 }
 
-// suspend must be called in turn.
+// suspend must be called while changing.
 func (q *Queue) suspend() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

@@ -45,8 +45,8 @@ type config struct {
 // Modes, which say what this process does.
 const (
 	modeFull     = "full"
-	modeWatcher  = "watcher"  // leaves investigations and reflections to a reasoner
-	modeReasoner = "reasoner" // does those for a watcher, in an AX task
+	modeWatcher  = "watcher"  // leaves all reasoning to a reasoner
+	modeReasoner = "reasoner" // does it for a watcher, in an AX task
 )
 
 // loadConfig reads the settings from args, and from env vars for what args leave out.
@@ -73,7 +73,7 @@ func loadConfig(flags *flag.FlagSet, args []string) (config, error) {
 }
 
 func (c *config) addFlags(flags *flag.FlagSet) {
-	flags.StringVar(&c.mode, "mode", modeFull, "full does everything in this process; watcher leaves investigations and reflections to the reasoner in --ax-task; reasoner does them for the watcher at --watcher-url")
+	flags.StringVar(&c.mode, "mode", modeFull, "full does everything in this process; watcher leaves investigations, reflections and the chat to the reasoner in --ax-task, and has no voice; reasoner does them for the watcher at --watcher-url")
 	flags.StringVar(&c.axTask, "ax-task", "", "AX `task`, as atespace/name, that runs the reasoner for --mode=watcher; it is resumed when there is work")
 	flags.StringVar(&c.watcherURL, "watcher-url", "", "`URL` of the watcher, for --mode=reasoner")
 	flags.StringVar(&c.axServer, "ax-server", "ax-server.ax-system:8080", "`address` of the API of AX, for --ax-task")

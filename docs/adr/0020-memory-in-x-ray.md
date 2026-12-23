@@ -18,7 +18,7 @@ Only facts go into x-ray:
 - **A picture of the map:** `make map` in the platform saves it as a map that x-ray can draw and follow. The agent only reads it.
 - **What a person says:** `make remember`. Only a person deletes an entry, with `make forget`.
 
-An investigation starts with the facts about its workload, why its containers stopped, up to five earlier issues, and the latest issue of the last day of each service that it calls. The live map says where to look, the memory what happened there. The model needs no calls to fetch these. The model can also search with `recall` and `search_graph`. It gets no tool that writes ([ADR 8](0008-read-only-mcp-tools.md)).
+An investigation starts with the facts about its workload, why its containers stopped, up to five earlier issues, and the latest issue of the last day of each service that it calls. The live map says where to look, the memory what happened there. The model needs no calls to fetch these. If the reasoner runs in a sandbox ([ADR 11](0011-lab-4-in-cluster-and-ax.md)), the watcher sends them along with the job, and stays the only one that saves. The model can also search with `recall` and `search_graph`. It gets no tool that writes ([ADR 8](0008-read-only-mcp-tools.md)).
 
 We run x-ray's tenant memory server, where each agent has its own memory and token. `make xray` creates both with two calls to x-ray's admin tools. x-ray is optional: `--xray-mcp-url`, with the token in `XRAY_TOKEN`. While it is down, the agent works without it.
 

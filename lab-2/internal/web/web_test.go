@@ -36,6 +36,10 @@ func TestIssueNamesItsService(t *testing.T) {
 	expect(t, request("GET", "/api/issues", ""), 200, `"On":{"Cluster":"a","Namespace":"default","Name":"web"}`)
 }
 
+func TestPageLearnsThatThereIsNoVoice(t *testing.T) {
+	expect(t, request("GET", "/api/issues", ""), 200, `"Voice":false`)
+}
+
 func TestChatReturnsAnswer(t *testing.T) {
 	expect(t, request("POST", "/api/chat", question), 200, "answer to why?")
 }
@@ -124,7 +128,12 @@ func TestOtherSitesCannotTalk(t *testing.T) {
 	for name, value := range map[string]string{"Origin": "https://evil.example", "Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="} {
 		req.Header.Set(name, value)
 	}
-	expect(t, req, 403, "")
+	w := httptest.NewRecorder()
+	talk := func(context.Context, *store.Record, []string, int, <-chan []byte, func(voice.Part)) error { return nil }
+	Handler(store.New(time.Hour), &usage.Counter{}, nil, nil, talk, zerolog.Nop()).ServeHTTP(w, req)
+	if w.Code != 403 {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
 }
 
 // dial connects to an agent that repeats what it hears.

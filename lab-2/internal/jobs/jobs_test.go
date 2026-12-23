@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"sync"
@@ -94,7 +95,7 @@ func TestWatcherCountsRequestsOfReasoner(t *testing.T) {
 
 func TestWrongTokenGetsNoJob(t *testing.T) {
 	w := httptest.NewRecorder()
-	NewQueue("secret", nil, nil, 0, zerolog.Nop()).Handler().ServeHTTP(w, httptest.NewRequest("GET", nextPath, nil))
+	NewQueue("secret", nil, nil, 0, zerolog.Nop()).Handler(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest("GET", nextPath+chat, nil))
 	if w.Code != 401 {
 		t.Errorf("got status %d", w.Code)
 	}
@@ -118,7 +119,7 @@ func TestSandboxIsSuspendedWhenIdle(t *testing.T) {
 		use(q)
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if got := s.list(); !slices.Equal(got, []string{"suspend"}) {
+		if got := s.list(); !slices.Equal(got, []string{"resume", "suspend"}) {
 			t.Errorf("got %v", got)
 		}
 	})
@@ -135,7 +136,7 @@ func TestSandboxIsNotSuspendedSoonAfterLastJob(t *testing.T) {
 		synctest.Wait()
 		got := s.list()
 		time.Sleep(time.Minute) // let the timers end
-		if len(got) > 0 {
+		if slices.Contains(got, "suspend") {
 			t.Errorf("got %v", got)
 		}
 	})
@@ -155,17 +156,129 @@ func TestSilentSandboxIsSuspended(t *testing.T) {
 	})
 }
 
+func TestSandboxIsNotSuspendedDuringOtherJob(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &sandbox{}
+		q := NewQueue("", nil, s, time.Minute, zerolog.Nop())
+		_ = q.resume(t.Context()) // a long job
+		use(q)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if got := s.list(); slices.Contains(got, "suspend") {
+			t.Errorf("got %v", got)
+		}
+	})
+}
+
+func TestChatIsAnswered(t *testing.T) {
+	q := start(t, &sandbox{}, Worker{Answer: func(_ context.Context, clusters []string, rec *store.Record, messages []string, _ func(string, string)) (store.Finding, error) {
+		return store.Finding{Text: clusters[0] + " " + rec.Resource.Name + " " + messages[0]}, nil
+	}})
+	q.Clusters = []string{"lab"}
+	if f, err := q.Answer(deadline(t), &record, []string{"why?"}, nil); err != nil || f.Text != "lab cart-1 why?" {
+		t.Errorf("got %+v, %v", f, err)
+	}
+}
+
+func TestChatShowsUnfinishedAnswer(t *testing.T) {
+	q := start(t, &sandbox{}, Worker{Answer: func(_ context.Context, _ []string, _ *store.Record, _ []string, progress func(string, string)) (store.Finding, error) {
+		progress("", "pods_get")
+		progress("half", "")
+		return store.Finding{}, nil
+	}})
+	var got []string
+	if _, err := q.Answer(deadline(t), nil, []string{"why?"}, func(text, toolCall string) { got = append(got, text+toolCall) }); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []string{"pods_get", "half"}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestChatDoesNotWaitForInvestigation(t *testing.T) {
+	investigating, answered := make(chan struct{}), make(chan struct{})
+	q := start(t, &sandbox{}, Worker{
+		Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
+			close(investigating)
+			select {
+			case <-answered:
+			case <-ctx.Done():
+			}
+			return store.Finding{}, ctx.Err()
+		},
+		Answer: func(context.Context, []string, *store.Record, []string, func(string, string)) (store.Finding, error) {
+			return store.Finding{}, nil
+		},
+	})
+	done := make(chan error)
+	go func() {
+		_, err := q.Investigate(deadline(t), record)
+		done <- err
+	}()
+	<-investigating
+	if _, err := q.Answer(deadline(t), nil, []string{"why?"}, nil); err != nil {
+		t.Error(err)
+	}
+	close(answered)
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}
+
+func TestReasonerStopsWhenUserLeaves(t *testing.T) {
+	ctx, leave := context.WithCancel(deadline(t))
+	stopped := make(chan struct{})
+	q := start(t, &sandbox{}, Worker{Answer: func(ctx context.Context, _ []string, _ *store.Record, _ []string, progress func(string, string)) (store.Finding, error) {
+		defer close(stopped)
+		for ctx.Err() == nil {
+			progress("more", "")
+		}
+		return store.Finding{}, ctx.Err()
+	}})
+	_, _ = q.Answer(ctx, nil, []string{"why?"}, func(string, string) { leave() })
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Error("it goes on")
+	}
+}
+
+func TestRequestsOfParallelJobsCountOnce(t *testing.T) {
+	counter := &usage.Counter{}
+	r := &reported{counter: counter}
+	watcher := &usage.Counter{}
+	r.begin(watcher.Today())
+	_ = counter.Request(t.Context(), "model")
+	r.begin(watcher.Today())
+	_ = counter.Request(t.Context(), "model")
+	watcher.Add(r.end())
+	watcher.Add(r.end())
+	if n := watcher.Today()["model"].Requests; n != 2 {
+		t.Errorf("counted %d requests", n)
+	}
+}
+
+func TestReasonerReachesToolsOfWatcher(t *testing.T) {
+	req := httptest.NewRequest("POST", ToolsPath, nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	w := httptest.NewRecorder()
+	tools := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	NewQueue("secret", nil, nil, 0, zerolog.Nop()).Handler(tools).ServeHTTP(w, req)
+	if w.Code != http.StatusTeapot {
+		t.Errorf("got status %d", w.Code)
+	}
+}
+
 func TestTaskNeedsAtespace(t *testing.T) {
 	if _, err := NewAXTask("localhost:1", "agent"); err == nil {
 		t.Error("got no error")
 	}
 }
 
-// use does what a job does at its end.
+// use does what a job does with the sandbox.
 func use(q *Queue) {
-	q.turn <- struct{}{}
-	q.suspendLater()
-	<-q.turn
+	_ = q.resume(context.Background())
+	q.release(false)
 }
 
 type sandbox struct {
@@ -193,7 +306,7 @@ func (s *sandbox) Suspend(context.Context) error { return s.add("suspend") }
 func start(t *testing.T, s Sandbox, w Worker) *Queue {
 	t.Helper()
 	q := NewQueue("secret", &usage.Counter{}, s, time.Hour, zerolog.Nop())
-	server := httptest.NewServer(q.Handler())
+	server := httptest.NewServer(q.Handler(http.NotFoundHandler()))
 	t.Cleanup(server.Close)
 	w.WatcherURL, w.Token, w.Log = server.URL, "secret", zerolog.Nop()
 	ctx, stop := context.WithCancel(t.Context())

@@ -45,11 +45,11 @@
   <title id="t">The pipeline with memory</title>
   <desc id="d">A Warning event goes to the decision model. If it needs attention, our code looks up the affected object in Kubernetes and saves the facts in x-ray. When the issue is investigated, our code looks the object up again, reads earlier issues from x-ray, and gives both to the model. The finding is shown on the web page and is not saved in x-ray.</desc>
   <defs><marker id="head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z"/></marker></defs>
-  <text x="170" y="22">pipeline of lab 2</text><text x="580" y="22">added: our code, no model</text><text x="895" y="22">outside the agent</text>
+  <text x="170" y="22">pipeline of lab 2</text><text x="580" y="22">added: code in the watcher, no model</text><text x="895" y="22">outside the agent</text>
   <g><rect x="20" y="40" width="300" height="66"/><text class="name" x="170" y="68">Watcher</text><text x="170" y="89">Warning events are the only trigger</text></g>
   <g><rect x="20" y="160" width="300" height="66"/><text class="name" x="170" y="188">Decision</text><text x="170" y="209">a model: does it need attention?</text></g>
   <g><rect x="20" y="375" width="300" height="66"/><text class="name" x="170" y="403">Investigation queue</text><text x="170" y="424">high at once, the rest after reflection</text></g>
-  <g><rect x="20" y="530" width="300" height="66"/><text class="name" x="170" y="558">Investigation</text><text x="170" y="579">a model finds the root cause</text></g>
+  <g><rect x="20" y="530" width="300" height="66"/><text class="name" x="170" y="558">Investigation</text><text x="170" y="579">the reasoner finds the root cause</text></g>
   <g><rect x="20" y="640" width="300" height="66"/><text class="name" x="170" y="668">Finding</text><text x="170" y="689">on the web page, never in the memory</text></g>
   <g class="new"><rect x="450" y="150" width="260" height="110"/><text class="name" x="580" y="190">Save the facts</text><text x="580" y="211">when the issue starts, changes</text><text x="580" y="231">or goes quiet</text></g>
   <g class="new"><rect x="450" y="353" width="260" height="110"/><text class="name" x="580" y="403">Add the context</text><text x="580" y="424">the live map says for which services</text></g>
@@ -67,7 +67,7 @@
   <path d="M580 463 V563 H322"/><text class="start" x="340" y="554">warnings + facts + earlier issues</text>
   <path d="M170 596 V638"/>
 </svg>
-<figcaption><span class="key"></span> new in lab 4. Saving runs beside the investigation, which never waits for it.</figcaption>
+<figcaption><span class="key"></span> new in lab 4. Saving runs beside the investigation, which never waits for it. All but the investigation is in the watcher, also if the agent is <a href="README.md#3-the-reasoner-as-an-ax-task-that-sleeps">split</a>.</figcaption>
 </figure>
 
 <h2>What is saved</h2>
@@ -102,10 +102,20 @@ Earlier
 <p><b>And for its neighbours:</b> the relations of the service over time, how many problems it had, and the latest issue of the last day of each service that it calls. If <code>checkout</code> fails because <code>payment</code> was killed, the model is told so at the start.</p>
 <p>If this is not enough, the model can search x-ray itself (<code>recall</code>, <code>search_graph</code>) and use the Kubernetes, GitHub and Tempo tools as before. It cannot write to x-ray.</p>
 
+<h2>Who uses the memory</h2>
+<p>The agent has two parts, which run in one pod or apart. If they are apart, the reasoner sleeps in a sandbox and starts from nothing each time, so everything it should know comes with the job.</p>
+<div class="wide"><table>
+<tr><th>Part</th><th>Saves</th><th>Reads</th></tr>
+<tr><td><b>Watcher</b>, always on</td><td>All facts</td><td>What fits the problem, before each investigation</td></tr>
+<tr><td><b>Reasoner</b>, awake only for work</td><td>Nothing</td><td>What the watcher sends along. It can search for more</td></tr>
+<tr><td><b>Chat</b>, in the reasoner</td><td>Nothing</td><td>The issues that the watcher knows. It can search for more</td></tr>
+</table></div>
+
 <h2>What we saw</h2>
 <div class="wide"><table>
 <tr><th>Test</th><th>Given to the model</th><th>Result</th></tr>
 <tr><td><code>email</code> with a wrong image</td><td>2 facts, 3 earlier issues</td><td>Right cause, and the right image to go back to. No Kubernetes calls, 2 to GitHub.</td></tr>
+<tr><td><code>checkout</code> with a wrong image, reasoner asleep in AX</td><td>4 facts, 1 earlier issue, 2 of neighbours</td><td>Right cause, and the right image to go back to, after 3 calls. The reasoner was awake after 2.7 s, and the finding there 6 s later.</td></tr>
 <tr><td>A Job that fails</td><td>2 facts</td><td>Right cause after 3 calls. The facts only repeated the event, as the exit code is in the pod of the Job.</td></tr>
 <tr><td><code>cart</code> not ready, before the lookup was added</td><td>1 earlier issue, no facts</td><td>Wrong cause after 6 calls. Knowing that it happened before was not enough.</td></tr>
 </table></div>

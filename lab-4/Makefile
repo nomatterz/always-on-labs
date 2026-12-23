@@ -17,12 +17,12 @@ deploy: ## Deploy the agent of lab 2 as a pod, with its memory in x-ray
 	$(KUBECTL) -n triage patch deployment triage-agent --patch-file agent-xray.yaml
 	$(KUBECTL) -n triage rollout status deployment/triage-agent --timeout 5m
 
-watcher: deploy ## Let the pod only watch, and investigate in an AX task that sleeps until needed
+watcher: deploy ## Let the pod only watch, and investigate and chat in an AX task that sleeps until needed
 	$(MAKE) -C ../platform registry
 	@CLUSTER=$(CLUSTER) sh task.sh
 
 full: ## Do everything in the pod again
-	$(KUBECTL) -n triage set env deployment/triage-agent MODE=full AX_TASK-
+	$(KUBECTL) -n triage set env deployment/triage-agent MODE=full AX_TASK- GITHUB_TOKEN-
 	$(KUBECTL) -n triage rollout status deployment/triage-agent --timeout 5m
 
 # Calls a memory tool of x-ray as the agent.

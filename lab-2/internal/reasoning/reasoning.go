@@ -50,6 +50,8 @@ type Config struct {
 	// For the chat, which is about all clusters.
 	Clusters []string
 	AgentMCP *mcp.Server // what the agent itself knows; can be nil
+	// The same in another process, with a token; can be empty.
+	AgentMCPURL, AgentMCPToken string
 
 	VoiceModel       string // a Gemini Live model; without it or its key there is no voice
 	VoiceAPIKey      string
@@ -118,6 +120,12 @@ func New(ctx context.Context, c Config) (*Reasoner, error) {
 	}
 	if c.AgentMCP != nil {
 		r.agentTools, err = mcptoolset.New(mcptoolset.Config{Transport: inProcess{c.AgentMCP}, ToolNamePrefix: agentPrefix})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if c.AgentMCPURL != "" {
+		r.agentTools, err = mcptoolset.New(mcptoolset.Config{Endpoint: c.AgentMCPURL, Auth: auth.StaticToken(c.AgentMCPToken), ToolNamePrefix: agentPrefix})
 		if err != nil {
 			return nil, err
 		}
@@ -214,6 +222,12 @@ The tools are read-only. Those that start with agent_ return what the agent alre
 Warnings and causes are from the past. Look at the current state before you say that something is failing. If a resource is not found any more, say first that it was deleted or replaced, and whether what replaced it works.
 ` + toolRules + `You cannot change anything in the cluster; if asked to, explain how the engineer can.
 Answer in Markdown, at most 150 words: short paragraphs, lists where they help, names and commands as code, no tables. Start with the answer.`
+
+// For returns a Reasoner whose chat is about clusters.
+func (r Reasoner) For(clusters []string) *Reasoner {
+	r.clusters = clusters
+	return &r
+}
 
 // Answer replies to the last message of a chat. The messages alternate between the
 // user and the model. rec is what the user is looking at, or nil. progress gets the

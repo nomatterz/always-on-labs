@@ -1,5 +1,5 @@
 #!/bin/sh
-# Splits the agent: the pod watches, and an AX task of the same image investigates.
+# Splits the agent: the pod watches, and an AX task of the same image does the reasoning.
 # Needs GEMINI_API_KEY and GITHUB_TOKEN in the environment.
 set -eu
 context=kind-${CLUSTER:-lab}

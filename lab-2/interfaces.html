@@ -39,7 +39,8 @@
 <tr><td>Which services call each other?</td><td>service map</td><td>Beyla, through VictoriaMetrics</td><td>function type <code>servicemap.Source</code></td></tr>
 </table></div>
 
-<p style="margin-top: 16px">The reasoner is the only part that uses the agent framework, ADK. To use another framework, replace the three answers of the reasoner.</p>
+<p style="margin-top: 16px">The reasoner is the only part that uses the agent framework, ADK. To use another framework, replace the four answers of the reasoner.</p>
+<p>All of these but speech can also go to a reasoner in another process, as in <a href="../lab-4/README.md#3-the-reasoner-as-an-ax-task-that-sleeps">lab 4</a>. The package <code>jobs</code> then answers them: it wakes the reasoner through its interface <code>jobs.Sandbox</code> (an AX task), and hands over the question and the answer. The reasoner reads what the watcher knows from the same MCP server as other agents.</p>
 
 <h2>Not behind an interface</h2>
 <p>The store, which holds all records in memory, is used directly by the decision, review and investigation steps, the web page and the MCP server. It will need an interface only if a second kind of storage is added.</p>
@@ -49,6 +50,7 @@
 <tr><th>Address</th><th>For</th></tr>
 <tr><td><code>/</code></td><td>the page, with its data at <code>/api/issues</code> and the chat at <code>/api/chat</code> and voice at <code>/api/voice</code> (WebSocket)</td></tr>
 <tr><td><code>/mcp</code></td><td>other agents: read-only tools for issues, events, health, usage, services and dependencies</td></tr>
+<tr><td><code>/jobs/</code></td><td>the reasoner in another process, with a shared secret: its jobs, and at <code>/jobs/mcp</code> the tools of <code>/mcp</code>; only in the mode <code>watcher</code></td></tr>
 <tr><td><code>/healthz</code>, <code>/readyz</code></td><td>Kubernetes probes</td></tr>
 </table></div>
 </main>

@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
 	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/nomatterz/always-on-labs/lab-2/internal/pipeline"
+	"github.com/nomatterz/always-on-labs/lab-2/internal/store"
 	"github.com/nomatterz/always-on-labs/lab-2/internal/usage"
 )
 
@@ -22,16 +25,30 @@ type Worker struct {
 	WatcherURL, Token string
 	Investigate       pipeline.InvestigateFunc
 	Reflect           pipeline.ReflectFunc
+	Answer            func(ctx context.Context, clusters []string, rec *store.Record, messages []string, progress func(text, toolCall string)) (store.Finding, error)
 	Usage             *usage.Counter
 	Log               zerolog.Logger
 }
 
+// errGone is returned if the watcher does not wait for a job any more.
+var errGone = errors.New("the watcher does not wait for this job any more")
+
 // Run does the jobs of the watcher until ctx is done.
 func (w Worker) Run(ctx context.Context) {
-	log := w.Log.With().Str("component", "jobs").Logger()
+	w.Log = w.Log.With().Str("component", "jobs").Logger()
+	reported := &reported{counter: w.Usage}
+	var lanes sync.WaitGroup
+	for _, lane := range []string{background, chat} {
+		lanes.Go(func() { w.runLane(ctx, lane, reported) })
+	}
+	lanes.Wait()
+}
+
+func (w Worker) runLane(ctx context.Context, lane string, reported *reported) {
+	log := w.Log.With().Str("lane", lane).Logger()
 	for ctx.Err() == nil {
 		var j job
-		found, err := w.call(ctx, http.MethodGet, nextPath, nil, &j)
+		found, err := w.call(ctx, http.MethodGet, nextPath+lane, nil, &j)
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Warn().Err(err).Msg("cannot get a job")
@@ -43,10 +60,12 @@ func (w Worker) Run(ctx context.Context) {
 			continue
 		}
 		start := time.Now()
+		reported.begin(j.Usage)
 		r := w.do(ctx, j)
-		log.Info().Bool("investigation", j.Record != nil).Str("error", r.Error).Dur("took_ms", time.Since(start)).Msg("job done")
+		r.Before, r.After = reported.end()
+		log.Info().Str("error", r.Error).Dur("took_ms", time.Since(start)).Msg("job done")
 		for range 3 { // it was paid for
-			if _, err = w.call(ctx, http.MethodPost, resultPath, r, nil); err == nil || ctx.Err() != nil {
+			if _, err = w.call(ctx, http.MethodPost, resultPath+lane, r, nil); err == nil || errors.Is(err, errGone) || ctx.Err() != nil {
 				break
 			}
 			log.Warn().Err(err).Msg("cannot send the result")
@@ -58,16 +77,24 @@ func (w Worker) Run(ctx context.Context) {
 func (w Worker) do(ctx context.Context, j job) result {
 	ctx, cancel := context.WithDeadline(propagation.TraceContext{}.Extract(ctx, j.Trace), j.Deadline)
 	defer cancel()
-	w.Usage.Set(j.Usage)
-	var value any
-	var err error
 	if j.Record != nil {
 		j.Record.Facts, j.Record.Earlier, j.Record.Dependencies = j.Facts, j.Earlier, j.Dependencies
+	}
+	var value any
+	var err error
+	switch {
+	case len(j.Chat) > 0:
+		value, err = w.Answer(ctx, j.Clusters, j.Record, j.Chat, func(text, toolCall string) {
+			if _, err := w.call(ctx, http.MethodPost, progressPath+chat, progress{ID: j.ID, Text: text, ToolCall: toolCall}, nil); errors.Is(err, errGone) {
+				cancel() // the user left
+			}
+		})
+	case j.Record != nil:
 		value, err = w.Investigate(ctx, *j.Record)
-	} else {
+	default:
 		value, err = w.Reflect(ctx, j.Issues, j.Notes)
 	}
-	r := result{ID: j.ID, Usage: w.Usage.Today()}
+	r := result{ID: j.ID}
 	if err == nil {
 		r.Value, err = json.Marshal(value)
 	}
@@ -75,6 +102,34 @@ func (w Worker) do(ctx context.Context, j job) result {
 		r.Error = err.Error()
 	}
 	return r
+}
+
+// reported makes sure that each request to a model is reported to the watcher once, also
+// if two jobs run at the same time.
+type reported struct {
+	counter *usage.Counter
+
+	mu     sync.Mutex
+	active int
+	last   map[string]usage.Model // what the watcher knows
+}
+
+func (r *reported) begin(today map[string]usage.Model) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.active == 0 { // else the other job has requests that the watcher does not know yet
+		r.counter.Set(today)
+		r.last = r.counter.Today()
+	}
+	r.active++
+}
+
+func (r *reported) end() (before, after map[string]usage.Model) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.active--
+	before, r.last = r.last, r.counter.Today()
+	return before, r.last
 }
 
 // call reports whether the watcher sent something back into out.
@@ -97,6 +152,9 @@ func (w Worker) call(ctx context.Context, method, path string, in, out any) (boo
 		return false, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusGone {
+		return false, errGone
+	}
 	if resp.StatusCode >= 300 {
 		text, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
 		return false, fmt.Errorf("the watcher answered %s: %s", resp.Status, bytes.TrimSpace(text))

@@ -37,8 +37,8 @@ var (
 // Group returns res with a name that all copies of the same pod share, and all runs
 // of the same CronJob. Other kinds are a group of their own.
 //
-// shortcut: guessed from the name, as the agent only reads events; use owner
-// references once it may read pods.
+// shortcut: guessed from the name, which works for pods that are gone too; look up the
+// owner references if names are ever guessed wrong.
 func (res Resource) Group() Resource {
 	switch res.Kind {
 	case "Pod":

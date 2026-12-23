@@ -9,7 +9,7 @@ One agent should cover several clusters, and the same code must run on a laptop 
 
 ## Decision
 
-The agent reads a supplied kubeconfig and runs one watcher per context: all contexts, or a list passed by flag.
+A kubeconfig is what every Kubernetes tool already uses, so there is no format of our own. The agent reads a supplied one and runs one watcher per context: all contexts, or a list passed by flag.
 
 Every event, issue and finding is tagged with its cluster. In-cluster, the kubeconfig is mounted from a ConfigMap, because it holds no credentials: it points to the token of the pod itself. A kubeconfig that holds tokens, such as those of other clusters, must be mounted from a Secret instead.
 

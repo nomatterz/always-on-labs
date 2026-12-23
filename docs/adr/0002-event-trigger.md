@@ -9,7 +9,7 @@ The agent must react to cluster problems continuously, without polling or being 
 
 ## Decision
 
-A controller uses client-go informers on `events.k8s.io/v1` Events.
+A controller uses client-go informers on `events.k8s.io/v1` Events. An informer keeps one connection open and gets each event at once, and reconnects by itself.
 
 - Normal events are skipped, Warnings are kept.
 - Repeats for the same resource are not dropped: they are counted on one record, which also keeps the last-seen time.

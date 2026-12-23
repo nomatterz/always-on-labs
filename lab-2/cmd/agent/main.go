@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -93,7 +94,7 @@ func newDecisionModel(ctx context.Context, c config) (decision.Model, error) {
 
 // run runs all parts of this process until ctx is done or one of them fails.
 func run(ctx context.Context, c config, log zerolog.Logger) error {
-	if c.reasoning.GitHubToken == "" {
+	if c.reasoning.GitHubToken == "" && c.mode != modeWatcher {
 		log.Warn().Str("component", "agent").Msg("GITHUB_TOKEN is not set, there are no GitHub tools")
 	}
 	if c.mode == modeReasoner {
@@ -104,13 +105,17 @@ func run(ctx context.Context, c config, log zerolog.Logger) error {
 
 // runReasoner does the jobs of the watcher at --watcher-url.
 func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
+	c.reasoning.AgentMCPURL, c.reasoning.AgentMCPToken = strings.TrimSuffix(c.watcherURL, "/")+jobs.ToolsPath, c.jobsToken
 	reasoner, err := reasoning.New(ctx, c.reasoning)
 	if err != nil {
 		return err
 	}
+	answer := func(ctx context.Context, clusters []string, rec *store.Record, messages []string, progress func(text, toolCall string)) (store.Finding, error) {
+		return reasoner.For(clusters).Answer(ctx, rec, messages, progress)
+	}
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Investigate: reasoner.Investigate, Reflect: reasoner.Reflect,
+		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Investigate: reasoner.Investigate, Reflect: reasoner.Reflect, Answer: answer,
 			Usage: c.reasoning.Usage, Log: log}.Run(ctx)
 		return nil
 	})
@@ -122,8 +127,7 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 	return g.Wait()
 }
 
-// runWatcher runs everything, but leaves investigations and reflections to an AX task
-// in modeWatcher.
+// runWatcher runs everything, but leaves all reasoning to an AX task in modeWatcher.
 func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	clients, err := newClients(c.kubeconfig, c.contexts, log)
 	if err != nil {
@@ -141,32 +145,40 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	records.Rules = decision.Rules{CriticalNamespaces: splitList(c.criticalNamespaces), FailingPods: c.blastRadius}
 	records.Map, records.MaxInvestigations, records.ReflectionInterval = serviceMap, c.maxInvestigations, c.reflectionInterval
 
-	llm := c.reasoning
-	llm.AgentMCP = mcpserver.New(records, llm.Usage, serviceMap)
-	llm.Clusters = slices.Sorted(maps.Keys(clients))
-	reasoner, err := reasoning.New(ctx, llm)
-	if err != nil {
-		return err
-	}
+	known := mcpserver.New(records, c.reasoning.Usage, serviceMap)
+	clusters := slices.Sorted(maps.Keys(clients))
 	g, ctx := errgroup.WithContext(ctx)
 
 	mux := http.NewServeMux()
-	investigate, reflect := pipeline.InvestigateFunc(reasoner.Investigate), pipeline.ReflectFunc(reasoner.Reflect)
+	var investigate pipeline.InvestigateFunc
+	var reflect pipeline.ReflectFunc
+	var answer web.AnswerFunc
+	var talk web.TalkFunc
 	if c.mode == modeWatcher {
 		task, err := jobs.NewAXTask(c.axServer, c.axTask)
 		if err != nil {
 			return fmt.Errorf("invalid --ax-server or --ax-task: %w", err)
 		}
-		queue := jobs.NewQueue(c.jobsToken, llm.Usage, task, c.axIdle, log)
-		investigate, reflect = queue.Investigate, queue.Reflect
-		mux.Handle("/jobs/", queue.Handler())
+		queue := jobs.NewQueue(c.jobsToken, c.reasoning.Usage, task, c.axIdle, log)
+		queue.Clusters = clusters
+		// No voice: the gateway of AX refuses the WebSocket that it needs.
+		investigate, reflect, answer = queue.Investigate, queue.Reflect, queue.Answer
+		mux.Handle("/jobs/", queue.Handler(mcpserver.Handler(known)))
 		g.Go(func() error {
 			queue.Run(ctx)
 			return nil
 		})
+	} else {
+		llm := c.reasoning
+		llm.AgentMCP, llm.Clusters = known, clusters
+		reasoner, err := reasoning.New(ctx, llm)
+		if err != nil {
+			return err
+		}
+		investigate, reflect, answer, talk = reasoner.Investigate, reasoner.Reflect, reasoner.Answer, reasoner.Talk
 	}
-	if llm.XRayMCPURL != "" {
-		saved := memory.New(llm.XRayMCPURL, llm.XRayToken, clients, log)
+	if c.reasoning.XRayMCPURL != "" {
+		saved := memory.New(c.reasoning.XRayMCPURL, c.reasoning.XRayToken, clients, log)
 		investigate = saved.Investigate(investigate, records.Issues)
 		g.Go(func() error {
 			saved.Save(ctx, records.Issues, serviceMap)
@@ -208,8 +220,8 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		})
 	}
 
-	mux.Handle("/", web.Handler(records, llm.Usage, serviceMap, reasoner.Answer, reasoner.Talk, log))
-	mux.Handle("/mcp", web.LocalOnly(mcpserver.Handler(llm.AgentMCP)))
+	mux.Handle("/", web.Handler(records, c.reasoning.Usage, serviceMap, answer, talk, log))
+	mux.Handle("/mcp", web.LocalOnly(mcpserver.Handler(known)))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if !ready.Load() {
@@ -219,7 +231,7 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	serve(ctx, g, c.addr, mux, log)
 
 	log.Info().Str("component", "agent").Str("mode", c.mode).Int("clusters", len(clients)).Str("addr", c.addr).
-		Int("max_tool_calls", llm.MaxToolCalls).Int("max_model_calls", llm.MaxModelCalls).
+		Int("max_tool_calls", c.reasoning.MaxToolCalls).Int("max_model_calls", c.reasoning.MaxModelCalls).
 		Stringer("model_limits", c.limits).Msg("agent started")
 	return g.Wait()
 }

@@ -1,4 +1,4 @@
-# The agent of lab 2 in the mode reasoner: it asks the watcher for work, investigates and reflects. task.sh fills in NAME and IMAGE.
+# The agent of lab 2 in the mode reasoner: it asks the watcher for work, investigates, reflects and answers the chat. task.sh fills in NAME and IMAGE.
 apiVersion: ax.io/v1alpha1
 kind: Gateway # all that the sandbox can reach; it also adds the keys, which the sandbox never sees
 metadata: {name: NAME, atespace: default, labels: {app: triage-agent-reasoner}}

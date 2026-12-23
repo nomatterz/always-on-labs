@@ -13,6 +13,8 @@ Most Warnings do not deserve an investigation. Running a reasoning model with to
 2. A **reasoning model** investigates a record with the Kubernetes and GitHub MCP tools and writes a finding onto the issue. Records of **high severity** are investigated at once.
 3. Everything else waits for the **reflection loop**, described below, which picks what to investigate.
 
+The first stage must always run, the other two only now and then. So they can also run apart, in a sandbox that sleeps ([ADR 11](0011-lab-4-in-cluster-and-ax.md)).
+
 The decision model gets narrow questions, all in one request per record: is the problem **ongoing**, is the resource **broken**, was there serious **harm**, and is it **critical**: does it reach users or other services. For the last one it gets the place of the service on the [service map](0014-service-map.md): what it calls, what calls it, what depends on it, and how many of those calls fail now. Code combines them: a record is worth attention if it is ongoing and broken, or if there was harm. In a small test with 12 labelled cases this got 12 right, while one broad "does it need attention?" got 7 of 12 on a similar set.
 
 Only Warning events enter the pipeline ([ADR 2](0002-event-trigger.md)).
