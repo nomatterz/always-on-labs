@@ -26,7 +26,7 @@ func TestInvalidEnvVarIsAnError(t *testing.T) {
 }
 
 func TestInvalidSettingIsAnError(t *testing.T) {
-	for _, arg := range []string{"--blast-radius=0", "--history=1m", "--llm-provider=openai", "--decision-provider=openai", "--voice-max-duration=20m", "--reasoning-max-tool-result=100",
+	for _, arg := range []string{"--blast-radius=0", "--history=1m", "--reasoning-provider=openai", "--decision-provider=openai", "--voice-max-duration=20m", "--reasoning-max-tool-result=100",
 		"--mode=other", "--mode=watcher", "--mode=reasoner"} {
 		flags := flag.NewFlagSet("", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
@@ -68,8 +68,8 @@ func TestGeminiKeyIsOnlyForGemini(t *testing.T) {
 	t.Setenv("LLM_KEY", "own")
 	for want, args := range map[string][]string{
 		"gemini-secret": nil,
-		"":              {"--llm-provider=openai", "--llm-base-url=http://localhost"},
-		"own":           {"--llm-provider=openai", "--llm-base-url=http://localhost", "--llm-api-key-env=LLM_KEY"},
+		"":              {"--reasoning-provider=openai", "--reasoning-base-url=http://localhost"},
+		"own":           {"--reasoning-provider=openai", "--reasoning-base-url=http://localhost", "--reasoning-api-key-env=LLM_KEY"},
 	} {
 		c, err := loadConfig(flag.NewFlagSet("", flag.ContinueOnError), args)
 		if err != nil {

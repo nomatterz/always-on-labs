@@ -17,7 +17,8 @@ const (
 	patternsTitle                 = "Patterns in past issues, found by the reflection loop"
 
 	maxPast = 100 // past issues that a reflection sees, besides those to decide about
-	maxDue  = 20  // of which the facts are read for one reflection
+	maxDue  = 20  // to decide about in one reflection
+	maxNew  = 20  // past issues that a reflection gets with their facts, besides those
 )
 
 func (e Entry) id() string { return e.Cluster + " " + e.Resource + " " + e.First.Format(timeFormat) }
@@ -123,7 +124,8 @@ func (m *Memory) Reflect(next pipeline.ReflectFunc, records *store.Store) pipeli
 		m.mu.Unlock()
 		for n, e := range all {
 			past := store.PastIssue{ID: e.id(), Last: e.Last.Format(timeFormat), Reasons: e.Reasons, End: e.End}
-			if slices.ContainsFunc(due, func(d Entry) bool { return d.id() == e.id() }) {
+			past.Decide = slices.ContainsFunc(due, func(d Entry) bool { return d.id() == e.id() })
+			if past.Decide || n < maxNew && !e.NoFacts {
 				facts, err := m.read(ctx, e.Cluster, e.name())
 				if err != nil {
 					m.log.Warn().Err(err).Msg("cannot read the memory, reflecting without it")
@@ -166,7 +168,10 @@ func (m *Memory) organize(ctx context.Context, old []store.Pattern, all, due []E
 		m.log.Info().Int("patterns", len(patterns)).Msg("saved")
 	}
 	for _, e := range due {
-		covered := slices.ContainsFunc(patterns, func(p store.Pattern) bool { return slices.Contains(p.Issues, e.id()) })
+		// An old pattern does not count, as it was made without a decision about these facts.
+		covered := slices.ContainsFunc(result.Patterns, func(p store.Pattern) bool {
+			return slices.Contains(p.Issues, e.id()) && slices.ContainsFunc(patterns, func(saved store.Pattern) bool { return saved.Text == oneLine(p.Text) })
+		})
 		if !covered && !slices.Contains(result.Drop, e.id()) {
 			m.log.Warn().Str("issue", e.name()).Msg("the reflection did not decide about the facts, keeping them for the next")
 			continue
@@ -184,7 +189,7 @@ func (m *Memory) organize(ctx context.Context, old []store.Pattern, all, due []E
 func updatePatterns(old []store.Pattern, result store.Reflection, known map[string]bool) []store.Pattern {
 	patterns := slices.DeleteFunc(slices.Clone(old), func(p store.Pattern) bool { return slices.Contains(result.Remove, p.Key) })
 	for _, p := range result.Patterns {
-		p.Key, p.Text = strings.Join(strings.Fields(p.Key), " "), strings.Join(strings.Fields(p.Text), " ")
+		p.Key, p.Text = oneLine(p.Key), oneLine(p.Text)
 		n := slices.IndexFunc(patterns, func(o store.Pattern) bool { return o.Key == p.Key })
 		p.Issues = slices.DeleteFunc(slices.Clone(p.Issues), func(id string) bool { return !known[id] })
 		if n >= 0 {
@@ -202,6 +207,8 @@ func updatePatterns(old []store.Pattern, result store.Reflection, known map[stri
 	}
 	return patterns
 }
+
+func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
 
 // dropFacts deletes the entry of an issue. It stays on the list.
 func (m *Memory) dropFacts(ctx context.Context, e Entry) error {

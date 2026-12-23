@@ -50,7 +50,7 @@ spec:
     - /agent
     - --mode=reasoner
     - --jobs=investigation,chat
-    - --llm-model=gemini-3.5-flash-lite
+    - --investigation-model=gemini-3.5-flash-lite
     - --watcher-url=http://triage-agent.triage.svc.cluster.local:8090
     - --k8s-mcp-url=http://kubernetes-mcp.triage.svc.cluster.local:8080/mcp
     - --github-mcp-url=http://github-mcp.triage.svc.cluster.local:8082/
@@ -103,7 +103,7 @@ spec:
     - /agent
     - --mode=reasoner
     - --jobs=reflection
-    - --llm-model=gemini-3.5-flash-lite
+    - --reflection-model=gemini-4-hydrogen
     - --watcher-url=http://triage-agent.triage.svc.cluster.local:8090
     - --xray-mcp-url=http://xray.xray.svc.cluster.local/mcp/t/triage
   env:

@@ -18,13 +18,13 @@ import (
 
 // config holds the settings. Those for the reasoning model are in its own config.
 type config struct {
-	mode                     string // one of the modes below
-	watcherURL               string // for modeReasoner
-	jobsToken                string // shared by the watcher and its reasoner
-	axServer                 string // for modeWatcher, as the next three
-	axTask, axReflectionTask string
-	axIdle                   time.Duration
-	jobs                     string // for modeReasoner
+	mode                                  string // one of the modes below
+	watcherURL                            string // for modeReasoner
+	jobsToken                             string // shared by the watcher and its reasoner
+	axServer                              string // for modeWatcher, as the next three
+	axInvestigationTask, axReflectionTask string
+	axIdle                                time.Duration
+	jobs                                  string // for modeReasoner
 
 	kubeconfig, contexts string
 	addr                 string
@@ -41,7 +41,7 @@ type config struct {
 	decisionProvider, decisionModel string
 	decisionBaseURL, decisionKeyEnv string // for openai
 	reasoning                       reasoning.Config
-	llmKeyEnv                       string
+	reasoningKeyEnv                 string
 	limits                          usage.Limits
 
 	metricsURL, ignoredServices string
@@ -62,10 +62,10 @@ func loadConfig(flags *flag.FlagSet, args []string) (config, error) {
 	if err := flags.Parse(args); err != nil {
 		return c, err
 	}
-	if c.llmKeyEnv == "" && c.reasoning.Provider == "gemini" { // never for openai, which can be anyone's endpoint
-		c.llmKeyEnv = "GEMINI_API_KEY"
+	if c.reasoningKeyEnv == "" && c.reasoning.Provider == "gemini" { // never for openai, which can be anyone's endpoint
+		c.reasoningKeyEnv = "GEMINI_API_KEY"
 	}
-	c.reasoning.APIKey = os.Getenv(c.llmKeyEnv)
+	c.reasoning.APIKey = os.Getenv(c.reasoningKeyEnv)
 	c.reasoning.VoiceAPIKey = os.Getenv("GEMINI_API_KEY")
 	c.reasoning.GitHubToken = os.Getenv("GITHUB_TOKEN")
 	c.reasoning.XRayToken = os.Getenv("XRAY_TOKEN")
@@ -78,8 +78,8 @@ func loadConfig(flags *flag.FlagSet, args []string) (config, error) {
 }
 
 func (c *config) addFlags(flags *flag.FlagSet) {
-	flags.StringVar(&c.mode, "mode", modeFull, "full does everything in this process; watcher leaves investigations, reflections and the chat to the reasoners in --ax-task and --ax-reflection-task, and has no voice; reasoner does them for the watcher at --watcher-url")
-	flags.StringVar(&c.axTask, "ax-task", "", "AX `task`, as atespace/name, that investigates and answers the chat for --mode=watcher; it is resumed when there is work")
+	flags.StringVar(&c.mode, "mode", modeFull, "full does everything in this process; watcher leaves investigations, reflections and the chat to the reasoners in --ax-investigation-task and --ax-reflection-task, and has no voice; reasoner does them for the watcher at --watcher-url")
+	flags.StringVar(&c.axInvestigationTask, "ax-investigation-task", "", "AX `task`, as atespace/name, that investigates and answers the chat for --mode=watcher; it is resumed when there is work")
 	flags.StringVar(&c.axReflectionTask, "ax-reflection-task", "", "AX `task`, as atespace/name, that reflects for --mode=watcher")
 	flags.StringVar(&c.jobs, "jobs", strings.Join(jobs.Lanes, ","), "comma-separated kinds of `jobs` that --mode=reasoner does")
 	flags.StringVar(&c.watcherURL, "watcher-url", "", "`URL` of the watcher, for --mode=reasoner")
@@ -92,17 +92,17 @@ func (c *config) addFlags(flags *flag.FlagSet) {
 	flags.StringVar(&c.criticalNamespaces, "critical-namespaces", "kube-system", "comma-separated `namespaces` in which problems are of high severity, which are investigated at once")
 	flags.IntVar(&c.blastRadius, "blast-radius", 5, "this many failing pods in one namespace are of high severity")
 	flags.DurationVar(&c.reflectionInterval, "reflection-interval", 30*time.Minute, "time between two passes of the reflection loop; new issues of high severity do not wait for it")
-	flags.DurationVar(&c.protectFacts, "protect-facts", 12*time.Hour, "how long after the last warning the facts about an issue stay in x-ray; then the reflection loop makes them part of a pattern or drops them")
+	flags.DurationVar(&c.protectFacts, "reflection-protect-facts", 12*time.Hour, "how long after the last warning the facts about an issue stay in x-ray; then the reflection loop makes them part of a pattern or drops them")
 	flags.IntVar(&c.maxInvestigations, "reflection-max-investigations", 5, "how many investigations one pass can start; the rest waits for the next pass")
 	flags.StringVar(&c.decisionProvider, "decision-provider", "gemini", "`provider` of the decision model: gemini (key in GEMINI_API_KEY) or openai (any endpoint with OpenAI's Decisions API)")
 	flags.StringVar(&c.decisionModel, "decision-model", "gemini-decision-1", "decision model `name`, such as gpt-6-luna for --decision-provider=openai")
 	flags.StringVar(&c.decisionBaseURL, "decision-base-url", "", "endpoint `URL` for --decision-provider=openai, such as https://api.openai.com/v1/")
 	flags.StringVar(&c.decisionKeyEnv, "decision-api-key-env", "", "`name` of the env var holding the API key for --decision-provider=openai; no key is sent if empty")
-	flags.StringVar(&c.reasoning.Provider, "llm-provider", "gemini", "`provider` of the reasoning model: gemini or openai (any OpenAI-compatible endpoint)")
-	flags.StringVar(&c.reasoning.Model, "llm-model", "gemini-3.5-flash-lite", "reasoning model `name`, for investigations and the chat")
-	flags.StringVar(&c.reasoning.ReflectionModel, "reflection-model", "", "reasoning model `name` for the reflection loop, of the same provider (default --llm-model)")
-	flags.StringVar(&c.reasoning.BaseURL, "llm-base-url", "", "OpenAI-compatible endpoint `URL`, for --llm-provider=openai")
-	flags.StringVar(&c.llmKeyEnv, "llm-api-key-env", "", "`name` of the env var holding the API key of the reasoning model (default GEMINI_API_KEY for --llm-provider=gemini; for openai, no key is sent if empty)")
+	flags.StringVar(&c.reasoning.Provider, "reasoning-provider", "gemini", "`provider` of the reasoning model: gemini or openai (any OpenAI-compatible endpoint)")
+	flags.StringVar(&c.reasoning.Model, "investigation-model", "gemini-3.5-flash-lite", "reasoning model `name`, for investigations and the chat")
+	flags.StringVar(&c.reasoning.ReflectionModel, "reflection-model", "", "reasoning model `name` for the reflection loop, of the same provider (default --investigation-model)")
+	flags.StringVar(&c.reasoning.BaseURL, "reasoning-base-url", "", "OpenAI-compatible endpoint `URL`, for --reasoning-provider=openai")
+	flags.StringVar(&c.reasoningKeyEnv, "reasoning-api-key-env", "", "`name` of the env var holding the API key of the reasoning model (default GEMINI_API_KEY for --reasoning-provider=gemini; for openai, no key is sent if empty)")
 	flags.IntVar(&c.reasoning.MaxToolCalls, "reasoning-max-tool-calls", 10, "tool calls per investigation, reflection or chat question")
 	flags.IntVar(&c.reasoning.MaxModelCalls, "reasoning-max-model-calls", 8, "model calls per investigation, reflection or chat question")
 	flags.IntVar(&c.reasoning.MaxToolResult, "reasoning-max-tool-result", 16_000, "`bytes` of a tool result that the model gets at once; of a larger one it gets the start, and can search the rest")
@@ -110,6 +110,7 @@ func (c *config) addFlags(flags *flag.FlagSet) {
 	flags.DurationVar(&c.reasoning.VoiceMaxDuration, "voice-max-duration", 10*time.Minute, "longest spoken conversation, at most 15m, which is what Gemini allows")
 	c.limits = usage.Limits{ // our own caution, not the quota of the provider
 		"*":                 {RequestsPerMinute: 10, TokensPerMinute: 200_000, RequestsPerDay: 500},
+		"gemini-4-hydrogen": {RequestsPerMinute: 10, TokensPerMinute: 200_000, RequestsPerDay: 20}, // the free quota
 		"gemini-decision-1": {RequestsPerMinute: 60, RequestsPerDay: 2000},
 	}
 	flags.Var(c.limits, "model-limits", "space-separated `limits` of the models, as name=rpm:10,tpm:200000,rpd:500: requests and tokens per minute, requests per day; * is any other model; 0 or left out is unlimited")
@@ -136,8 +137,8 @@ func (c *config) validate() error {
 	if c.mode != modeFull && c.mode != modeWatcher && c.mode != modeReasoner {
 		return fmt.Errorf("unknown --mode %q", c.mode)
 	}
-	if c.mode == modeWatcher && (c.axTask == "" || c.axReflectionTask == "") {
-		return errors.New("--mode=watcher needs --ax-task and --ax-reflection-task")
+	if c.mode == modeWatcher && (c.axInvestigationTask == "" || c.axReflectionTask == "") {
+		return errors.New("--mode=watcher needs --ax-investigation-task and --ax-reflection-task")
 	}
 	for _, name := range splitList(c.jobs) {
 		if !slices.Contains(jobs.Lanes, name) {
@@ -151,7 +152,7 @@ func (c *config) validate() error {
 		return fmt.Errorf("--mode=%s needs a shared secret in JOBS_TOKEN", c.mode)
 	}
 	if c.reasoning.BaseURL == "" && c.reasoning.Provider == "openai" {
-		return errors.New("--llm-base-url is required for --llm-provider=openai")
+		return errors.New("--reasoning-base-url is required for --reasoning-provider=openai")
 	}
 	if c.decisionBaseURL == "" && c.decisionProvider == "openai" {
 		return errors.New("--decision-base-url is required for --decision-provider=openai")

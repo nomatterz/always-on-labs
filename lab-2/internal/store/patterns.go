@@ -15,7 +15,8 @@ type PastIssue struct {
 	Last    string   `json:"last_warning"`
 	Reasons []string `json:"reasons"`
 	End     string   `json:"end,omitempty"`
-	Facts   string   `json:"facts,omitempty"` // only if it is time to decide about them
+	Facts   string   `json:"facts,omitempty"`
+	Decide  bool     `json:"decide_now,omitempty"` // the facts are not protected any more
 }
 
 // ReflectionInput is what the reflection loop thinks about.

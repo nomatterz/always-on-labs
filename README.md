@@ -25,7 +25,7 @@ Each row is a requirement from the lab texts, with its number there.
 | 2 | Get to know AX and AX Studio | Both installed and used | [Part 2](lab-4/README.md#2-a-sample-sandbox-in-ax) |
 | 3 | Start a sample sandbox, and see what AX can do | Started, looked inside, suspended and resumed | [Part 2](lab-4/README.md#2-a-sample-sandbox-in-ax), [sample.yaml](lab-4/sample.yaml) |
 | MAX | The agent manages actors | Its reasoning part is two AX tasks: one investigates, one organizes the memory. It wakes each for work and suspends it after a minute without | [Part 3](lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep), [code](lab-2/internal/jobs) |
-| MAX | The agent schedules tasks: "cluster report in 5 min" | So far, a health summary every 30 minutes while there are problems, but no report on request | [ADR 6](docs/adr/0006-two-stage-model-pipeline.md#reflection-loop) |
+| MAX | The agent schedules tasks: "cluster report in 5 min" | So far, a health summary every 30 to 90 minutes while there are problems, but no report on request | [ADR 6](docs/adr/0006-two-stage-model-pipeline.md#reflection-loop) |
 | Optional | Codelab on Agent Substrate | Not part of this repo | |
 
 ### The answer to the igi task

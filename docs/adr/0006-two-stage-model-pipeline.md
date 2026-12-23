@@ -39,13 +39,13 @@ The questions, the rules and how they combine are all in the package `decision`,
 
 ### Reflection loop
 
-Reflection and investigation are separate jobs. An investigation looks for the cause of one problem, with tools. The reflection loop reviews and organizes what the agent knows. It does not look for causes and cannot reach the cluster, but it can ask for an investigation. Both can run at the same time, and each can have its own model (`--llm-model` and `--reflection-model`): finding patterns in many issues is a different task than using tools to find one cause.
+Reflection and investigation are separate jobs. An investigation looks for the cause of one problem, with tools. The reflection loop reviews and organizes what the agent knows. It does not look for causes and cannot reach the cluster, but it can ask for an investigation. Both can run at the same time, and each can have its own model (`--investigation-model` and `--reflection-model`): finding patterns in many issues is a different task than using tools to find one cause.
 
 It follows the course's [build guide](https://github.com/triageagent-dev/alwayson/blob/main/skills/build-always-on-agent/SKILL.md). In each pass the reasoning model gets the past issues and patterns from the memory ([ADR 20](0020-memory-in-x-ray.md)), and all open issues and dismissed records together, each with its place on the service map. Its tools organize the memory:
 
 - `save_pattern`: what at least two past issues have in common, and which ones;
 - `remove_pattern`: a pattern that no longer holds;
-- `drop_facts`: the facts of past issues that are not worth keeping. That is refused for 12 hours after the last warning (`--protect-facts`). Afterwards the loop must decide: a pattern, or drop;
+- `drop_facts`: the facts of past issues that are not worth keeping. That is refused for 12 hours after the last warning (`--reflection-protect-facts`). Afterwards the loop must decide: a pattern, or drop;
 - two that search x-ray.
 
 Our code checks each call at once and tells the model what is wrong with it. The changes are saved together at the end of the pass, so a pass that fails changes nothing. It must finish with `submit_reflection`, which contains:

@@ -155,9 +155,9 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	var answer web.AnswerFunc
 	var talk web.TalkFunc
 	if c.mode == modeWatcher {
-		investigator, err := jobs.NewAXTask(c.axServer, c.axTask)
+		investigator, err := jobs.NewAXTask(c.axServer, c.axInvestigationTask)
 		if err != nil {
-			return fmt.Errorf("invalid --ax-server or --ax-task: %w", err)
+			return fmt.Errorf("invalid --ax-server or --ax-investigation-task: %w", err)
 		}
 		reflector, err := jobs.NewAXTask(c.axServer, c.axReflectionTask)
 		if err != nil {

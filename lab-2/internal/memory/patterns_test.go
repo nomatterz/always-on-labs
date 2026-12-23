@@ -48,6 +48,22 @@ func TestUnneededFactsAreDropped(t *testing.T) {
 	expectFacts(t, false, 12*time.Hour, store.Reflection{Drop: []string{first}})
 }
 
+func TestOldPatternDoesNotDropFacts(t *testing.T) {
+	m := reflectOn(t, 0, store.Reflection{})
+	m.setPatterns([]store.Pattern{often}, store.New(time.Hour))
+	reflectAgain(t, m, store.Reflection{})
+	if facts, _ := m.read(t.Context(), "a", "shop.Pod.db.20261221T1405"); facts == "" {
+		t.Error("they are gone")
+	}
+}
+
+func TestReflectionGetsProtectedFacts(t *testing.T) {
+	m := reflectOn(t, 100*365*24*time.Hour, store.Reflection{})
+	if in := reflectAgain(t, m, store.Reflection{}); in.Past[0].Facts == "" || in.Past[0].Decide {
+		t.Errorf("got %+v, want facts but no decision", in.Past[0])
+	}
+}
+
 func TestUndecidedFactsAreKept(t *testing.T) {
 	expectFacts(t, true, 12*time.Hour, store.Reflection{})
 }
@@ -109,9 +125,19 @@ func reflectOn(t *testing.T, protect time.Duration, result store.Reflection) *Me
 	m := newMemory(fakeXRay(t))
 	m.Protect = protect
 	save(m, quiet("db-0", monday), quiet("db-0", monday.AddDate(0, 0, 1)))
-	next := func(context.Context, store.ReflectionInput) (store.Reflection, error) { return result, nil }
+	reflectAgain(t, m, result)
+	return m
+}
+
+// reflectAgain runs a reflection with a result, and returns what it was told.
+func reflectAgain(t *testing.T, m *Memory, result store.Reflection) (got store.ReflectionInput) {
+	t.Helper()
+	next := func(_ context.Context, in store.ReflectionInput) (store.Reflection, error) {
+		got = in
+		return result, nil
+	}
 	if _, err := m.Reflect(next, store.New(time.Hour))(t.Context(), store.ReflectionInput{}); err != nil {
 		t.Fatal(err)
 	}
-	return m
+	return got
 }

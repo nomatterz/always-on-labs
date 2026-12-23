@@ -25,7 +25,7 @@ type memoryChanges struct {
 }
 
 func (m *memoryChanges) tools() ([]tool.Tool, error) {
-	save, err := submitTool("save_pattern", "Saves a new pattern, or changes the one with the same key. Issues that an existing pattern has stay in it. If it has issues whose facts must be decided about, these facts are deleted afterwards.", m.savePattern)
+	save, err := submitTool("save_pattern", "Saves a new pattern, or changes the one with the same key. Issues that an existing pattern has stay in it. The facts of issues with decide_now that you name are deleted afterwards.", m.savePattern)
 	if err != nil {
 		return nil, err
 	}
@@ -81,8 +81,8 @@ func (m *memoryChanges) dropFacts(d struct {
 	for _, id := range d.Issues {
 		if issue := m.find(id); issue == nil {
 			return fmt.Sprintf("there is no past issue %q, copy the ids from the input", id)
-		} else if issue.Facts == "" {
-			return fmt.Sprintf("nothing was dropped: %q has no facts in the input, so they are protected or already gone", id)
+		} else if !issue.Decide {
+			return fmt.Sprintf("nothing was dropped: %q has no decide_now, so its facts are protected or already gone", id)
 		}
 	}
 	m.drop = append(m.drop, d.Issues...)
@@ -96,12 +96,12 @@ func (m *memoryChanges) find(id string) *store.PastIssue {
 	return nil
 }
 
-// undecided returns the past issues with facts that are neither in a pattern nor dropped.
+// undecided returns the past issues to decide about that are neither in a new or changed pattern nor dropped.
 func (m *memoryChanges) undecided() (ids []string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, i := range m.past {
-		if i.Facts != "" && !slices.Contains(m.drop, i.ID) && !slices.ContainsFunc(slices.Concat(m.old, m.patterns), func(p store.Pattern) bool { return slices.Contains(p.Issues, i.ID) }) {
+		if i.Decide && !slices.Contains(m.drop, i.ID) && !slices.ContainsFunc(m.patterns, func(p store.Pattern) bool { return slices.Contains(p.Issues, i.ID) }) {
 			ids = append(ids, i.ID)
 		}
 	}

@@ -144,7 +144,7 @@ Add them to the `clusters` kubeconfig in [deploy/agent.yaml](deploy/agent.yaml),
 The reasoning model can use any OpenAI-compatible endpoint, such as LiteLLM or a local Ollama. The model must support tool calls:
 
 ```bash
-make run ARGS="--llm-provider openai --llm-model qwen3 --llm-base-url http://localhost:11434/v1/"
+make run ARGS="--reasoning-provider openai --investigation-model qwen3 --reasoning-base-url http://localhost:11434/v1/"
 ```
 
 The decision model must be a system one model, which returns probabilities instead of text, at an endpoint with OpenAI's Decisions API. A chat model cannot take its place:
@@ -153,9 +153,20 @@ The decision model must be a system one model, which returns probabilities inste
 make run ARGS="--decision-provider openai --decision-model gpt-6-luna --decision-base-url https://api.openai.com/v1/ --decision-api-key-env OPENAI_API_KEY"
 ```
 
-`--llm-api-key-env` and `--decision-api-key-env` name the env vars that hold the keys, which can be in `.env`. Without them, these endpoints get no key. For the agent in the cluster, add the same flags to `args` in [deploy/agent.yaml](deploy/agent.yaml).
+`--reasoning-api-key-env` and `--decision-api-key-env` name the env vars that hold the keys, which can be in `.env`. Without them, these endpoints get no key. For the agent in the cluster, add the same flags to `args` in [deploy/agent.yaml](deploy/agent.yaml).
 
-Investigations and the reflection loop can use different models of the same provider: `--llm-model` is for investigations and the chat, `--reflection-model` for the reflection loop. If the agent is split, as in [part 3 of lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep), set `--llm-model` for each task in [task.yaml](../lab-4/task.yaml) instead.
+The settings say in their name what they are for. Each is a flag and an env var:
+
+| Flag | Env var | For |
+|---|---|---|
+| `--decision-model` | `DECISION_MODEL` | Rating warnings |
+| `--investigation-model` | `INVESTIGATION_MODEL` | Investigations and the chat |
+| `--reflection-model` | `REFLECTION_MODEL` | The reflection loop; the same as for investigations if not set |
+| `--reasoning-provider`, `--reasoning-base-url`, `--reasoning-api-key-env` | `REASONING_PROVIDER`, ... | Both reasoning models |
+| `--reflection-interval` | `REFLECTION_INTERVAL` | How often the reflection loop runs |
+| `--reflection-protect-facts` | `REFLECTION_PROTECT_FACTS` | How long it cannot drop facts |
+
+If the agent is split, as in [part 3 of lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep), the two reasoning models are set in [task.yaml](../lab-4/task.yaml).
 
 ## Limit the cost
 
@@ -167,7 +178,7 @@ Of a tool result over `--reasoning-max-tool-result` bytes (default 16000), the m
 
 `go run ./cmd/agent -h` lists all settings. `--mode` can stay at `full` here; [lab 4](../lab-4/README.md#3-the-reasoner-as-ax-tasks-that-sleep) uses the others. Each flag can also be set by an env var of the same name in capitals, such as `REFLECTION_MAX_INVESTIGATIONS=10` for `--reflection-max-investigations`. For the agent in the cluster, put them in `.env` and run `make deploy`. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there. The only exception is `KUBECONFIG`, which works as in `kubectl`.
 
-The default model, `gemini-3.5-flash-lite`, was chosen for development because of its larger free quota. The stronger `gemini-4-hydrogen` allows only 20 free requests a day (seen on 2026-12-22), and an investigation takes about 3. Copies of a pod with the same warnings share one investigation. Your limits are in [AI Studio](https://aistudio.google.com/rate-limit). The agent forgets its findings when it restarts, so every `make deploy` investigates again. When the quota is used up, the page shows the error and the agent keeps retrying. To use another model, add `--llm-model=<name>` to `args` in [deploy/agent.yaml](deploy/agent.yaml).
+The default model, `gemini-3.5-flash-lite`, was chosen for development because of its larger free quota. The stronger `gemini-4-hydrogen` allows only 20 free requests a day (seen on 2026-12-22), and an investigation takes about 3. Copies of a pod with the same warnings share one investigation. Your limits are in [AI Studio](https://aistudio.google.com/rate-limit). The agent forgets its findings when it restarts, so every `make deploy` investigates again. When the quota is used up, the page shows the error and the agent keeps retrying. To use another model, add `--investigation-model=<name>` to `args` in [deploy/agent.yaml](deploy/agent.yaml).
 
 The agent also limits itself, so that it does not run into the quota. To change that, set the limits of a model in `.env` and run `make deploy`:
 

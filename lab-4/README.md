@@ -84,7 +84,7 @@ make forget QN="<the qn>"
 
 The model can only search the memory; only code writes to it.
 
-The agent also organizes its memory by itself. Its reflection loop looks for patterns in past issues, such as a service that fails again and again, and later investigations start with them. The facts about an issue are protected for 12 hours (`--protect-facts`). After that the loop decides whether they become part of a pattern or are dropped. A line about each issue stays ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)). The patterns are at http://triage.localhost/#issues.
+The agent also organizes its memory by itself. Its reflection loop looks for patterns in past issues, such as a service that fails again and again, and later investigations start with them. The facts about an issue are protected for 12 hours (`--reflection-protect-facts`). After that the loop decides whether they become part of a pattern or are dropped. A line about each issue stays ([ADR 20](../docs/adr/0020-memory-in-x-ray.md)). The patterns are at http://triage.localhost/#issues.
 
 ## 2. A sample sandbox in AX
 
@@ -136,7 +136,7 @@ It is one image, and `--mode` says what it does:
 | Mode | What it does |
 |---|---|
 | `full` (default) | Everything in one pod, as in part 1 |
-| `watcher` | Leaves investigations, reflections and the chat to the reasoners in `--ax-task` and `--ax-reflection-task`. It has no voice |
+| `watcher` | Leaves investigations, reflections and the chat to the reasoners in `--ax-investigation-task` and `--ax-reflection-task`. It has no voice |
 | `reasoner` | Only does the `--jobs` of the watcher at `--watcher-url`: `investigation`, `reflection`, `chat` |
 
 You choose between `full` and `watcher`. `reasoner` is only for the AX tasks: in another mode, it would watch the cluster a second time and save everything twice.
@@ -168,7 +168,7 @@ How it works:
 - The watcher and the reasoner have the same secret in `JOBS_TOKEN`.
 - Investigations, reflections and the chat have a queue each, so none waits for the others. While the reasoner writes, it sends the text so far to the watcher, which shows it on the page. It asks the watcher for the current issues and the service map over MCP.
 - Each task has its own gateway in [task.yaml](task.yaml). It lists all that the sandbox can reach, and adds the API keys to its requests. The task itself only has placeholders.
-- Each task has its own `--llm-model` in [task.yaml](task.yaml). Change it there and run `make watcher` again.
+- Each task has its own model in [task.yaml](task.yaml). `--investigation-model` for the investigator, `--reflection-model` for the reflector. The reflector has a stronger one, as good patterns need it. It allows only 20 free calls a day, so [watcher.yaml](watcher.yaml) sets `REFLECTION_INTERVAL` to 90 minutes. To change either, edit the file and run `make watcher` again.
 - AX cannot change a task, and never deletes one. So `make watcher` owns them: it creates tasks only if the image or [task.yaml](task.yaml) changed, and after the rollout deletes the older ones, which it knows by their label. The watcher itself only resumes and suspends its tasks.
 
 To do everything in one pod again:

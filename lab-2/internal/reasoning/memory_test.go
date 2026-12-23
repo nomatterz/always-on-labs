@@ -65,7 +65,7 @@ func TestReflectionHasItsOwnModel(t *testing.T) {
 }
 
 // past has one issue to decide about, and one that is protected.
-var past = []store.PastIssue{{ID: "new"}, {ID: "old", Facts: "all"}}
+var past = []store.PastIssue{{ID: "new", Facts: "all"}, {ID: "old", Facts: "all", Decide: true}}
 
 func reflectOnPast(t *testing.T, replies ...string) store.Reflection {
 	t.Helper()
