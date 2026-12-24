@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nomatterz/always-on-labs/agent/internal/decision"
+	"github.com/nomatterz/always-on-labs/agent/internal/durable"
 	"github.com/nomatterz/always-on-labs/agent/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
 	"github.com/nomatterz/always-on-labs/agent/internal/usage"
@@ -144,26 +145,45 @@ func New(records *store.Store, counter *usage.Counter, m *servicemap.Map) *mcp.S
 	return server
 }
 
+// Statuses assesses the clusters at a later time.
+type Statuses interface {
+	Schedule(ctx context.Context, minutes int, repeat bool, hours int) (durable.Status, error)
+	Cancel(context.Context) error
+}
+
 type statusInput struct {
-	Minutes int `json:"minutes" jsonschema:"from now, 1 to 60"`
+	Minutes int  `json:"minutes" jsonschema:"from now, and between two if repeated; at least 1"`
+	Repeat  bool `json:"repeat,omitempty" jsonschema:"again and again, such as for every 10 minutes"`
+	Hours   int  `json:"hours,omitempty" jsonschema:"until a repeated one ends; 8 if left out, which is also the most"`
 }
 
 type statusOutput struct {
-	Due time.Time `json:"due"`
+	Due   time.Time  `json:"due"`
+	Until *time.Time `json:"until,omitempty"`
 }
 
-// AddSchedule adds the only tool that does not just read: it asks for a status of the clusters later.
-func AddSchedule(server *mcp.Server, schedule func(ctx context.Context, minutes int) (time.Time, error)) {
+// AddStatuses adds the only tools that do not just read.
+func AddStatuses(server *mcp.Server, statuses Statuses) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "schedule_status",
-		Description: "Has the state of the clusters assessed in some minutes from now. The result appears on the chat page by itself. " +
-			"Use it only if the engineer asks for a status at a later time.",
+		Description: "Has the state of the clusters assessed in some minutes from now, once or repeatedly. The result appears on the chat page by itself. " +
+			"A repeated one says nothing while nothing changes. Use it only if the engineer asks for a status at a later time.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in statusInput) (*mcp.CallToolResult, any, error) {
-		due, err := schedule(ctx, in.Minutes)
+		st, err := statuses.Schedule(ctx, in.Minutes, in.Repeat, in.Hours)
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, statusOutput{due}, nil
+		out := statusOutput{Due: st.Due}
+		if in.Repeat {
+			out.Until = &st.Until
+		}
+		return nil, out, nil
+	})
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "cancel_status",
+		Description: "Cancels the scheduled status, and all that would follow if it is repeated. Use it only if the engineer asks for that.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		return nil, "cancelled", statuses.Cancel(ctx)
 	})
 }
 

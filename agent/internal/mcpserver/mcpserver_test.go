@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nomatterz/always-on-labs/agent/internal/decision"
+	"github.com/nomatterz/always-on-labs/agent/internal/durable"
 	"github.com/nomatterz/always-on-labs/agent/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
 	"github.com/nomatterz/always-on-labs/agent/internal/usage"
@@ -167,11 +168,41 @@ func call(t *testing.T, tool string, arguments map[string]any) *mcp.CallToolResu
 }
 
 func TestStatusIsScheduled(t *testing.T) {
-	due := time.Date(2026, 1, 1, 10, 5, 0, 0, time.UTC)
+	var got statusOutput
+	decode(t, callStatuses(t, "schedule_status", map[string]any{"minutes": 12}), &got)
+	if want := start.Add(12 * time.Minute); !got.Due.Equal(want) || got.Until != nil {
+		t.Errorf("got %+v, want one at %s", got, want)
+	}
+}
+
+func TestStatusIsRepeated(t *testing.T) {
+	var got statusOutput
+	decode(t, callStatuses(t, "schedule_status", map[string]any{"minutes": 12, "repeat": true, "hours": 2}), &got)
+	if want := start.Add(2 * time.Hour); got.Until == nil || !got.Until.Equal(want) {
+		t.Errorf("got %+v, want until %s", got, want)
+	}
+}
+
+func TestStatusIsCancelled(t *testing.T) {
+	if res := callStatuses(t, "cancel_status", nil); res.IsError {
+		t.Errorf("got %+v", res.Content)
+	}
+}
+
+var start = time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+
+type fakeStatuses struct{}
+
+func (fakeStatuses) Schedule(_ context.Context, minutes int, _ bool, hours int) (durable.Status, error) {
+	return durable.Status{Due: start.Add(time.Duration(minutes) * time.Minute), Until: start.Add(time.Duration(hours) * time.Hour)}, nil
+}
+
+func (fakeStatuses) Cancel(context.Context) error { return nil }
+
+func callStatuses(t *testing.T, tool string, args map[string]any) *mcp.CallToolResult {
+	t.Helper()
 	server := New(store.New(time.Hour), nil, nil)
-	AddSchedule(server, func(_ context.Context, minutes int) (time.Time, error) {
-		return due.Add(time.Duration(minutes) * time.Minute), nil
-	})
+	AddStatuses(server, fakeStatuses{})
 	web := httptest.NewServer(Handler(server))
 	defer web.Close()
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: web.URL}, nil)
@@ -179,13 +210,9 @@ func TestStatusIsScheduled(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "schedule_status", Arguments: map[string]any{"minutes": 12}})
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got statusOutput
-	decode(t, res, &got)
-	if want := due.Add(12 * time.Minute); !got.Due.Equal(want) {
-		t.Errorf("got %s, want %s", got.Due, want)
-	}
+	return res
 }

@@ -3,11 +3,16 @@ package durable
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/mock"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/testsuite"
 
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
 )
@@ -16,7 +21,7 @@ func TestStatusArrives(t *testing.T) {
 	t.Parallel()
 	s := startStatuses(t, startTemporal(t), fine)
 	schedule(t, s, time.Second)
-	if got := waitForStatus(t, s, func(s *Status) bool { return s.Finding != nil }); got.Finding.Text != "all is fine" {
+	if got := waitForStatus(t, s, assessed); got.Finding.Text != "all is fine" {
 		t.Errorf("got %+v", got.Finding)
 	}
 }
@@ -40,7 +45,7 @@ func TestStatusSurvivesRestart(t *testing.T) {
 	s, stop := newStatuses(t, address, fine)
 	schedule(t, s, 2*time.Second)
 	stop()
-	waitForStatus(t, startStatuses(t, address, fine), func(s *Status) bool { return s.Finding != nil })
+	waitForStatus(t, startStatuses(t, address, fine), assessed)
 }
 
 func TestInterruptedAssessmentIsRepeated(t *testing.T) {
@@ -55,14 +60,14 @@ func TestInterruptedAssessmentIsRepeated(t *testing.T) {
 	schedule(t, s, time.Millisecond)
 	<-started
 	stop()
-	waitForStatus(t, startStatuses(t, address, fine), func(s *Status) bool { return s.Finding != nil })
+	waitForStatus(t, startStatuses(t, address, fine), assessed)
 }
 
 func TestThereIsOneStatusAtATime(t *testing.T) {
 	t.Parallel()
 	s := startStatuses(t, startTemporal(t), fine)
 	schedule(t, s, time.Hour)
-	if _, err := s.Schedule(t.Context(), 5); err == nil {
+	if _, err := s.Schedule(t.Context(), 5, false, 0); err == nil {
 		t.Error("scheduled a second one")
 	}
 }
@@ -96,20 +101,124 @@ func TestStatusWaitsUntilAgentKnowsWhatIsBroken(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.settled = time.Now().Add(3 * time.Second)
-	runStatuses(t, s, fine)
+	runStatuses(t, s, calm, fine)
 	schedule(t, s, time.Millisecond)
-	waitForStatus(t, s, func(s *Status) bool { return s.Finding != nil })
+	waitForStatus(t, s, assessed)
 	if time.Now().Before(s.settled) {
 		t.Error("assessed too early after the start")
 	}
 }
 
-func TestTimeOfStatusHasLimits(t *testing.T) {
-	for _, minutes := range []int{0, 61} {
-		if _, err := (&Statuses{}).Schedule(t.Context(), minutes); err == nil {
-			t.Errorf("scheduled in %d minutes", minutes)
-		}
+func TestStatusIsNotScheduledForThePast(t *testing.T) {
+	if _, err := (&Statuses{}).Schedule(t.Context(), 0, false, 0); err == nil {
+		t.Error("scheduled")
 	}
+}
+
+func TestStatusIsNotRepeatedForever(t *testing.T) {
+	if _, err := (&Statuses{}).Schedule(t.Context(), 5, true, 9); err == nil {
+		t.Error("scheduled for 9 hours")
+	}
+}
+
+func TestRepeatedStatusFollowsChanges(t *testing.T) {
+	t.Parallel()
+	var changes, assessments atomic.Int32
+	s := repeat(t, func() string { return strconv.Itoa(int(changes.Load())) }, func(context.Context) (store.Finding, error) {
+		assessments.Add(1)
+		return store.Finding{}, nil
+	})
+	waitForStatus(t, s, assessed)
+	changes.Add(1)
+	waitForStatus(t, s, func(*Status) bool { return assessments.Load() == 2 })
+}
+
+func TestRepeatedStatusIsSilentWithoutChanges(t *testing.T) {
+	t.Parallel()
+	var assessments atomic.Int32
+	s := repeat(t, calm, func(context.Context) (store.Finding, error) {
+		assessments.Add(1)
+		return store.Finding{}, nil
+	})
+	waitForStatus(t, s, func(s *Status) bool { return s.Finding != nil && s.Checked.Sub(s.Finding.At) > 2*time.Second })
+	if got := assessments.Load(); got != 1 {
+		t.Errorf("assessed %d times, want once", got)
+	}
+}
+
+func TestRepeatedStatusGoesOnAfterFailure(t *testing.T) {
+	t.Parallel()
+	var failed atomic.Bool
+	s := repeat(t, calm, func(context.Context) (store.Finding, error) {
+		if failed.CompareAndSwap(false, true) {
+			return store.Finding{}, errors.New("model is down")
+		}
+		return store.Finding{}, nil
+	})
+	waitForStatus(t, s, assessed)
+}
+
+func TestRepeatedStatusEnds(t *testing.T) {
+	t.Parallel()
+	s := startStatuses(t, startTemporal(t), fine)
+	if _, err := s.schedule(t.Context(), time.Second, time.Second, 3*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if got := waitForStatus(t, s, func(s *Status) bool { return s.Over }); got.LimitReached {
+		t.Error("ended early")
+	}
+}
+
+func TestRepeatedStatusStopsAfterTooManyAssessments(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment() // skips the time between them
+	assessments := 0
+	env.RegisterActivityWithOptions(func(context.Context, *string) (checked, error) {
+		assessments++
+		return checked{Issues: strconv.Itoa(assessments), Finding: &store.Finding{}}, nil
+	}, activity.RegisterOptions{Name: assess})
+	env.OnUpsertMemo(mock.Anything).Return(nil)
+	now := env.Now()
+	env.ExecuteWorkflow(assessLater, Status{Due: now, Every: time.Minute, Until: now.Add(maxTime)})
+	if err := env.GetWorkflowError(); err != nil || assessments != maxAssessments {
+		t.Errorf("assessed %d times, %v, want %d", assessments, err, maxAssessments)
+	}
+}
+
+func TestRepeatedStatusIsCancelledBetweenTwo(t *testing.T) {
+	t.Parallel()
+	s := repeat(t, calm, fine)
+	waitForStatus(t, s, assessed)
+	if err := s.Cancel(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, s, func(s *Status) bool { return s == nil })
+}
+
+func TestCancelNeedsStatus(t *testing.T) {
+	t.Parallel()
+	if err := startStatuses(t, startTemporal(t), fine).Cancel(t.Context()); err == nil {
+		t.Error("cancelled nothing")
+	}
+}
+
+func assessed(s *Status) bool { return s != nil && s.Finding != nil }
+
+func calm() string { return "" }
+
+// repeat starts a status every second.
+func repeat(t *testing.T, issues func() string, f AssessFunc) *Statuses {
+	t.Helper()
+	s, err := NewStatuses(startTemporal(t), zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.settled = time.Time{}
+	runStatuses(t, s, issues, f)
+	if _, err := s.schedule(t.Context(), time.Second, time.Second, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 func fine(context.Context) (store.Finding, error) { return store.Finding{Text: "all is fine"}, nil }
@@ -127,13 +236,13 @@ func newStatuses(t *testing.T, address string, f AssessFunc) (s *Statuses, stop 
 		t.Fatal(err)
 	}
 	s.settled = time.Time{}
-	return s, runStatuses(t, s, f)
+	return s, runStatuses(t, s, calm, f)
 }
 
-func runStatuses(t *testing.T, s *Statuses, f AssessFunc) (stop func()) {
+func runStatuses(t *testing.T, s *Statuses, issues func() string, f AssessFunc) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var running sync.WaitGroup
-	running.Go(func() { s.Run(ctx, f) })
+	running.Go(func() { s.Run(ctx, issues, f) })
 	stop = func() {
 		cancel()
 		running.Wait()
@@ -144,7 +253,7 @@ func runStatuses(t *testing.T, s *Statuses, f AssessFunc) (stop func()) {
 
 func schedule(t *testing.T, s *Statuses, in time.Duration) {
 	t.Helper()
-	if _, err := s.schedule(t.Context(), in); err != nil {
+	if _, err := s.schedule(t.Context(), in, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 }
