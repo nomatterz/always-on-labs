@@ -11,8 +11,8 @@ help: ## Show this help
 
 all: up gateway deploy xray ax temporal shop ## Create the cluster and everything in it
 
-tools: axtools ## Install kind, kubectl, Helm, Docker CLI with buildx, colima and Go (Homebrew), ax and AX Studio
-	brew install kind kubernetes-cli helm docker docker-buildx colima go
+tools: axtools ## Install kind, kubectl, Helm, Docker CLI with buildx, colima, Go and jq (Homebrew), ax and AX Studio
+	brew install kind kubernetes-cli helm docker docker-buildx colima go jq
 	mkdir -p $(HOME)/.docker/cli-plugins
 	ln -sf $$(brew --prefix docker-buildx)/bin/docker-buildx $(HOME)/.docker/cli-plugins/docker-buildx # where the Docker CLI looks for it
 
@@ -54,7 +54,7 @@ deploy: ## Deploy metrics-server, Beyla, VictoriaMetrics, Tempo, Grafana and Pho
 
 xray: ## Deploy x-ray, the memory of the agent
 	$(KUBECTL) create namespace xray --dry-run=client -o yaml | $(KUBECTL) apply -f -
-	docker build -t xray-embedder:v1 - < embedder.Dockerfile
+	docker buildx build --provenance=false -t xray-embedder:v1 - < embedder.Dockerfile
 	kind load docker-image xray-embedder:v1 --name $(CLUSTER)
 	$(HELM) xray oci://ghcr.io/triageagent-dev/charts/xray --version 2.20.2 -n xray -f xray.yaml --wait --timeout 10m
 	CLUSTER=$(CLUSTER) sh xray-agent.sh triage
