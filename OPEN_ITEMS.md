@@ -42,7 +42,7 @@ What we are not sure about, and what we would try next. What is decided is in th
 | Failed CI runs and deployments | The change that caused the problem | It has nothing to do with a pod or a namespace |
 | Logs | Errors inside of an application | Far too many for a model |
 
-A new source needs four things: what it is about, what happened, when, and **how we know that it is over**. Kubernetes tells us the last one, but most others do not. Our code uses cluster, namespace, kind and name everywhere, so a more general name for a thing comes first.
+A new source needs four things: what it is about, what happened, when, and **how we know that it is over**. Kubernetes answers the last one if we ask, but most others do not. Our code uses cluster, namespace, kind and name everywhere, so a more general name for a thing comes first.
 
 ## 3. What should the memory keep?
 
@@ -132,7 +132,7 @@ We would start with the limit, as it solves a problem that we have.
 - **It does not work with sandboxes.** The gateway of the sandbox refuses the connection that voice needs, if it has to add the key. So there is voice only while everything runs in one pod.
 - **It depends on one provider.** The rest of the agent can use other models, but voice needs Gemini Live, and Chrome.
 - **Our limits do not fit.** A whole conversation counts as one request, and the microphone costs money also in silence.
-- **We have not tested a spoken conversation since the chat became an agent of its own.**
+- **We hardly test it.** It was broken for some hours after we moved all calls to our gateway, and nobody noticed. A question read out by a computer would be a good automatic test.
 
 **Ways to build it**
 

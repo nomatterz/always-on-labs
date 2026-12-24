@@ -24,4 +24,4 @@ Three labs count for the certificate: 2, 4 and 5. They build on the same agent, 
 
 - There is one agent, with no copies to keep in sync.
 - Later labs change the same code, so what lab 2 needs must keep working with the new options off. A Git tag per finished lab would preserve what was submitted.
-- The Makefiles pin versions and install what is needed. Other platforms are not tested.
+- The Makefiles pin versions and install what is needed. The image of the agent is also built for Intel, but the rest is only tested on a Mac with Apple Silicon.

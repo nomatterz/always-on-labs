@@ -66,6 +66,8 @@ Start with `make deploy`: the agent in one pod, and the MCP servers for Kubernet
 
 With Temporal, it goes on after a restart, and one can schedule a status. Each command works from any other state.
 
+`make build PLATFORMS=linux/arm64,linux/amd64` builds the image for ARM and Intel. Docker does all of it, so Go is not needed.
+
 Then open the page with `make ui`. `make` lists all other commands.
 
 ## The web page

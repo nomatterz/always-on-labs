@@ -9,7 +9,7 @@ repo=localhost:5001/triage-agent
 k() { kubectl --context "$context" "$@"; }
 ax() { "$HOME/.ax/bin/ax" --context "$context" "$@"; }
 
-version=$({ cat ../../bin/agent ../../Dockerfile gateways.yaml sandboxes/*; echo "${TEMPORAL_ADDRESS:-}"; } | shasum | cut -c1-8)
+version=$({ docker image inspect triage-agent:dev --format "{{.Id}}"; cat gateways.yaml sandboxes/*; echo "${TEMPORAL_ADDRESS:-}"; } | shasum | cut -c1-8)
 fill() { sed "s|VERSION|$version|g; s|IMAGE|$image|; s|\"TEMPORAL\"|\"${TEMPORAL_ADDRESS:-}\"|" "$1"; }
 
 if ! k -n triage get secret jobs >/dev/null 2>&1; then

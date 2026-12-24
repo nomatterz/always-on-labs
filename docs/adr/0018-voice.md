@@ -23,6 +23,7 @@ A spoken conversation needs answers within a second or two, and Google charges e
 
 - In a small test with recorded speech, answers started after about 2 seconds, and a run of the model took about 3,000 tokens.
 - The microphone is charged while it is on, even in silence.
+- The conversation goes through the gateway of the agent like all calls ([ADR 13](0013-platform.md)). For that, the gateway has to speak HTTP/1.1 with Google, and the agent asks for a connection without TLS inside of the cluster.
 - Voice works only with Gemini, unlike the rest of the agent ([ADR 7](0007-provider-agnostic-models.md)).
 - The limits of [ADR 17](0017-model-limits.md) count a conversation as one request, and can only stop the next one.
 - Questions for the chat still take longer.

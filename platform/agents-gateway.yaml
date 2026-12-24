@@ -198,7 +198,9 @@ kind: AgentgatewayBackend
 metadata: {name: gemini, namespace: agentgateway-system}
 spec:
   static: {host: generativelanguage.googleapis.com, port: 443}
-  policies: {tls: {}} # Google's certificate is checked
+  policies:
+    tls: {} # Google's certificate is checked
+    http: {version: HTTP1} # else the WebSocket of a spoken conversation does not get through
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
