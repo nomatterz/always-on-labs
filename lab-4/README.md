@@ -52,13 +52,28 @@ A question that needs all three:
 
 ## How we tested
 
-One run each in the cluster, so these are examples and not measurements:
+In the cluster, mostly one run each, so these are examples and not measurements.
+
+### How Agent Substrate behaves, and what we made of it
+
+| What we tried | What happened | What we did |
+|---|---|---|
+| A sample sandbox: write a file, suspend, resume | It has a kernel of its own (gVisor). The first start took 13 seconds, a resume about 1, and the file was still there | |
+| The whole agent in a sandbox | It worked, but had no point: a watcher that sleeps misses events, and one that never sleeps gains nothing | Only the ReAct agents are in sandboxes |
+| Two sandboxes that sleep and wake again for each job | They woke in 1 to 3 seconds. One that is suspended in the middle of a job would finish it when it wakes, even if nobody needs it any more | First, we let it ask whether its job is still wanted. Later, we changed to a new sandbox for each job |
+| A new sandbox for each job, two at the same time | Each was ready after about a second. One worker pod takes several sandboxes | This is what we use now |
+| Kill the agent in the middle of an investigation | The old sandbox was suspended. A new one finished the work, with the steps kept by [Temporal](../lab-5/README.md) | |
+| Calls out of the sandbox | The gateway adds the keys to HTTP requests, and lets gRPC to Temporal through. It refuses a WebSocket that needs a key, so there is no voice in a sandbox | Voice only works in one pod, until AX has a newer Substrate ([ADR 18](../docs/adr/0018-voice.md)) |
+| Let the Mac sleep | The certificate of the gateway expired, and the agents could not reach anything | `make certs`, see [below](#common-failures) |
+
+Where we think a sandbox is worth it, and where not: [open items](../OPEN_ITEMS.md#4-where-do-we-need-agent-substrate).
+
+### Memory and access
 
 | Test | Result |
 |---|---|
 | A service with a wrong image | Right cause, and the image that worked before. The model made no call to Kubernetes, as our code had already given it the facts and three earlier problems |
 | A service that is not ready, before we looked up facts first | **Wrong cause** after 6 calls. To know that it happened before was not enough, so now the facts come along |
-| Two broken pods at once | Two sandboxes at the same time, each ready after about a second |
 | Another pod calls the MCP servers | Refused: only the agent and its sandboxes may enter their gateway |
 
 ## Common failures
