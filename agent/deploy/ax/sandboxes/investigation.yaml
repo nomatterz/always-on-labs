@@ -1,0 +1,30 @@
+# From this the watcher makes a sandbox for each investigation, and one for the chat. It adds a name
+# and the job. task.sh fills in VERSION, IMAGE and TEMPORAL, which is empty without Temporal.
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata: {name: investigation, atespace: default, labels: {app: triage-agent-reasoner, version: "VERSION"}}
+spec:
+  profile:
+    image: IMAGE
+    resources: {limits: {cpu: "1", memory: 512Mi}}
+  gateway: {name: investigation-VERSION}
+  commands:
+    - /agent
+    - --mode=reasoner
+    - --investigation-model=gemini-3.5-flash-lite
+    - --watcher-url=http://triage-agent.agentgateway-system.svc.cluster.local
+    - --k8s-mcp-url=http://kubernetes-mcp.agentgateway-system.svc.cluster.local/mcp
+    - --github-mcp-url=http://github-mcp.agentgateway-system.svc.cluster.local/
+    - --tempo-mcp-url=http://tempo.agentgateway-system.svc.cluster.local/api/mcp
+    - --xray-mcp-url=http://xray.agentgateway-system.svc.cluster.local/mcp/t/triage
+  env:
+    - {name: JOBS_TOKEN, value: placeholder} # the gateway replaces these four
+    - {name: GEMINI_API_KEY, value: placeholder}
+    - {name: GITHUB_TOKEN, value: placeholder}
+    - {name: XRAY_TOKEN, value: placeholder}
+    - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://phoenix.agentgateway-system.svc.cluster.local"}
+    - {name: GOOGLE_GEMINI_BASE_URL, value: "http://gemini.agentgateway-system.svc.cluster.local"}
+    - {name: TEMPORAL_ADDRESS, value: "TEMPORAL"}
+    - {name: OTEL_SERVICE_NAME, value: triage-agent}
+    - {name: OTEL_RESOURCE_ATTRIBUTES, value: openinference.project.name=triage-agent}
+    - {name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT, value: SPAN_ONLY}

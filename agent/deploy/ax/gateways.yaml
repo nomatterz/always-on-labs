@@ -1,0 +1,60 @@
+# What the sandboxes can reach. task.sh makes these with each version, so the agent, which makes the
+# sandboxes, cannot give them more. The one for investigations is also for the chat.
+apiVersion: ax.io/v1alpha1
+kind: Gateway # all that the sandbox can reach, by way of agentgateway; it also adds the keys, which the sandbox never sees
+metadata: {name: investigation-VERSION, atespace: default, labels: {app: triage-agent-reasoner, version: "VERSION"}}
+spec:
+  egress:
+    - http: # the watcher
+        hostnames: [triage-agent.agentgateway-system.svc.cluster.local]
+        effects:
+          replaceHeaders:
+            - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/triage-agent/JOBS_TOKEN"}
+    - http:
+        hostnames: [gemini.agentgateway-system.svc.cluster.local]
+        effects:
+          replaceHeaders:
+            - {header: x-goog-api-key, credentialUri: "ate-secret://k8s.io/default/ax-system/triage-agent/GEMINI_API_KEY"}
+    - http:
+        hostnames: [xray.agentgateway-system.svc.cluster.local]
+        effects:
+          replaceHeaders:
+            - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/triage-agent/XRAY_TOKEN"}
+    - http:
+        hostnames: [github-mcp.agentgateway-system.svc.cluster.local]
+        effects:
+          replaceHeaders:
+            - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/triage-agent/GITHUB_TOKEN"}
+    - http:
+        hostnames: [kubernetes-mcp.agentgateway-system.svc.cluster.local]
+    - http:
+        hostnames: [tempo.agentgateway-system.svc.cluster.local]
+    - http: # Temporal, only after make durable
+        hostnames: [temporal.agentgateway-system.svc.cluster.local]
+    - http:
+        hostnames: [phoenix.agentgateway-system.svc.cluster.local]
+---
+apiVersion: ax.io/v1alpha1
+kind: Gateway # a reflection cannot reach Kubernetes, GitHub or the traces
+metadata: {name: reflection-VERSION, atespace: default, labels: {app: triage-agent-reasoner, version: "VERSION"}}
+spec:
+  egress:
+    - http:
+        hostnames: [triage-agent.agentgateway-system.svc.cluster.local]
+        effects:
+          replaceHeaders:
+            - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/triage-agent/JOBS_TOKEN"}
+    - http:
+        hostnames: [gemini.agentgateway-system.svc.cluster.local]
+        effects:
+          replaceHeaders:
+            - {header: x-goog-api-key, credentialUri: "ate-secret://k8s.io/default/ax-system/triage-agent/GEMINI_API_KEY"}
+    - http:
+        hostnames: [xray.agentgateway-system.svc.cluster.local]
+        effects:
+          replaceHeaders:
+            - {header: Authorization, prefix: "Bearer ", credentialUri: "ate-secret://k8s.io/default/ax-system/triage-agent/XRAY_TOKEN"}
+    - http: # Temporal, only after make durable
+        hostnames: [temporal.agentgateway-system.svc.cluster.local]
+    - http:
+        hostnames: [phoenix.agentgateway-system.svc.cluster.local]

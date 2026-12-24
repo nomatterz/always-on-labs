@@ -108,7 +108,7 @@ Earlier
 <p>An issue is saved as facts. They are protected for 12 hours after its last warning. After that, the reflection loop must decide: they become part of a pattern, or they are dropped. Only a line on the list stays for each issue: when, what Kubernetes warned about, and how it ended. The loop can find patterns at any time. It has tools for this, and our code refuses calls that break these rules.</p>
 
 <h2>Who uses the memory</h2>
-<p>The agent has two parts, which run in one pod or apart. If they are apart, the reasoner sleeps in two sandboxes and starts from nothing each time, so everything it should know comes with the job.</p>
+<p>The agent has two parts, which run in one pod or apart. If they are apart, each investigation gets a new sandbox that knows nothing, so everything it should know comes with the job.</p>
 <div class="wide"><table>
 <tr><th>Part</th><th>Saves</th><th>Reads</th></tr>
 <tr><td><b>Watcher</b>, always on</td><td>All facts</td><td>What fits the problem, before each investigation</td></tr>

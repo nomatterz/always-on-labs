@@ -1,7 +1,7 @@
 #!/bin/sh
-# Splits the agent: the pod watches, and two AX tasks of the same image do the reasoning.
-# Needs GEMINI_API_KEY and GITHUB_TOKEN in the environment. With TEMPORAL_ADDRESS, they
-# use Temporal.
+# Splits the agent: the pod watches, and makes sandboxes of the same image for the reasoning.
+# Needs GEMINI_API_KEY and GITHUB_TOKEN in the environment. With TEMPORAL_ADDRESS, they use
+# Temporal.
 set -eu
 cd "$(dirname "$0")"
 context=kind-${CLUSTER:-lab}
@@ -9,9 +9,8 @@ repo=localhost:5001/triage-agent
 k() { kubectl --context "$context" "$@"; }
 ax() { "$HOME/.ax/bin/ax" --context "$context" "$@"; }
 
-# AX cannot change a task, so a change makes a new one. The digest of the image is no use
-# for the name, as it is different after each build.
-version=$({ cat ../../bin/agent ../../Dockerfile task.yaml; echo "${TEMPORAL_ADDRESS:-}"; } | shasum | cut -c1-8)
+version=$({ cat ../../bin/agent ../../Dockerfile gateways.yaml sandboxes/*; echo "${TEMPORAL_ADDRESS:-}"; } | shasum | cut -c1-8)
+fill() { sed "s|VERSION|$version|g; s|IMAGE|$image|; s|\"TEMPORAL\"|\"${TEMPORAL_ADDRESS:-}\"|" "$1"; }
 
 if ! k -n triage get secret jobs >/dev/null 2>&1; then
 	openssl rand -hex 32 | tr -d '\n' | k -n triage create secret generic jobs --from-file=token=/dev/stdin
@@ -23,20 +22,20 @@ fi
 	data: {JOBS_TOKEN: .[0].data.token, XRAY_TOKEN: .[1].data.token, GEMINI_API_KEY: (env.GEMINI_API_KEY | @base64), GITHUB_TOKEN: (env.GITHUB_TOKEN | @base64)}}' |
 	k apply --server-side -f -
 
-if ! ax get task "reflector-$version" >/dev/null 2>&1; then
-	docker tag triage-agent:dev $repo
-	docker push -q $repo
-	image=$(docker inspect $repo --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^$repo@") # AX wants the digest
-	sed "s|VERSION|$version|; s|IMAGE|$image|; s|\"TEMPORAL\"|\"${TEMPORAL_ADDRESS:-}\"|" task.yaml | ax apply -f -
-fi
-sed "s|VERSION|$version|; s|\"TEMPORAL\"|\"${TEMPORAL_ADDRESS:-}\"|" watcher.yaml | k -n triage patch deployment triage-agent --patch-file /dev/stdin
-k -n triage scale deployment triage-agent --replicas 1
-k -n triage rollout status deployment/triage-agent --timeout 5m
+docker tag triage-agent:dev $repo
+docker push -q $repo
+image=$(docker inspect $repo --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^$repo@" | tail -1) # AX wants the digest
+fill gateways.yaml | ax apply -f -
+k -n triage create configmap sandboxes --from-literal=investigation.yaml="$(fill sandboxes/investigation.yaml)" \
+	--from-literal=chat.yaml="$(fill sandboxes/investigation.yaml)" --from-literal=reflection.yaml="$(fill sandboxes/reflection.yaml)" \
+	--dry-run=client -o yaml | k apply -f -
+fill watcher.yaml | k -n triage patch deployment triage-agent --patch-file /dev/stdin
 
-# AX keeps tasks forever, and can neither filter by label nor delete a task with its gateway.
+# Those of older versions. AX can neither filter by label nor delete a task with its gateway.
 for kind in task gateway; do
 	for old in $(ax get ${kind}s | awk 'NR > 1 {print $1}'); do
-		if [ "${old#*-}" != "$version" ] && ax get $kind "$old" | grep -qx ' *app: triage-agent-reasoner'; then
+		text=$(ax get $kind "$old") || continue # deleted by now
+		if echo "$text" | grep -q 'app: triage-agent-reasoner' && ! echo "$text" | grep -q "version: .*$version"; then
 			ax delete $kind "$old" || echo "$old was not deleted, the next deployment tries again"
 		fi
 	done

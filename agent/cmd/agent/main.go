@@ -32,6 +32,7 @@ import (
 	"github.com/nomatterz/always-on-labs/agent/internal/memory"
 	"github.com/nomatterz/always-on-labs/agent/internal/pipeline"
 	"github.com/nomatterz/always-on-labs/agent/internal/reasoning"
+	"github.com/nomatterz/always-on-labs/agent/internal/sandbox"
 	"github.com/nomatterz/always-on-labs/agent/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/agent/internal/servicemap/beyla"
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
@@ -116,12 +117,12 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 		return reasoner.For(clusters).Answer(ctx, rec, messages, progress)
 	}
 	g, ctx := errgroup.WithContext(ctx)
-	investigate, reflect, err := background(ctx, g, c, reasoner, log)
+	investigate, reflect, err := background(c, reasoner, log)
 	if err != nil {
 		return err
 	}
 	g.Go(func() error {
-		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Lanes: splitList(c.jobs), Investigate: investigate, Reflect: reflect, Answer: answer,
+		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Lane: c.lane, Investigate: investigate, Reflect: reflect, Answer: answer,
 			Usage: c.reasoning.Usage, Log: log}.Run(ctx)
 		return nil
 	})
@@ -135,22 +136,18 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 
 // background returns what reasoner does without a person who waits for it. With --temporal-address,
 // it goes on after a restart.
-func background(ctx context.Context, g *errgroup.Group, c config, reasoner *reasoning.Reasoner, log zerolog.Logger) (pipeline.InvestigateFunc, pipeline.ReflectFunc, error) {
+func background(c config, reasoner *reasoning.Reasoner, log zerolog.Logger) (pipeline.InvestigateFunc, pipeline.ReflectFunc, error) {
 	if c.temporalAddress == "" {
 		return reasoner.Investigate, reasoner.Reflect, nil
 	}
-	d, err := durable.New(c.temporalAddress, reasoner, splitList(c.jobs), log)
+	d, err := durable.New(c.temporalAddress, reasoner, log)
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid --temporal-address: %w", err)
 	}
-	g.Go(func() error {
-		d.Run(ctx)
-		return nil
-	})
 	return d.Investigate, d.Reflect, nil
 }
 
-// runWatcher runs everything, but leaves all reasoning to AX tasks in modeWatcher.
+// runWatcher runs everything, but leaves all reasoning to sandboxes in modeWatcher.
 func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	clients, err := newClients(c.kubeconfig, c.contexts, log)
 	if err != nil {
@@ -187,15 +184,11 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	var answer web.AnswerFunc
 	var talk web.TalkFunc
 	if c.mode == modeWatcher {
-		investigator, err := jobs.NewAXTask(c.axServer, c.axInvestigationTask)
+		ax, err := sandbox.NewAX(c.axServer, c.axTemplates)
 		if err != nil {
-			return fmt.Errorf("invalid --ax-server or --ax-investigation-task: %w", err)
+			return fmt.Errorf("invalid --ax-server or --ax-templates: %w", err)
 		}
-		reflector, err := jobs.NewAXTask(c.axServer, c.axReflectionTask)
-		if err != nil {
-			return fmt.Errorf("invalid --ax-reflection-task: %w", err)
-		}
-		queue := jobs.NewQueue(c.jobsToken, c.reasoning.Usage, investigator, reflector, c.axIdle, log)
+		queue := jobs.NewQueue(c.jobsToken, c.reasoning.Usage, sandbox.NewPool(ax, log), c.axIdle, log)
 		queue.Clusters = clusters
 		// No voice: the gateway of AX refuses the WebSocket that it needs.
 		investigate, reflect, answer = queue.Investigate, queue.Reflect, queue.Answer
@@ -211,7 +204,7 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		if err != nil {
 			return err
 		}
-		if investigate, reflect, err = background(ctx, g, c, reasoner, log); err != nil {
+		if investigate, reflect, err = background(c, reasoner, log); err != nil {
 			return err
 		}
 		answer, talk = reasoner.Answer, reasoner.Talk
@@ -246,10 +239,12 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		pipeline.Decide(ctx, decisions, records, model, rules, log)
 		return nil
 	})
-	g.Go(func() error {
-		pipeline.Investigate(ctx, investigations, records, clients, investigate, log)
-		return nil
-	})
+	for range c.parallel {
+		g.Go(func() error {
+			pipeline.Investigate(ctx, investigations, records, clients, investigate, log)
+			return nil
+		})
+	}
 	g.Go(func() error {
 		pipeline.Reflect(ctx, records, c.reflectionInterval, due, reflect, log)
 		return nil

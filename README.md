@@ -35,11 +35,11 @@ All labs build on this one agent.
 
 | Requirement | What was done |
 |---|---|
-| Run in abox, with access to x-ray, Kubernetes and GitHub | The agent uses all three, from its pod and from a [sandbox](agent/deploy/ax/task.yaml). It runs in our own cluster instead of abox |
+| Run in abox, with access to x-ray, Kubernetes and GitHub | The agent uses all three, from its pod and from a [sandbox](agent/deploy/ax/sandboxes/investigation.yaml). It runs in our own cluster instead of abox |
 | Get to know AX and AX Studio | Both are installed and were [used](lab-4/README.md#the-sandboxes) |
 | Start a sample sandbox | Started, inspected, suspended and resumed: [steps](lab-4/README.md#the-sandboxes) |
-| Extra: the agent manages actors | It wakes [two AX tasks](lab-4/README.md#the-sandboxes) when there is work, and suspends them after a minute without |
-| Extra: the agent schedules tasks, such as "cluster report in 5 min" | Not done. It only writes a health summary at a fixed interval |
+| Extra: the agent manages actors | It makes [a sandbox for each investigation](lab-4/README.md#the-sandboxes), suspends it after its job, and deletes old ones |
+| Extra: the agent schedules tasks, such as "cluster report in 5 min" | Done [in lab 5](lab-5/README.md#run): "status in 5 minutes" in the chat, or on the page "Schedules" |
 | Optional: codelab on Agent Substrate | Not part of this repo |
 
 ## Lab 5: workflows with Temporal

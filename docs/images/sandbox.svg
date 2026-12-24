@@ -3,8 +3,8 @@
 <style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
 <defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
 <rect x=".5" y=".5" width="999" height="555" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
-<rect x="360" y="75" width="206" height="150" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="463.0" y="94" class="f">sandbox, asleep without work</text>
-<rect x="360" y="245" width="206" height="150" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="463.0" y="264" class="f">sandbox, asleep without work</text>
+<rect x="360" y="75" width="206" height="150" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="463.0" y="94" class="f">a new sandbox each time</text>
+<rect x="360" y="245" width="206" height="150" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="463.0" y="264" class="f">a new sandbox each time</text>
 <path d="M115 76 L115 110" class="a" marker-end="url(#e)"/>
 <path d="M210 143 L376 143" class="a" marker-end="url(#e)"/>
 <path d="M376 185 L210 185" class="a" marker-end="url(#e)"/>
@@ -32,10 +32,10 @@
 <text x="463.0" y="325" class="s">an AX task:</text>
 <text x="463.0" y="343" class="s">reviews and organizes</text>
 <text x="463.0" y="361" class="s">the memory</text>
-<text x="285" y="134" class="l" text-anchor="middle">1. wakes it (AX)</text>
+<text x="285" y="134" class="l" text-anchor="middle">1. makes it (AX)</text>
 <text x="285" y="161" class="l" text-anchor="middle">2. asks for a job,</text>
 <text x="285" y="177" class="l" text-anchor="middle">3. sends the result</text>
-<text x="285" y="304" class="l" text-anchor="middle">1. wakes it (AX)</text>
+<text x="285" y="304" class="l" text-anchor="middle">1. makes it (AX)</text>
 <text x="285" y="331" class="l" text-anchor="middle">2. asks for a job,</text>
 <text x="285" y="347" class="l" text-anchor="middle">3. sends the result</text>
 <rect x="612" y="107" width="144" height="102" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="684.0" y="145" class="t">AX gateway</text>

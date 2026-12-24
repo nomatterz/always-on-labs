@@ -17,7 +17,7 @@ The course demo, the mentor's agent, solves this with Temporal. We use it as the
 - **It can be repeated**, such as "every 10 minutes". Then the workflow goes back to waiting, like the loops of the demo. Code compares the open issues with those of the last assessment, and only calls the model if they changed.
 - **There are no hidden limits.** A person chooses how often and how long. The page shows every schedule with its next time, its last result, what it can cost at most, and a button to cancel it. The limits per model still hold ([ADR 17](0017-model-limits.md)). We first stopped a repeated one after 30 assessments, but that ends it just when the cluster is unstable.
 - **One setting, `--temporal-address`, turns it on.** Without it, the agent never contacts Temporal. If Temporal does not answer, the agent logs a warning and works without it.
-- **Each sub-agent does its own steps**, on a task queue of its own: `investigation` or `reflection`. So the reflector still never reaches the cluster.
+- **Each workflow has a task queue of its own**, as in the demo. Its steps are done in the sandbox that waits for it, and by nobody if nobody waits. So a workflow that was given up makes no more model calls, and a reflection never reaches the cluster.
 - **A workflow is named after what it is about.** After a restart, the agent joins the one that is running. It uses a finding from the last hour again, unless a person asks or there is a new kind of warning.
 
 ## Which workflows, and why
@@ -35,13 +35,13 @@ Chat and voice are not workflows: someone waits for the answer, and asks again i
 ## Other differences from the demo
 
 - **No chat rooms.** The demo uses Matrix to show what the agents tell each other. Our web page has a chat and shows the results.
-- **Two fixed sandboxes that sleep**, not a new one for each job ([ADR 11](0011-lab-4-in-cluster-and-ax.md)).
+- **The chat has a sandbox too**, one that sleeps between questions. In the demo, the always-on agent answers itself.
 - **A model that is down is tried again until the workflow is 15 minutes old**, with up to 5 minutes between attempts. The demo gives up after 4 attempts, but then the finished steps are lost, which we want to avoid. A request that the model rejects as wrong is not repeated.
 - **After an update with other steps, a running workflow fails and starts again.** The demo tests new code against saved histories, so that long watches survive an update. Our workflows take minutes.
 
 ## Consequences
 
-- If a problem is over before its cause is found, its workflow can stay open for up to 15 minutes. Its model calls count towards the limits ([ADR 17](0017-model-limits.md)), and it makes none while its sandbox sleeps.
+- If a problem is over before its cause is found, its workflow stays open for up to 15 minutes, but does nothing.
 - Workflow code must do the same each time that it runs. So it takes the time from the workflow, not from the clock.
 - A step that was cut off in the middle runs again, so one model call can be paid for twice. Tools can be repeated, because they only read.
 - The result of a step can have at most 2 MB. A larger tool result fails, and the model is told so.

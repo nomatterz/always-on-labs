@@ -6,26 +6,24 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
 
-	"github.com/nomatterz/always-on-labs/agent/internal/jobs"
 	"github.com/nomatterz/always-on-labs/agent/internal/reasoning"
 	"github.com/nomatterz/always-on-labs/agent/internal/usage"
 )
 
 // config holds the settings. Those for the reasoning model are in its own config.
 type config struct {
-	mode                                  string // one of the modes below
-	watcherURL                            string // for modeReasoner
-	jobsToken                             string // shared by the watcher and its reasoner
-	axServer                              string // for modeWatcher, as the next three
-	axInvestigationTask, axReflectionTask string
-	axIdle                                time.Duration
-	jobs                                  string // for modeReasoner
+	mode                  string // one of the modes below
+	watcherURL            string // for modeReasoner
+	jobsToken             string // shared by the watcher and its reasoner
+	lane                  string // for modeReasoner
+	axServer, axTemplates string // for modeWatcher, as the next one
+	axIdle                time.Duration
+	parallel              int // investigations
 
 	kubeconfig, contexts string
 	addr                 string
@@ -79,13 +77,13 @@ func loadConfig(flags *flag.FlagSet, args []string) (config, error) {
 }
 
 func (c *config) addFlags(flags *flag.FlagSet) {
-	flags.StringVar(&c.mode, "mode", modeFull, "full does everything in this process; watcher leaves investigations, reflections and the chat to the reasoners in --ax-investigation-task and --ax-reflection-task, and has no voice; reasoner does them for the watcher at --watcher-url")
-	flags.StringVar(&c.axInvestigationTask, "ax-investigation-task", "", "AX `task`, as atespace/name, that investigates and answers the chat for --mode=watcher; it is resumed when there is work")
-	flags.StringVar(&c.axReflectionTask, "ax-reflection-task", "", "AX `task`, as atespace/name, that reflects for --mode=watcher")
-	flags.StringVar(&c.jobs, "jobs", strings.Join(jobs.Lanes, ","), "comma-separated kinds of `jobs` that --mode=reasoner does")
+	flags.StringVar(&c.mode, "mode", modeFull, "full does everything in this process; watcher leaves investigations, reflections and the chat to reasoners, each in a sandbox of its own, and has no voice; reasoner does them for the watcher at --watcher-url")
+	flags.StringVar(&c.lane, "lane", "", "`name` under which --mode=reasoner gets its jobs, which the watcher gives to each sandbox")
+	flags.IntVar(&c.parallel, "parallel-investigations", 3, "how many problems are investigated at the same `time`; the limits per minute in --model-limits count for each sandbox alone")
+	flags.StringVar(&c.axTemplates, "ax-templates", "", "`directory` with the tasks investigation.yaml, reflection.yaml and chat.yaml, from which --mode=watcher makes its sandboxes")
 	flags.StringVar(&c.watcherURL, "watcher-url", "", "`URL` of the watcher, for --mode=reasoner")
-	flags.StringVar(&c.axServer, "ax-server", "ax-server.ax-system:8080", "`address` of the API of AX, for the tasks")
-	flags.DurationVar(&c.axIdle, "ax-idle", time.Minute, "suspend an AX task after this time without work")
+	flags.StringVar(&c.axServer, "ax-server", "ax-server.ax-system:8080", "`address` of the API of AX, which runs the sandboxes")
+	flags.DurationVar(&c.axIdle, "ax-idle", time.Minute, "suspend the sandbox of the chat after this time without a question")
 	flags.StringVar(&c.kubeconfig, "kubeconfig", "", "kubeconfig `path` (default $KUBECONFIG, then ~/.kube/config)")
 	flags.StringVar(&c.contexts, "contexts", "", "comma-separated kubeconfig contexts to watch (default all)")
 	flags.StringVar(&c.addr, "http-addr", "localhost:8090", "listen `address` for the web page, /mcp, /healthz and /readyz")
@@ -141,16 +139,14 @@ func (c *config) validate() error {
 	if c.mode != modeFull && c.mode != modeWatcher && c.mode != modeReasoner {
 		return fmt.Errorf("unknown --mode %q", c.mode)
 	}
-	if c.mode == modeWatcher && (c.axInvestigationTask == "" || c.axReflectionTask == "") {
-		return errors.New("--mode=watcher needs --ax-investigation-task and --ax-reflection-task")
+	if c.mode == modeWatcher && c.axTemplates == "" {
+		return errors.New("--mode=watcher needs --ax-templates")
 	}
-	for _, name := range splitList(c.jobs) {
-		if !slices.Contains(jobs.Lanes, name) {
-			return fmt.Errorf("unknown kind of job %q in --jobs", name)
-		}
+	if c.parallel < 1 {
+		return errors.New("--parallel-investigations must be at least 1")
 	}
-	if c.mode == modeReasoner && c.watcherURL == "" {
-		return errors.New("--mode=reasoner needs --watcher-url")
+	if c.mode == modeReasoner && (c.watcherURL == "" || c.lane == "") {
+		return errors.New("--mode=reasoner needs --watcher-url and --lane")
 	}
 	if c.mode != modeFull && c.jobsToken == "" {
 		return fmt.Errorf("--mode=%s needs a shared secret in JOBS_TOKEN", c.mode)
