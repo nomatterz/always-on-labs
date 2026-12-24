@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -32,14 +30,11 @@ const (
 // gets a preview instead and reads the parts it needs. We do not control what MCP
 // servers return, and the model is sent every result again at each step.
 type offloaded struct {
-	limit int    // in bytes
-	dir   string // has a file for each result, named by its id
+	limit int // in bytes
 
 	mu    sync.Mutex // the model can call tools in parallel
-	saved int
+	saved []string   // the result with id 1 first
 }
-
-func (o *offloaded) path(id int) string { return filepath.Join(o.dir, strconv.Itoa(id)) }
 
 // after is an llmagent.AfterToolCallback. What it returns, if anything, replaces the
 // result of the tool.
@@ -66,12 +61,9 @@ func (o *offloaded) after(_ agent.Context, called tool.Tool, _, result map[strin
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if err := os.WriteFile(o.path(o.saved+1), []byte(text), 0o600); err != nil {
-		return map[string]any{"note": "The result is too large to show, and saving it failed: " + err.Error(), "preview": cut(text, previewBytes)}, nil
-	}
-	o.saved++
+	o.saved = append(o.saved, text)
 	return map[string]any{
-		"result_id": o.saved,
+		"result_id": len(o.saved),
 		"note":      fmt.Sprintf("The result is too large to show: %d bytes in %d lines. This is only its start. Search it, or read more, with %s.%s", len(encoded), strings.Count(text, "\n")+1, readResult, hint),
 		"preview":   cut(text, previewBytes),
 	}, nil
@@ -97,19 +89,17 @@ func (o *offloaded) readTool() (tool.Tool, error) {
 
 // read returns numbered lines, at most about half of the limit.
 func (o *offloaded) read(args readArgs) (string, error) {
-	text, err := os.ReadFile(o.path(args.ResultID))
-	if errors.Is(err, os.ErrNotExist) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if args.ResultID < 1 || args.ResultID > len(o.saved) {
 		return "", fmt.Errorf("there is no result %d", args.ResultID)
-	}
-	if err != nil {
-		return "", err
 	}
 	pattern, err := regexp.Compile("(?i)" + args.Pattern)
 	if err != nil {
 		return "", err
 	}
 	var out strings.Builder
-	lines := strings.Split(string(text), "\n")
+	lines := strings.Split(o.saved[args.ResultID-1], "\n")
 	for i := max(args.FromLine, 1) - 1; i < len(lines); i++ {
 		match := pattern.FindStringIndex(lines[i])
 		if match == nil {

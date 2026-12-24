@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" role="img">
+<title>An investigation goes on after a restart</title>
+<style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
+<defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
+<rect x=".5" y=".5" width="999" height="299" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<rect x="14" y="12" width="456" height="116" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="242.0" y="31" class="f">the investigator</text>
+<rect x="530" y="12" width="456" height="116" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="758.0" y="31" class="f">the investigator, started again</text>
+<path d="M158 77 L178 77" class="a" marker-end="url(#e)"/>
+<path d="M306 77 L326 77" class="a" marker-end="url(#e)"/>
+<path d="M674 77 L694 77" class="a" marker-end="url(#e)"/>
+<path d="M822 77 L842 77" class="a" marker-end="url(#e)"/>
+<path d="M474 92 L526 92" class="a" stroke-dasharray="5 4" marker-end="url(#e)"/>
+<path d="M94 112 L94 190" class="a" marker-end="url(#e)"/>
+<path d="M242 112 L242 190" class="a" marker-end="url(#e)"/>
+<path d="M390 112 L390 190" class="a" marker-end="url(#e)"/>
+<path d="M610 112 L610 190" class="a" marker-end="url(#e)"/>
+<path d="M758 112 L758 190" class="a" marker-end="url(#e)"/>
+<path d="M538 190 L538 128" class="a" marker-end="url(#e)"/>
+<rect x="30" y="42" width="128" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="94.0" y="73" class="t">Model</text>
+<text x="94.0" y="92" class="s">what to check?</text>
+<rect x="178" y="42" width="128" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="242.0" y="73" class="t">Kubernetes</text>
+<text x="242.0" y="92" class="s">the pod</text>
+<rect x="326" y="42" width="128" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="390.0" y="73" class="t">Model</text>
+<text x="390.0" y="92" class="s">what next?</text>
+<rect x="546" y="42" width="128" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="610.0" y="73" class="t">Tempo</text>
+<text x="610.0" y="92" class="s">the traces</text>
+<rect x="694" y="42" width="128" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="758.0" y="73" class="t">Model</text>
+<text x="758.0" y="92" class="s">what is the cause?</text>
+<rect x="842" y="42" width="128" height="70" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="906.0" y="73" class="t">Finding</text>
+<text x="906.0" y="92" class="s">cause and fix</text>
+<text x="500" y="72" class="t" style="fill:#dc2626">stop</text>
+<rect x="30" y="190" width="940" height="56" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="500.0" y="214" class="t">Temporal</text>
+<text x="500.0" y="233" class="s">keeps the result of each finished step</text>
+<text x="500" y="160" class="l" text-anchor="end">gives back what</text>
+<text x="500" y="176" class="l" text-anchor="end">is already done</text>
+<rect x="34" y="264" width="16" height="16" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="58" y="277" class="l">added in lab 5</text>
+<rect x="190" y="264" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="214" y="277" class="l">was there before</text>
+
+</svg>

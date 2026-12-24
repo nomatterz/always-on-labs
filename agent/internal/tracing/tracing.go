@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/sdk/trace"
+	"go.temporal.io/googleadk"
 )
 
 // Setup starts sending traces if OTEL_EXPORTER_OTLP_ENDPOINT is set. The
@@ -25,7 +26,8 @@ func Setup(ctx context.Context, failed func(error)) (stop func(context.Context) 
 	if err != nil {
 		return nil, err
 	}
-	provider := trace.NewTracerProvider(trace.WithBatcher(phoenixExporter{exporter}))
+	// A workflow that goes on after a restart repeats its steps so far, but not in the traces.
+	provider := googleadk.NewReplaySafeTracerProvider(trace.WithBatcher(phoenixExporter{exporter}))
 	otel.SetTracerProvider(provider)
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(failed))
 	return provider.Shutdown, nil

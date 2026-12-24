@@ -96,7 +96,7 @@ func (r *Reasoner) Talk(ctx context.Context, rec *store.Record, messages []strin
 			return err
 		}
 		if event.UsageMetadata != nil {
-			r.countTokens(r.voice, event.UsageMetadata)
+			countTokens(r.usage, r.voice.Name(), event.UsageMetadata)
 		}
 		sayEvent(event, say, &transcript)
 	}

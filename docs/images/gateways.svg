@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" role="img">
+<title>The two gateways</title>
+<style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
+<defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
+<rect x=".5" y=".5" width="999" height="249" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<rect x="330" y="12" width="250" height="226" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="455.0" y="31" class="f">agentgateway</text>
+<path d="M210 56 L350 64" class="a" marker-end="url(#e)"/>
+<path d="M210 145 L350 162" class="a" marker-end="url(#e)"/>
+<path d="M210 209 L350 192" class="a" marker-end="url(#e)"/>
+<path d="M560 64 L700 56" class="a" marker-end="url(#e)"/>
+<path d="M560 177 L700 177" class="a" marker-end="url(#e)"/>
+<rect x="20" y="24" width="190" height="64" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="115.0" y="52" class="t">You</text>
+<text x="115.0" y="71" class="s">http://*.localhost</text>
+<rect x="20" y="120" width="190" height="50" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="115.0" y="141" class="t">Agent</text>
+<text x="115.0" y="160" class="s">the always-on pod</text>
+<rect x="20" y="184" width="190" height="50" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="115.0" y="205" class="t">Sandboxes</text>
+<text x="115.0" y="224" class="s">by way of AX</text>
+<rect x="350" y="40" width="210" height="48" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="455.0" y="69" class="t">web</text>
+<rect x="350" y="130" width="210" height="94" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="455.0" y="164" class="t">agents</text>
+<text x="455.0" y="183" class="s">only for the agent</text>
+<text x="455.0" y="201" class="s">and its sandboxes</text>
+<rect x="700" y="24" width="280" height="64" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="840.0" y="52" class="t">Web pages</text>
+<text x="840.0" y="71" class="s">agent, Temporal, Grafana, ...</text>
+<rect x="700" y="120" width="280" height="114" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="840.0" y="155" class="t">All that the agent calls</text>
+<text x="840.0" y="174" class="s">Gemini, MCP servers, x-ray,</text>
+<text x="840.0" y="192" class="s">Temporal, AX,</text>
+<text x="840.0" y="210" class="s">metrics, traces</text>
+</svg>

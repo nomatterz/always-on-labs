@@ -27,13 +27,13 @@ var record = store.Record{
 func TestReasonerGetsWholeContextOfRecord(t *testing.T) {
 	var got string
 	q := start(t, &sandbox{}, Worker{Investigate: func(_ context.Context, r store.Record) (store.Finding, error) {
-		got, _ = r.Summary()
+		got, _ = r.Summary(time.Time{})
 		return store.Finding{}, nil
 	}})
 	if _, err := q.Investigate(deadline(t), record); err != nil {
 		t.Fatal(err)
 	}
-	if want, _ := record.Summary(); got != want {
+	if want, _ := record.Summary(time.Time{}); got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
@@ -360,4 +360,18 @@ func deadline(t *testing.T) context.Context {
 
 func find(context.Context, store.Record) (store.Finding, error) {
 	return store.Finding{Text: "found"}, nil
+}
+
+func TestRequestsBetweenJobsAreReported(t *testing.T) {
+	r := &reported{counter: &usage.Counter{}}
+	r.begin(nil)
+	r.end()
+	if err := r.counter.Request(t.Context(), "m"); err != nil { // by a workflow that goes on
+		t.Fatal(err)
+	}
+	r.begin(nil)
+	before, after := r.end()
+	if got := after["m"].Requests - before["m"].Requests; got != 1 {
+		t.Errorf("reported %d requests, want 1", got)
+	}
 }

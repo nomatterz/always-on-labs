@@ -26,6 +26,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/nomatterz/always-on-labs/agent/internal/decision"
+	"github.com/nomatterz/always-on-labs/agent/internal/durable"
 	"github.com/nomatterz/always-on-labs/agent/internal/jobs"
 	"github.com/nomatterz/always-on-labs/agent/internal/mcpserver"
 	"github.com/nomatterz/always-on-labs/agent/internal/memory"
@@ -115,8 +116,12 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 		return reasoner.For(clusters).Answer(ctx, rec, messages, progress)
 	}
 	g, ctx := errgroup.WithContext(ctx)
+	investigate, reflect, err := background(ctx, g, c, reasoner, log)
+	if err != nil {
+		return err
+	}
 	g.Go(func() error {
-		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Lanes: splitList(c.jobs), Investigate: reasoner.Investigate, Reflect: reasoner.Reflect, Answer: answer,
+		jobs.Worker{WatcherURL: c.watcherURL, Token: c.jobsToken, Lanes: splitList(c.jobs), Investigate: investigate, Reflect: reflect, Answer: answer,
 			Usage: c.reasoning.Usage, Log: log}.Run(ctx)
 		return nil
 	})
@@ -126,6 +131,23 @@ func runReasoner(ctx context.Context, c config, log zerolog.Logger) error {
 	serve(ctx, g, c.addr, mux, log)
 	log.Info().Str("component", "agent").Str("mode", c.mode).Str("watcher", c.watcherURL).Msg("agent started")
 	return g.Wait()
+}
+
+// background returns what reasoner does without a person who waits for it. With --temporal-address,
+// it goes on after a restart.
+func background(ctx context.Context, g *errgroup.Group, c config, reasoner *reasoning.Reasoner, log zerolog.Logger) (pipeline.InvestigateFunc, pipeline.ReflectFunc, error) {
+	if c.temporalAddress == "" {
+		return reasoner.Investigate, reasoner.Reflect, nil
+	}
+	d, err := durable.New(c.temporalAddress, reasoner, splitList(c.jobs), log)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid --temporal-address: %w", err)
+	}
+	g.Go(func() error {
+		d.Run(ctx)
+		return nil
+	})
+	return d.Investigate, d.Reflect, nil
 }
 
 // runWatcher runs everything, but leaves all reasoning to AX tasks in modeWatcher.
@@ -147,6 +169,15 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	rules := decision.Rules{CriticalNamespaces: splitList(c.criticalNamespaces), FailingPods: c.blastRadius}
 
 	known := mcpserver.New(records, c.reasoning.Usage, serviceMap)
+	forChat := known
+	var statuses *durable.Statuses
+	if c.temporalAddress != "" {
+		if statuses, err = durable.NewStatuses(c.temporalAddress, log); err != nil {
+			return fmt.Errorf("invalid --temporal-address: %w", err)
+		}
+		forChat = mcpserver.New(records, c.reasoning.Usage, serviceMap)
+		mcpserver.AddSchedule(forChat, statuses.Schedule)
+	}
 	clusters := slices.Sorted(maps.Keys(clients))
 	g, ctx := errgroup.WithContext(ctx)
 
@@ -168,19 +199,32 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		queue.Clusters = clusters
 		// No voice: the gateway of AX refuses the WebSocket that it needs.
 		investigate, reflect, answer = queue.Investigate, queue.Reflect, queue.Answer
-		mux.Handle("/jobs/", queue.Handler(mcpserver.Handler(known)))
+		mux.Handle("/jobs/", queue.Handler(mcpserver.Handler(forChat)))
 		g.Go(func() error {
 			queue.Run(ctx)
 			return nil
 		})
 	} else {
 		llm := c.reasoning
-		llm.AgentMCP, llm.Clusters = known, clusters
+		llm.AgentMCP, llm.Clusters = forChat, clusters
 		reasoner, err := reasoning.New(ctx, llm)
 		if err != nil {
 			return err
 		}
-		investigate, reflect, answer, talk = reasoner.Investigate, reasoner.Reflect, reasoner.Answer, reasoner.Talk
+		if investigate, reflect, err = background(ctx, g, c, reasoner, log); err != nil {
+			return err
+		}
+		answer, talk = reasoner.Answer, reasoner.Talk
+	}
+	var scheduled web.Statuses
+	if statuses != nil {
+		scheduled = statuses
+		g.Go(func() error {
+			statuses.Run(ctx, func(ctx context.Context) (store.Finding, error) {
+				return answer(ctx, nil, []string{reasoning.StatusQuestion}, nil)
+			})
+			return nil
+		})
 	}
 	var remembered web.Memory
 	var due func() bool
@@ -228,7 +272,7 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 		})
 	}
 
-	mux.Handle("/", web.Handler(records, c.reasoning.Usage, serviceMap, remembered, answer, talk, log))
+	mux.Handle("/", web.Handler(records, c.reasoning.Usage, serviceMap, remembered, scheduled, answer, talk, log))
 	mux.Handle("/mcp", web.LocalOnly(mcpserver.Handler(known)))
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {

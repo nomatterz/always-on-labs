@@ -34,7 +34,7 @@ So far we have single examples, not measurements. **The first step is a fixed se
 | Does the memory help? | It is the point of lab 4, but we only saw examples | Same failures with and without x-ray: right causes, model calls, tokens |
 | Do patterns help, or do they mislead? | They come from a model, and an investigation reads them first | Same failures with facts only, with patterns only, and with both. Add a wrong pattern on purpose |
 | Does the reflection loop organize the memory well? | Code checks what it may do, not whether a pattern is true or useful. The first nine were mostly concrete, but one mixed two problems and one repeated three others. The facts behind a poor pattern are deleted after 12 hours | A fixed set of past issues with known patterns: count what the loop finds, misses and invents, over several passes |
-| Which model for reflection? | The light `gemini-3.5-flash-lite` wrote "fails repeatedly". `gemini-4-hydrogen` saw that three services failed right after a wrong image. That was one pass each | Same past issues, several models, several passes. A person rates the patterns |
+| Which model for reflection? | The light `gemini-3.5-flash-lite` wrote "fails repeatedly". `gemini-4-hydrogen` saw that three services failed right after a wrong image. That was one pass each. In a later pass, flash-lite dropped the facts of 20 old issues at once and saved no new pattern. It is the one in use, for its larger free quota | Same past issues, several models, several passes. A person rates the patterns |
 | Which model for investigations? | They run more often, so the price matters more | Same failures: right causes for the money |
 | How often to reflect? | Every 3 hours was chosen to fit into 20 free calls a day, not because it is best. One pass used 2 calls, 33,500 input and 6,800 output tokens, about $0.10 if paid | Compare 30 minutes, 3 hours and once a day: new patterns per pass, and how old the headline gets |
 | Are 12 hours the right protection for facts? | It is a guess. Too short loses details, too long makes each pass more expensive | Look at dropped facts after a few weeks: did a later investigation miss them? |
@@ -59,7 +59,7 @@ So far we have single examples, not measurements. **The first step is a fixed se
 
 **Telling people**
 
-- The agent only shows what it found. How should it reach someone who does not have the page open: a chat message, a page to whoever is on call? Only for high severity, or also for a medium one that lasts or keeps coming back? Too many messages are ignored.
+- The agent only shows what it found, also a status that was asked for. How should it reach someone who does not have the page open: a chat message, a page to whoever is on call? Only for high severity, or also for a medium one that lasts or keeps coming back? Too many messages are ignored.
 
 **Investigations**
 

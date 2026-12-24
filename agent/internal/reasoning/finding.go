@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"google.golang.org/adk/v2/platform"
+
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
 )
 
@@ -30,7 +32,7 @@ func (f finding) text() string {
 
 // Investigate looks for the cause of the warnings in rec.
 func (r *Reasoner) Investigate(ctx context.Context, rec store.Record) (store.Finding, error) {
-	input, err := rec.Summary()
+	input, err := rec.Summary(platform.Now(ctx)) // in a workflow, the same time whenever it runs again
 	if err != nil {
 		return store.Finding{}, err
 	}

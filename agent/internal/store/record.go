@@ -74,11 +74,28 @@ type Record struct {
 	since time.Time // start of the issue, which can be that of an earlier copy
 }
 
+// Sent is a Record for an investigation in another process. Its JSON has what that of the Record
+// leaves out for the web page.
+type Sent struct {
+	Of                           Record
+	Facts, Earlier, Dependencies []string `json:",omitempty"`
+}
+
+// Send returns r to be sent.
+func Send(r Record) Sent { return Sent{r, r.Facts, r.Earlier, r.Dependencies} }
+
+// Record returns what was sent.
+func (s Sent) Record() Record {
+	r := s.Of
+	r.Facts, r.Earlier, r.Dependencies = s.Facts, s.Earlier, s.Dependencies
+	return r
+}
+
 // Uninvestigated reports whether the record has a warning reason that no investigation covered.
 func (r Record) Uninvestigated() bool { return len(r.Warnings) > r.InvestigatedReasons }
 
-// Summary describes the record to a model, with ages because models are poor at date arithmetic.
-func (r Record) Summary() (string, error) {
+// Summary describes the record to a model, with ages at now because models are poor at date arithmetic.
+func (r Record) Summary(now time.Time) (string, error) {
 	type warning struct {
 		Reason, Note string
 		Count        int
@@ -94,7 +111,7 @@ func (r Record) Summary() (string, error) {
 		Dependencies []string          `json:",omitempty"`
 	}{Resource: r.Resource, Count: r.Count, Service: r.Service, Facts: r.Facts, Earlier: r.Earlier, Dependencies: r.Dependencies}
 	for _, w := range r.Warnings {
-		in.Warnings = append(in.Warnings, warning{w.Reason, w.Note, w.Count, time.Since(w.LastSeen).Round(time.Second).String() + " ago"})
+		in.Warnings = append(in.Warnings, warning{w.Reason, w.Note, w.Count, now.Sub(w.LastSeen).Round(time.Second).String() + " ago"})
 	}
 	data, err := json.Marshal(in)
 	return string(data), err

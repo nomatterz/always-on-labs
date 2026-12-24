@@ -6,7 +6,7 @@ spec:
       containers:
         - name: agent
           env:
-            - {name: XRAY_MCP_URL, value: "http://xray.xray/mcp/t/triage"}
+            - {name: XRAY_MCP_URL, value: "http://xray.agentgateway-system.svc.cluster.local/mcp/t/triage"}
             - name: XRAY_TOKEN
               valueFrom:
                 secretKeyRef: {name: xray, key: token} # copied by make memory

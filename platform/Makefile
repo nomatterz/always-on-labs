@@ -4,12 +4,12 @@ HELM    := helm --kube-context kind-$(CLUSTER) upgrade --install
 AX      := $(HOME)/.ax/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help all tools axtools up cache registry gateway deploy xray ax sample studio token certs map load flag shop pause resume status stop start down
+.PHONY: help all tools axtools up cache registry gateway deploy xray ax temporal sample studio token certs map load flag shop pause resume status stop start down
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / {printf "%-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-all: up gateway deploy xray ax shop ## Create the cluster and everything in it
+all: up gateway deploy xray ax temporal shop ## Create the cluster and everything in it
 
 tools: axtools ## Install kind, kubectl, Helm, Docker CLI and colima and Go (Homebrew), ax and AX Studio
 	brew install kind kubernetes-cli helm docker colima go
@@ -39,10 +39,9 @@ gateway: ## Deploy agentgateway
 	$(KUBECTL) apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.2/experimental-install.yaml # agentgateway needs the experimental ones
 	$(HELM) agentgateway-crds oci://cr.agentgateway.dev/charts/agentgateway-crds --version 1.8.1 -n agentgateway-system --create-namespace
 	$(HELM) agentgateway oci://cr.agentgateway.dev/charts/agentgateway --version 1.8.1 -n agentgateway-system --wait
-	$(KUBECTL) create namespace monitoring --dry-run=client -o yaml | $(KUBECTL) apply -f -
-	$(KUBECTL) create namespace shop --dry-run=client -o yaml | $(KUBECTL) apply -f -
-	$(KUBECTL) apply -f gateway.yaml
-	$(KUBECTL) -n agentgateway-system wait gateway/web --for condition=Programmed --timeout 5m
+	for ns in monitoring shop triage xray temporal; do $(KUBECTL) create namespace $$ns --dry-run=client -o yaml | $(KUBECTL) apply -f -; done # for the routes
+	$(KUBECTL) apply -f gateway.yaml -f agents-gateway.yaml
+	$(KUBECTL) -n agentgateway-system wait gateway --all --for condition=Programmed --timeout 5m
 
 deploy: ## Deploy metrics-server, Beyla, VictoriaMetrics, Tempo, Grafana and Phoenix
 	$(HELM) metrics-server metrics-server --version 3.14.0 --repo https://kubernetes-sigs.github.io/metrics-server/ -n kube-system \
@@ -64,6 +63,10 @@ ax: ## Deploy Agent Substrate and AX, which run tasks in sandboxes
 	$(KUBECTL) -n otel-system delete deployment,service jaeger prometheus --ignore-not-found # we have Tempo and VictoriaMetrics
 	$(KUBECTL) -n otel-system rollout restart deployment/opentelemetry-collector
 	$(KUBECTL) -n otel-system rollout status deployment/opentelemetry-collector --timeout 2m
+
+temporal: ## Deploy Temporal, which keeps workflows across restarts
+	$(KUBECTL) apply -f temporal.yaml
+	$(KUBECTL) -n temporal rollout status deployment/temporal --timeout 5m
 
 sample: ## Start a sample sandbox in AX, look inside, and suspend it
 	$(AX)/ax --context kind-$(CLUSTER) get task sample >/dev/null 2>&1 || $(AX)/ax --context kind-$(CLUSTER) apply -f sample.yaml

@@ -1,6 +1,6 @@
 # Architecture decision records
 
-Decisions for the always-on cluster triage agent and the three certificate labs (2, 4 and 5). All are accepted and built, except ADR 12, which is not built yet.
+Decisions for the always-on cluster triage agent and the three certificate labs (2, 4 and 5). All are accepted and built.
 
 | ADR | Decision | Why | Labs |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Decisions for the always-on cluster triage agent and the three certificate labs 
 | [9](0009-embedded-web-ui.md) | One small web page embedded in the binary | We see what the agent does and can ask it, without a separate frontend project | 2, 4, 5 |
 | [10](0010-repo-layout.md) | One repo, with one folder for the agent and one for each lab | The labs are stages of one agent, so its code must not exist twice | 2, 4, 5 |
 | [11](0011-lab-4-in-cluster-and-ax.md) | One image: everything in a pod, or the watcher as a pod and the reasoner as two AX tasks | Watching never stops, reasoning is rare: so only the reasoning sleeps in a sandbox, without the real keys | 4 |
-| [12](0012-lab-5-temporal-workflows.md) | Optional Temporal workflows (not built yet) | Work that waits must survive a restart | 5 |
+| [12](0012-lab-5-temporal-workflows.md) | Investigations, reflections and a later status as Temporal workflows | After a restart they go on after the last finished step, and no call is paid for again. A status is not forgotten | 5 |
 | [13](0013-platform.md) | A local platform with eBPF monitoring | The agent needs real services with real failures, on one laptop | 2, 4, 5 |
 | [14](0014-service-map.md) | A measured service map | How bad a problem is depends on who needs the service, and a guessed map is worse than none | 2, 4, 5 |
 | [15](0015-traces-for-investigations.md) | Traces for investigations | They show which call fails, when events and logs do not | 2, 4, 5 |

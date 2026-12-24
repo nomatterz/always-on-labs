@@ -58,7 +58,9 @@ spec:
     matchLabels: {app: github-mcp}
   ingress:
     - from:
-        - podSelector:
-            matchLabels: {app: triage-agent}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: agentgateway-system}
+          podSelector:
+            matchLabels: {gateway.networking.k8s.io/gateway-name: agents}
       ports:
         - port: http

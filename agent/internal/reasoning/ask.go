@@ -3,8 +3,6 @@ package reasoning
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"strings"
 
 	"google.golang.org/adk/v2/agent"
@@ -42,12 +40,7 @@ type task struct {
 func (r *Reasoner) ask(ctx context.Context, t task) (f store.Finding, err error) {
 	ctx, end := tracing.Start(ctx, tracing.Agent, t.name, t.session, t.input)
 	defer func() { end(f.Text, err) }()
-	dir, err := os.MkdirTemp("", "tool-results-")
-	if err != nil {
-		return store.Finding{}, err
-	}
-	defer os.RemoveAll(dir)
-	a, err := r.newAgent(t, &f, dir)
+	a, err := r.newAgent(t, &f)
 	if err != nil {
 		return store.Finding{}, err
 	}
@@ -66,10 +59,6 @@ func (r *Reasoner) ask(ctx context.Context, t task) (f store.Finding, err error)
 		if errors.Is(err, agent.ErrLLMCallsLimitExceeded) {
 			f.LimitReached = true
 			break
-		}
-		if apiErr, ok := errors.AsType[genai.APIError](err); ok { // its full text is a page long
-			message, _, _ := strings.Cut(apiErr.Message, "\n")
-			return store.Finding{}, fmt.Errorf("model error %d: %s", apiErr.Code, strings.TrimSpace(message))
 		}
 		if err != nil {
 			return store.Finding{}, err
@@ -101,11 +90,10 @@ func (r *Reasoner) ask(ctx context.Context, t task) (f store.Finding, err error)
 	return f, nil
 }
 
-// newAgent returns an agent for t that notes its tool calls in f and saves large tool
-// results in dir.
-func (r *Reasoner) newAgent(t task, f *store.Finding, dir string) (agent.Agent, error) {
+// newAgent returns an agent for t that notes its tool calls in f.
+func (r *Reasoner) newAgent(t task, f *store.Finding) (agent.Agent, error) {
 	calls := &toolCalls{task: t, limit: r.maxToolCalls, finding: f}
-	large := &offloaded{limit: r.maxToolResult, dir: dir}
+	large := &offloaded{limit: r.maxToolResult}
 	read, err := large.readTool()
 	if err != nil {
 		return nil, err
@@ -150,21 +138,18 @@ func (r *Reasoner) newAgent(t task, f *store.Finding, dir string) (agent.Agent, 
 		Tools:               tools,
 		Toolsets:            toolsets,
 		BeforeModelCallbacks: []llmagent.BeforeModelCallback{
-			func(ctx agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
+			func(_ agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
 				if modelCalls >= r.maxModelCalls {
 					return nil, agent.ErrLLMCallsLimitExceeded
 				}
 				if modelCalls++; modelCalls == r.maxModelCalls {
 					req.Config.ToolConfig = answerNow(t.submit)
 				}
-				return nil, r.usage.Request(ctx, llm.Name())
+				return nil, nil
 			},
 		},
 		AfterModelCallbacks: []llmagent.AfterModelCallback{
 			func(_ agent.Context, resp *model.LLMResponse, _ error) (*model.LLMResponse, error) {
-				if resp != nil && !resp.Partial && resp.UsageMetadata != nil {
-					r.countTokens(llm, resp.UsageMetadata)
-				}
 				if resp != nil && !resp.Partial && onlySearches(resp.Content) && searches < r.maxToolCalls {
 					searches++
 					modelCalls--
@@ -207,10 +192,6 @@ func answerNow(submit tool.Tool) *genai.ToolConfig {
 // with values of the session, and our prompts contain queries with braces.
 func literal(instruction string) llmagent.InstructionProvider {
 	return func(agent.ReadonlyContext) (string, error) { return instruction, nil }
-}
-
-func (r *Reasoner) countTokens(m model.LLM, u *genai.GenerateContentResponseUsageMetadata) {
-	r.usage.Tokens(m.Name(), int(u.PromptTokenCount), int(u.TotalTokenCount-u.PromptTokenCount))
 }
 
 // text returns what the model said in c, without its thoughts.

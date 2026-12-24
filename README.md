@@ -10,7 +10,7 @@ All labs build on this one agent.
 |---|---|
 | [platform](platform/README.md) | The local cluster and what runs on it. Start here to run the agent |
 | [agent](agent/README.md) | The agent: code, manifests, settings and limits |
-| [lab-2](lab-2/README.md), [lab-4](lab-4/README.md) | How to run and check what each lab asks for |
+| [lab-2](lab-2/README.md), [lab-4](lab-4/README.md), [lab-5](lab-5/README.md) | How to run and check what each lab asks for |
 | [docs](docs/adr/README.md) | Design decisions, and [next steps](docs/next-steps.md) |
 
 ## Lab 2: the agent
@@ -44,4 +44,8 @@ All labs build on this one agent.
 
 ## Lab 5: workflows with Temporal
 
-Not done yet.
+| Requirement | What was done |
+|---|---|
+| Try to reproduce the demo | Used as the reference for the [design](lab-5/README.md#the-course-demo), and not run. Ours runs on our own cluster |
+| Implement any Temporal workflow, or "status in 5 minutes" | Both: [investigations and reflections](agent/internal/durable/durable.go) that go on after a restart, and a [status in X minutes](agent/internal/durable/status.go) from the chat: [steps](lab-5/README.md#run) |
+| Choose the workflows that suit our tasks best | [Compared with those of the demo](docs/adr/0012-lab-5-temporal-workflows.md#which-workflows-and-why) |
