@@ -8,7 +8,8 @@ What we are not sure about, and what we would try next. What is decided is in th
 4. [Where do we need Agent Substrate?](#4-where-do-we-need-agent-substrate)
 5. [What is Temporal worth here?](#5-what-is-temporal-worth-here)
 6. [What else can agentgateway do for us?](#6-what-else-can-agentgateway-do-for-us)
-7. [How do we know that a change helps?](#7-how-do-we-know-that-a-change-helps)
+7. [How should we talk to the agent?](#7-how-should-we-talk-to-the-agent)
+8. [How do we know that a change helps?](#8-how-do-we-know-that-a-change-helps)
 
 ## 1. How severe is a problem?
 
@@ -122,7 +123,28 @@ The version that we run can do more. We have not tried any of this yet:
 
 We would start with the limit, as it solves a problem that we have.
 
-## 7. How do we know that a change helps?
+## 7. How should we talk to the agent?
+
+**Today:** one can speak with the agent on its page. A voice model holds the conversation and answers from what the agent already knows, after about 2 seconds. Only harder questions go to the chat agent, which takes 5 to 13 seconds ([ADR 18](docs/adr/0018-voice.md)).
+
+**What bothers us**
+
+- **It does not work with sandboxes.** The gateway of the sandbox refuses the connection that voice needs, if it has to add the key. So there is voice only while everything runs in one pod.
+- **It depends on one provider.** The rest of the agent can use other models, but voice needs Gemini Live, and Chrome.
+- **Our limits do not fit.** A whole conversation counts as one request, and the microphone costs money also in silence.
+- **We have not tested a spoken conversation since the chat became an agent of its own.**
+
+**Ways to build it**
+
+| Way | Good | Bad |
+|---|---|---|
+| **Wait** for an AX with a newer Substrate, which allows such connections | Nothing to build, and voice moves into a sandbox | We do not know when it comes |
+| **Keep the voice in the always-on pod**, and only send its questions to the sandbox | Works now | This pod needs the key of the voice model, and hears everything |
+| **Three steps:** speech to text, our own ReAct agent, text to speech | Any provider, the same agent and memory as in the chat, and it can run in a sandbox | Slower. Is it still a conversation? |
+
+**What is it good for?** Perhaps less for asking, and more for being told: at night, the agent calls the person on duty, says in two sentences what is broken, and answers questions. That would also solve that nobody is told while the page is closed.
+
+## 8. How do we know that a change helps?
 
 We have single examples, not measurements. So the first step for all of the above is **a fixed set of failures** that a script can cause and undo, each with its known cause: a wrong image, too little memory, a dependency that is down, a failing probe, and some harmless ones.
 
