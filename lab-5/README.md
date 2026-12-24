@@ -25,6 +25,8 @@ Start the [platform](../platform/README.md) with `make all`, and put your keys i
 
 `go test ./internal/durable` shows the same without a cluster and without paid model calls: it starts its own Temporal, stops the agent in the middle of an investigation, and checks that the pod is read only once.
 
+The agent also got a gateway of its own, through which it reaches Temporal and [all others](../platform/README.md#gateways), as in the demo.
+
 ## The course demo
 
 We used it as the reference for the design and did not run it.

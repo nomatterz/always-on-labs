@@ -22,7 +22,6 @@ fi
 } | jq -s '{apiVersion: "v1", kind: "Secret", metadata: {name: "triage-agent", namespace: "ax-system", labels: {"ax.io/credential": "true"}},
 	data: {JOBS_TOKEN: .[0].data.token, XRAY_TOKEN: .[1].data.token, GEMINI_API_KEY: (env.GEMINI_API_KEY | @base64), GITHUB_TOKEN: (env.GITHUB_TOKEN | @base64)}}' |
 	k apply --server-side -f -
-k apply -f task-access.yaml
 
 if ! ax get task "reflector-$version" >/dev/null 2>&1; then
 	docker tag triage-agent:dev $repo

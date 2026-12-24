@@ -37,7 +37,7 @@ watcher: memory ## Deploy it with its memory, and its reasoner in two AX tasks t
 	$(MAKE) -C ../platform registry
 	@CLUSTER=$(CLUSTER) sh deploy/ax/task.sh
 
-durable: export TEMPORAL_ADDRESS := temporal.temporal.svc.cluster.local:7233
+durable: export TEMPORAL_ADDRESS := temporal.agentgateway-system.svc.cluster.local:80
 durable: watcher ## Like make watcher, and keep each step in Temporal, to go on after a restart, and schedule a status in the chat; make watcher turns it off
 
 full: ## After make watcher: do everything in one pod again

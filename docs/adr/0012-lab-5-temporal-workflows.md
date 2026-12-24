@@ -24,7 +24,7 @@ The course demo, the mentor's agent, solves this with Temporal. We use it as the
 | Workflow of the demo | Ours | Why |
 |---|---|---|
 | Investigation (`rca`) | Yes | It has the most steps, and restarts hurt it most |
-| Reflection | Yes | One pass is large, and its model has only 20 free calls a day |
+| Reflection | Yes | One pass is large, so doing it again costs the most tokens |
 | Loop, which starts a pass every 10 minutes | No | Our reflection wakes when issues change. What it still has to do is in the memory, so a restart does not lose it |
 | Reasoning, which turns patterns into knowledge | No | Our reflection already writes patterns that investigations use |
 | Watch, which checks a problem every 5 minutes | As a status, once and only if asked for | Kubernetes tells the agent at once when a problem is over ([ADR 2](0002-event-trigger.md)), so checking again and again would only cost model calls |

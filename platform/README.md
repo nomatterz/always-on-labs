@@ -27,6 +27,12 @@ You need a Mac with Apple Silicon, [Homebrew](https://brew.sh) and 12 GB of memo
 | http://shop.localhost | The demo shop. Break it at `/feature`, see its traffic at `/loadgen` |
 | http://gateway.localhost | The gateway that serves these pages |
 
+## Gateways
+
+![The agent and its sandboxes reach everything through the gateway agents, and nobody else may enter it](../docs/images/gateways.svg)
+
+[agents-gateway.yaml](agents-gateway.yaml) has all routes. `kubectl -n agentgateway-system logs deploy/agents` shows each call.
+
 ## Good to know
 
 - **Only for a local test cluster:** only x-ray has a login, and Beyla runs privileged on every node.

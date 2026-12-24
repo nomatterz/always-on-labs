@@ -1,0 +1,213 @@
+# The way of the agent to all others: http://<name>.agentgateway-system. Only the Kubernetes API is
+# not here, as each pod signs in there with its own account. Some of them have
+# no login, so only the agent and its sandboxes may enter, and not through the gateway of the web pages.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: agents
+  namespace: agentgateway-system
+spec:
+  gatewayClassName: agentgateway
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces: {from: All}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agents
+  namespace: agentgateway-system
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: agents}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: triage}
+          podSelector:
+            matchLabels: {app: triage-agent}
+        - namespaceSelector: # the sandboxes, whose own rules in AX say what each may reach
+            matchLabels: {kubernetes.io/metadata.name: ate-system}
+          podSelector:
+            matchLabels: {app: atenet-egress}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kubernetes-mcp, namespace: agentgateway-system}
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: kubernetes-mcp-for-agents, namespace: triage}
+spec:
+  parentRefs: [{name: agents, namespace: agentgateway-system}]
+  hostnames: [kubernetes-mcp.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{name: kubernetes-mcp, port: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: github-mcp, namespace: agentgateway-system}
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: github-mcp-for-agents, namespace: triage}
+spec:
+  parentRefs: [{name: agents, namespace: agentgateway-system}]
+  hostnames: [github-mcp.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{name: github-mcp, port: 8082}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: triage-agent, namespace: agentgateway-system} # the jobs of the sandboxes
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: triage-agent-for-agents, namespace: triage}
+spec:
+  parentRefs: [{name: agents, namespace: agentgateway-system}]
+  hostnames: [triage-agent.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{name: triage-agent, port: 8090}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: xray, namespace: agentgateway-system}
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: xray-for-agents, namespace: xray}
+spec:
+  parentRefs: [{name: agents, namespace: agentgateway-system}]
+  hostnames: [xray.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{name: xray, port: 80}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: temporal, namespace: agentgateway-system}
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: temporal-for-agents, namespace: temporal}
+spec:
+  parentRefs: [{name: agents, namespace: agentgateway-system}]
+  hostnames: [temporal.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{name: temporal, port: 7233}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: tempo, namespace: agentgateway-system}
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: tempo-for-agents, namespace: monitoring}
+spec:
+  parentRefs: [{name: agents, namespace: agentgateway-system}]
+  hostnames: [tempo.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{name: tempo, port: 3200}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: metrics, namespace: agentgateway-system}
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: metrics-for-agents, namespace: monitoring}
+spec:
+  parentRefs: [{name: agents, namespace: agentgateway-system}]
+  hostnames: [metrics.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{name: victoriametrics, port: 8428}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: phoenix, namespace: agentgateway-system}
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: phoenix-for-agents, namespace: monitoring}
+spec:
+  parentRefs: [{name: agents, namespace: agentgateway-system}]
+  hostnames: [phoenix.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{name: phoenix, port: 6006}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ax, namespace: agentgateway-system}
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata: {name: ax, namespace: agentgateway-system}
+spec:
+  static: {host: ax-server.ax-system.svc.cluster.local, port: 8080}
+  policies: {http: {version: HTTP2}} # it speaks gRPC
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: ax-for-agents, namespace: agentgateway-system}
+spec:
+  parentRefs: [{name: agents}]
+  hostnames: [ax.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: ax}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: gemini, namespace: agentgateway-system}
+spec:
+  selector: {gateway.networking.k8s.io/gateway-name: agents}
+  ports: [{port: 80}]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata: {name: gemini, namespace: agentgateway-system}
+spec:
+  static: {host: generativelanguage.googleapis.com, port: 443}
+  policies: {tls: {}} # Google's certificate is checked
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: gemini-for-agents, namespace: agentgateway-system}
+spec:
+  parentRefs: [{name: agents}]
+  hostnames: [gemini.agentgateway-system.svc.cluster.local]
+  rules:
+    - backendRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: gemini}]
+      filters:
+        - type: URLRewrite
+          urlRewrite: {hostname: generativelanguage.googleapis.com}

@@ -65,7 +65,7 @@ metadata:
 spec:
   selector: {app: temporal}
   ports:
-    - {name: grpc, port: 7233, targetPort: grpc}
+    - {name: grpc, port: 7233, targetPort: grpc, appProtocol: kubernetes.io/h2c}
     - {name: http, port: 8233, targetPort: http}
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -79,7 +79,7 @@ spec:
   rules:
     - backendRefs: [{name: temporal, port: 8233}]
 ---
-# It has no login, so only the agent and the gateway of the web pages reach it.
+# It has no login, so only the two gateways reach it: of the agent and of the web pages.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -91,13 +91,9 @@ spec:
   ingress:
     - from:
         - namespaceSelector:
-            matchLabels: {kubernetes.io/metadata.name: triage}
+            matchLabels: {kubernetes.io/metadata.name: agentgateway-system}
           podSelector:
-            matchLabels: {app: triage-agent}
-        - namespaceSelector: # the sandboxes of AX, whose own rules say who may
-            matchLabels: {kubernetes.io/metadata.name: ate-system}
-          podSelector:
-            matchLabels: {app: atenet-egress}
+            matchLabels: {gateway.networking.k8s.io/gateway-name: agents}
       ports: [{port: grpc}]
     - from:
         - namespaceSelector:

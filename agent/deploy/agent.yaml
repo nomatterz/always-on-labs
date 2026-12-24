@@ -100,15 +100,17 @@ spec:
           imagePullPolicy: Never # loaded into kind by make deploy
           args:
             - --kubeconfig=/etc/clusters/kubeconfig
-            - --k8s-mcp-url=http://kubernetes-mcp:8080/mcp
-            - --github-mcp-url=http://github-mcp:8082/
-            - --tempo-mcp-url=http://tempo.monitoring:3200/api/mcp
+            - --k8s-mcp-url=http://kubernetes-mcp.agentgateway-system.svc.cluster.local/mcp
+            - --github-mcp-url=http://github-mcp.agentgateway-system.svc.cluster.local/
+            - --tempo-mcp-url=http://tempo.agentgateway-system.svc.cluster.local/api/mcp
             - --http-addr=:8090
             - --critical-namespaces=kube-system,default # default has the broken examples of the lab
-            - --metrics-url=http://victoriametrics.monitoring:8428
+            - --metrics-url=http://metrics.agentgateway-system.svc.cluster.local
             - --ignore-services=shop/otel-collector # throws away what it gets, so nothing depends on it
-          env: # traces of the agent itself, with prompts and answers
-            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://phoenix.monitoring:6006"}
+          env:
+            - {name: GOOGLE_GEMINI_BASE_URL, value: "http://gemini.agentgateway-system.svc.cluster.local"}
+            # Traces of the agent itself, with prompts and answers.
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://phoenix.agentgateway-system.svc.cluster.local"}
             - {name: OTEL_SERVICE_NAME, value: triage-agent}
             - {name: OTEL_RESOURCE_ATTRIBUTES, value: openinference.project.name=triage-agent}
             - {name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT, value: SPAN_ONLY}
@@ -156,8 +158,8 @@ spec:
   rules:
     - backendRefs: [{name: triage-agent, port: 8090}]
 ---
-# The web page has no login, so only the gateway reaches it. That one listens
-# only on the Mac, but other pods could still go through it.
+# The web page has no login, so only the gateways reach it: the one of the web pages, which listens
+# only on the Mac but which other pods could still use, and the one for its own sandboxes.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

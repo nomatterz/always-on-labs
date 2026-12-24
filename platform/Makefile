@@ -39,10 +39,9 @@ gateway: ## Deploy agentgateway
 	$(KUBECTL) apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.2/experimental-install.yaml # agentgateway needs the experimental ones
 	$(HELM) agentgateway-crds oci://cr.agentgateway.dev/charts/agentgateway-crds --version 1.8.1 -n agentgateway-system --create-namespace
 	$(HELM) agentgateway oci://cr.agentgateway.dev/charts/agentgateway --version 1.8.1 -n agentgateway-system --wait
-	$(KUBECTL) create namespace monitoring --dry-run=client -o yaml | $(KUBECTL) apply -f -
-	$(KUBECTL) create namespace shop --dry-run=client -o yaml | $(KUBECTL) apply -f -
-	$(KUBECTL) apply -f gateway.yaml
-	$(KUBECTL) -n agentgateway-system wait gateway/web --for condition=Programmed --timeout 5m
+	for ns in monitoring shop triage xray temporal; do $(KUBECTL) create namespace $$ns --dry-run=client -o yaml | $(KUBECTL) apply -f -; done # for the routes
+	$(KUBECTL) apply -f gateway.yaml -f agents-gateway.yaml
+	$(KUBECTL) -n agentgateway-system wait gateway --all --for condition=Programmed --timeout 5m
 
 deploy: ## Deploy metrics-server, Beyla, VictoriaMetrics, Tempo, Grafana and Phoenix
 	$(HELM) metrics-server metrics-server --version 3.14.0 --repo https://kubernetes-sigs.github.io/metrics-server/ -n kube-system \
