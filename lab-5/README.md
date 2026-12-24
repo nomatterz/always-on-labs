@@ -20,7 +20,8 @@ Start the [platform](../platform/README.md) with `make all`, and put your keys i
 |---|---|---|
 | A Temporal workflow | `make durable`, then `make break` | A workflow `investigation/...` at http://temporal.localhost, with each call of the model and the tools as a step |
 | It survives a restart | `kubectl --context kind-lab -n triage delete pod -l app=triage-agent` while it runs | The same workflow with the same run ID, and its finished steps are not repeated |
-| Status in 5 minutes | `make ui`, then ask in the chat: "give me a status in 5 minutes" | "Status at ... is scheduled" with a button to cancel it, and at that time the answer as a part of the chat. Any time from 1 to 60 minutes works |
+| Status in 5 minutes | `make ui`, then ask in the chat: "give me a status in 5 minutes" | "Status at ... is scheduled" with a button to cancel it, and at that time the answer as a part of the chat. |
+| The same again and again | "status every 10 minutes for 2 hours". To stop it, use the button or ask for that | The next time, and a new answer only when the open issues changed |
 | Turn it off | `make watcher` | No new workflows |
 
 `go test ./internal/durable` shows the same without a cluster and without paid model calls: it starts its own Temporal, stops the agent in the middle of an investigation, and checks that the pod is read only once.
@@ -37,7 +38,7 @@ We used it as the reference for the design and did not run it.
 | The agent loop is the workflow, each call of a model or a tool is a step | The same |
 | The same question joins the job that is running | The same, and a finding that is less than an hour old is used again |
 | `reasoning` sub-agent, which turns patterns into knowledge | No, our reflection already writes the patterns |
-| `watch`: a timer in the always-on pod, which wakes a sub-agent to check every 5 minutes | The same way, but once, at the time that you name: the status |
+| `watch`: a timer in the always-on pod, which wakes a sub-agent to check every 5 minutes | The same way, once or repeated, as you ask for it. A repeated one asks the model only if the open issues changed |
 | Chat rooms between the agent and its sub-agents | No, the web page has a chat and shows the results |
 
 [ADR 12](../docs/adr/0012-lab-5-temporal-workflows.md) says why.

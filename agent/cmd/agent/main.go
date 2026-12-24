@@ -176,7 +176,7 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 			return fmt.Errorf("invalid --temporal-address: %w", err)
 		}
 		forChat = mcpserver.New(records, c.reasoning.Usage, serviceMap)
-		mcpserver.AddSchedule(forChat, statuses.Schedule)
+		mcpserver.AddStatuses(forChat, statuses)
 	}
 	clusters := slices.Sorted(maps.Keys(clients))
 	g, ctx := errgroup.WithContext(ctx)
@@ -220,7 +220,8 @@ func runWatcher(ctx context.Context, c config, log zerolog.Logger) error {
 	if statuses != nil {
 		scheduled = statuses
 		g.Go(func() error {
-			statuses.Run(ctx, func(ctx context.Context) (store.Finding, error) {
+			issues := func() string { return store.Fingerprint(records.OpenIssues()) }
+			statuses.Run(ctx, issues, func(ctx context.Context) (store.Finding, error) {
 				return answer(ctx, nil, []string{reasoning.StatusQuestion}, nil)
 			})
 			return nil

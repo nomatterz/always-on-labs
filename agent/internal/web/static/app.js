@@ -694,22 +694,22 @@ function showChat() {
   $("#talk").className = call ? "on" : "";
 }
 
-// showStatus shows a status that was asked for at a later time. Its result becomes a part of the
-// chat, so that one can ask about it. It returns whether it is done with s.
+// showStatus shows a status that was asked for at a later time. Its results become a part of the
+// chat, so that one can ask about them. It returns whether it is done with s.
+let postedAt; // the last result
 function showStatus(s) {
-  if (s?.Finding && (chat.waiting || call)) return false; // not in the middle of an answer
-  $("#status").hidden = !s || Boolean(s.Finding);
-  if (!s) return true;
   const at = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  if (s.Finding) {
-    chat.messages.push({ kind: "question", text: "Status at " + at(s.Finding.At) },
-      { kind: "answer", text: s.Finding.Text || "I found no answer.", finding: s.Finding });
-    showChat();
-    return true;
-  }
-  const nodes = [el("strong", "", "Status at " + at(s.Due)), " ",
-    s.Failed ? "failed. " + s.Problem : s.Waiting ? "is scheduled." : s.Problem ? "is late and will be tried again. " + s.Problem : "is on its way."];
-  if (s.Waiting) {
+  const repeated = s?.Every > 0;
+  $("#status").hidden = !s || s.Over && !repeated && !s.Problem;
+  if (!s) return true;
+  const parts = [repeated ? `Status every ${minutes(s.Every / 1e9)} until ${at(s.Until)}` : "Status at " + at(s.Due)];
+  if (s.Over) parts.push(!repeated ? "failed" : s.LimitReached ? "ended early, because so much changed" : "is over");
+  else if (s.Waiting) parts.push(repeated ? "next at " + at(s.Due) : "is scheduled");
+  else parts.push(s.Problem ? "is late and will be tried again" : "is on its way");
+  const nodes = [el("strong", "", parts[0]), (repeated ? ": " : " ") + parts[1] + "."];
+  if (s.Problem) nodes.push(" " + (s.Waiting ? "The last one failed: " : "") + s.Problem);
+  else if (s.Finding && s.Checked !== s.Finding.At) nodes.push(` Nothing changed since ${at(s.Finding.At)}, checked at ${at(s.Checked)}.`);
+  if (!s.Over && (s.Waiting || repeated)) {
     const cancel = el("button", "look", "Cancel");
     cancel.addEventListener("click", async () => {
       cancel.disabled = true;
@@ -719,6 +719,12 @@ function showStatus(s) {
     nodes.push(" ", cancel);
   }
   $("#status").replaceChildren(...nodes);
+  if (!s.Finding || s.Finding.At === postedAt) return true;
+  if (chat.waiting || call) return false; // not in the middle of an answer
+  postedAt = s.Finding.At;
+  chat.messages.push({ kind: "question", text: "Status at " + at(s.Finding.At) },
+    { kind: "answer", text: s.Finding.Text || "I found no answer.", finding: s.Finding });
+  showChat();
   return true;
 }
 
