@@ -30,7 +30,7 @@ const id = (r) => "#" + [r.Cluster, r.Namespace, r.Kind, r.Name].map(encodeURICo
 const lastSeen = (r) => r.Warnings.map((w) => w.LastSeen).reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b));
 const selected = () => issues.find((r) => id(r) === location.hash);
 const flagged = (r) => r.Verdict?.Attention;
-const page = () => ({ "#events": "events", "#issues": "issues", "#chat": "chat", "#usage": "usage" })[location.hash] ?? (/^#map(\/|$)/.test(location.hash) ? "map" : "activity");
+const page = () => ({ "#events": "events", "#issues": "issues", "#chat": "chat", "#schedules": "schedules", "#usage": "usage" })[location.hash] ?? (/^#map(\/|$)/.test(location.hash) ? "map" : "activity");
 const seconds = () => Date.now() / 1000;
 const minutes = (s) => (s < 3570 ? Math.round(s / 60) + " min" : Number((s / 3600).toFixed(1)) + " h");
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
@@ -456,15 +456,17 @@ function showUsage() {
 function showOverview() {
   const focused = document.activeElement.dataset.key;
   const at = page();
-  for (const name of ["activity", "events", "issues", "map", "chat", "usage"]) $("#to-" + name).setAttribute("aria-current", at === name ? "page" : "false");
-  $("#overview").hidden = at === "chat" || at === "usage" || at === "map";
+  for (const name of ["activity", "events", "issues", "map", "schedules", "chat", "usage"]) $("#to-" + name).setAttribute("aria-current", at === name ? "page" : "false");
+  $("#overview").hidden = ["chat", "schedules", "usage", "map"].includes(at);
   $("#map").hidden = at !== "map";
   $("#chat").hidden = at !== "chat";
+  $("#schedules").hidden = at !== "schedules";
   $("#usage").hidden = at !== "usage";
   $("#activity").hidden = at !== "activity";
   $("#trend").hidden = at !== "issues";
   if (at === "chat") return;
   call?.stop(); // never listen while the page does not show it
+  if (at === "schedules") return;
   if (at === "usage") return showUsage();
   if (at === "map") return showMap();
 
@@ -592,7 +594,7 @@ function showIssue() {
   const r = selected();
   $("#detail").hidden = !r;
   $("#overview").hidden = Boolean(r);
-  $("#usage").hidden = $("#chat").hidden = $("#map").hidden = true;
+  $("#usage").hidden = $("#schedules").hidden = $("#chat").hidden = $("#map").hidden = true;
   if (!r) {
     overviewHash = location.hash || "#";
     return showOverview();
@@ -694,48 +696,77 @@ function showChat() {
   $("#talk").className = call ? "on" : "";
 }
 
-// showStatus shows a status that was asked for at a later time. Its results become a part of the
-// chat, so that one can ask about them. It returns whether it is done with s.
-let postedAt; // the last result
-function showStatus(s) {
-  const at = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const repeated = s?.Every > 0;
-  $("#status").hidden = !s || s.Over && !repeated && !s.Problem;
-  if (!s) return true;
-  const parts = [repeated ? `Status every ${minutes(s.Every / 1e9)} until ${at(s.Until)}` : "Status at " + at(s.Due)];
-  if (s.Over) parts.push(!repeated ? "failed" : s.Assessed >= s.Limit ? `ended early after ${s.Limit} assessments, to protect the quota of the model` : "is over");
-  else if (s.Waiting) parts.push(repeated ? `next at ${at(s.Due)}, assessed ${s.Assessed} of at most ${s.Limit} times` : "is scheduled");
-  else parts.push(s.Problem ? "is late and will be tried again" : "is on its way");
-  const nodes = [el("strong", "", parts[0]), (repeated ? ": " : " ") + parts[1] + "."];
-  if (s.Problem) nodes.push(" " + (s.Waiting ? "The last one failed: " : "") + s.Problem);
-  else if (s.Finding && s.Checked !== s.Finding.At) nodes.push(` Nothing changed since ${at(s.Finding.At)}, checked at ${at(s.Checked)}.`);
-  if (!s.Over && (s.Waiting || repeated)) {
-    const cancel = el("button", "look", "Cancel");
-    cancel.addEventListener("click", async () => {
-      cancel.disabled = true;
-      const res = await fetch("api/status/cancel", { method: "POST" }).catch(() => ({}));
-      if (!res.ok) cancel.replaceWith("Could not cancel it.");
-    });
-    nodes.push(" ", cancel);
+// showSchedules lists what the agent will do and did at a time that somebody asked for. all is
+// null without Temporal.
+function showSchedules(all) {
+  $("#schedules form").hidden = !all;
+  const at = (iso) => {
+    const time = new Date(iso);
+    const today = time.toDateString() === new Date().toDateString();
+    return time.toLocaleString([], { hour: "2-digit", minute: "2-digit", ...(today ? {} : { month: "short", day: "numeric" }) });
+  };
+  if (!all?.length) return $("#scheduled").replaceChildren(el("p", "muted", all ? "Nothing is scheduled." : "Schedules need Temporal: deploy the agent with make durable."));
+  $("#scheduled").replaceChildren(...all.map((s) => {
+    const goesOn = s.State === "waiting" || s.State === "running";
+    const facts = [{ waiting: "Next at " + at(s.Due), running: s.Problem ? "Late, will be tried again" : "Assessing now", over: "Over", failed: "Failed", cancelled: "Cancelled" }[s.State]];
+    if (s.Every && goesOn) facts.push(s.Until ? "until " + at(s.Until) : "until you cancel it");
+    if (s.Finding && s.Checked !== s.Finding.At) facts.push(`nothing changed since ${at(s.Finding.At)}, checked at ${at(s.Checked)}`);
+    if (goesOn) facts.push(`at most about ${s.MaxCalls} model calls${s.Every ? " a day" : ""}`);
+    const node = el("section", "", el("h2", "", s.Every ? "Status every " + minutes(s.Every / 1e9) : "Status at " + at(s.Due)), el("p", "muted", facts.join(" · ")));
+    if (s.Problem) node.append(el("p", "note", (s.State === "waiting" ? "The last time failed: " : "") + s.Problem));
+    if (s.Finding) node.append(el("details", "", el("summary", "", "Result of " + at(s.Finding.At)), el("div", "message answer", ...markdown(s.Finding.Text || "I found no answer."))));
+    if (goesOn) {
+      const cancel = el("button", "look", "Cancel");
+      cancel.addEventListener("click", async () => {
+        cancel.disabled = true;
+        const problem = await send("api/schedules/cancel", { ID: s.ID });
+        if (problem) cancel.replaceWith(el("p", "note", problem));
+      });
+      node.append(cancel);
+    }
+    return node;
+  }));
+}
+
+// send returns what went wrong, or "".
+async function send(path, body) {
+  const res = await fetch(path, { method: "POST", body: JSON.stringify(body) }).catch(() => undefined);
+  return !res ? "The connection was lost." : res.ok ? "" : res.text();
+}
+
+// postResults makes new results a part of the chat, so that one can ask about them. It returns
+// whether it could.
+const posted = new Set();
+function postResults(all) {
+  const news = all.filter((s) => s.Finding && !posted.has(s.ID + s.Finding.At)).sort((a, b) => Date.parse(a.Finding.At) - Date.parse(b.Finding.At));
+  if (news.length && (chat.waiting || call)) return false; // not in the middle of an answer
+  for (const { ID, Finding } of news) {
+    posted.add(ID + Finding.At);
+    chat.messages.push({ kind: "question", text: "Status at " + new Date(Finding.At).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) },
+      { kind: "answer", text: Finding.Text || "I found no answer.", finding: Finding });
   }
-  $("#status").replaceChildren(...nodes);
-  if (!s.Finding || s.Finding.At === postedAt) return true;
-  if (chat.waiting || call) return false; // not in the middle of an answer
-  postedAt = s.Finding.At;
-  chat.messages.push({ kind: "question", text: "Status at " + at(s.Finding.At) },
-    { kind: "answer", text: s.Finding.Text || "I found no answer.", finding: s.Finding });
-  showChat();
+  if (news.length) showChat();
   return true;
 }
 
-let shownStatus;
-async function pollStatus() {
-  if (page() === "chat") {
-    const text = await fetch("api/status").then((res) => (res.ok ? res.text() : undefined)).catch(() => undefined);
-    if (text && text !== shownStatus && showStatus(JSON.parse(text))) shownStatus = text;
+let shownSchedules;
+async function pollSchedules() {
+  if (page() === "chat" || page() === "schedules") {
+    const text = await fetch("api/schedules").then((res) => (res.ok ? res.text() : undefined)).catch(() => undefined);
+    if (text && text !== shownSchedules) { // else leave the page alone, so text stays selectable
+      const all = JSON.parse(text);
+      showSchedules(all);
+      if (postResults(all ?? [])) shownSchedules = text;
+    }
   }
-  setTimeout(pollStatus, 3000);
+  setTimeout(pollSchedules, 3000);
 }
+
+$("#schedules form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  $("#schedules form .note").textContent = await send("api/schedules", { Minutes: form.minutes.valueAsNumber, Repeat: form.repeat.checked, Hours: form.repeat.checked && form.hours.valueAsNumber || 0 });
+});
 
 // about returns what the agent has to know about the chat: the issue and the last five
 // answers, as older ones cost tokens and help little.
@@ -893,4 +924,4 @@ addEventListener("hashchange", ({ oldURL }) => {
 addEventListener("resize", () => { if (page() === "map") showMap(); });
 $("#search").addEventListener("input", showOverview);
 poll();
-pollStatus();
+pollSchedules();

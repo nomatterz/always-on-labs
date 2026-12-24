@@ -145,46 +145,70 @@ func New(records *store.Store, counter *usage.Counter, m *servicemap.Map) *mcp.S
 	return server
 }
 
-// Statuses assesses the clusters at a later time.
-type Statuses interface {
-	Schedule(ctx context.Context, minutes int, repeat bool, hours int) (durable.Status, error)
-	Cancel(context.Context) error
+// Schedules has the clusters assessed at a later time.
+type Schedules interface {
+	Add(ctx context.Context, minutes int, repeat bool, hours int) (durable.Schedule, error)
+	List(context.Context) ([]durable.Schedule, error)
+	Cancel(ctx context.Context, id string) error
 }
 
-type statusInput struct {
-	Minutes int  `json:"minutes" jsonschema:"from now, and between two if repeated; at least 1"`
+type scheduleInput struct {
+	Minutes int  `json:"minutes" jsonschema:"from now, and between two if repeated"`
 	Repeat  bool `json:"repeat,omitempty" jsonschema:"again and again, such as for every 10 minutes"`
-	Hours   int  `json:"hours,omitempty" jsonschema:"until a repeated one ends; 8 if left out, which is also the most"`
+	Hours   int  `json:"hours,omitempty" jsonschema:"until a repeated one ends; if left out, it goes on until it is cancelled"`
 }
 
-type statusOutput struct {
-	Due   time.Time  `json:"due"`
-	Until *time.Time `json:"until,omitempty"`
-	Limit int        `json:"ends_early_after_assessments,omitempty"` // to protect the quota of the model
+type cancelInput struct {
+	ID string `json:"id" jsonschema:"from get_schedules"`
 }
 
-// AddStatuses adds the only tools that do not just read.
-func AddStatuses(server *mcp.Server, statuses Statuses) {
+// schedule is a durable.Schedule without its last result, which can be long.
+type schedule struct {
+	ID       string        `json:"id"`
+	State    durable.State `json:"state"`
+	Due      time.Time     `json:"due"`
+	Minutes  float64       `json:"every_minutes,omitempty"`
+	Until    time.Time     `json:"until,omitzero"`
+	MaxCalls int           `json:"model_calls_at_most" jsonschema:"in all or on one day, if something changes each time"`
+}
+
+func short(s durable.Schedule) schedule {
+	return schedule{s.ID, s.State, s.Due, s.Every.Minutes(), s.Until, s.MaxCalls}
+}
+
+// AddSchedules adds tools for schedules, the only ones that do not just read.
+func AddSchedules(server *mcp.Server, schedules Schedules) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "schedule_status",
-		Description: "Has the state of the clusters assessed in some minutes from now, once or repeatedly. The result appears on the chat page by itself. " +
-			"A repeated one says nothing while nothing changes. Use it only if the engineer asks for a status at a later time.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in statusInput) (*mcp.CallToolResult, any, error) {
-		st, err := statuses.Schedule(ctx, in.Minutes, in.Repeat, in.Hours)
+		Description: "Has the state of the clusters assessed in some minutes from now, once or repeatedly. The result appears in the chat by itself. " +
+			"A repeated one only calls the model if the open issues changed. Use it only if the engineer asks for a status at a later time.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleInput) (*mcp.CallToolResult, any, error) {
+		added, err := schedules.Add(ctx, in.Minutes, in.Repeat, in.Hours)
 		if err != nil {
 			return nil, nil, err
 		}
-		out := statusOutput{Due: st.Due}
-		if in.Repeat {
-			out.Until, out.Limit = &st.Until, st.Limit
-		}
-		return nil, out, nil
+		return nil, short(added), nil
 	})
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "cancel_status",
-		Description: "Cancels the scheduled status, and all that would follow if it is repeated. Use it only if the engineer asks for that.",
+		Name:        "get_schedules",
+		Description: "Lists the scheduled statuses, those that go on first.",
+		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		return nil, "cancelled", statuses.Cancel(ctx)
+		all, err := schedules.List(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		out := []schedule{}
+		for _, one := range all {
+			out = append(out, short(one))
+		}
+		return nil, map[string]any{"schedules": out}, nil
+	})
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "cancel_schedule",
+		Description: "Ends a scheduled status. Use it only if the engineer asks for that.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in cancelInput) (*mcp.CallToolResult, any, error) {
+		return nil, map[string]any{"cancelled": in.ID}, schedules.Cancel(ctx, in.ID)
 	})
 }
 

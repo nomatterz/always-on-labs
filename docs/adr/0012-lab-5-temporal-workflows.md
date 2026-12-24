@@ -13,10 +13,9 @@ The course demo, the mentor's agent, solves this with Temporal. We use it as the
 
 - **Each investigation and each reflection is a workflow, and each call of a model or a tool in it is a step.** ADK still decides what to do next. After a restart, Temporal runs the workflow again from the start and gives it the results of the finished steps. This is the design of the demo, with the same library, `go.temporal.io/googleadk`.
 - **`internal/durable` wraps the reasoner.** Its functions `Investigate` and `Reflect` look the same as those of the reasoner, so the rest of the agent does not know which one it has.
-- **"Status in 5 minutes" schedules an assessment.** The chat answers at once. In 5 minutes, a workflow asks the investigator how the clusters are then, the same way as the chat does. The chat model schedules it with a tool, as in the demo. The always-on pod runs it, because somebody has to wake the sandbox when the time comes.
-- **It can be repeated**, such as "every 10 minutes". That is the same workflow, which goes back to waiting, like the loops of the demo. So there is one job to cancel. Code compares the open issues with those of the last assessment, and only calls the model if they changed.
-- **A repeated status ends** after 8 hours or 30 assessments, which are about 100 model calls. The time between two is up to the user, as looking costs nothing.
-- **There is one status at a time.** The model that schedules it reads text that anyone can write to, and must not be able to fill the future with paid work. The tool is only for our own chat, not at `/mcp`.
+- **"Status in 5 minutes" is a schedule**, and each schedule is a workflow. At its time, it asks the investigator how the clusters are then, the same way as the chat does. The always-on pod runs it, because somebody has to wake the sandbox. One adds it in the chat, as in the demo, or on the page "Schedules".
+- **It can be repeated**, such as "every 10 minutes". Then the workflow goes back to waiting, like the loops of the demo. Code compares the open issues with those of the last assessment, and only calls the model if they changed.
+- **There are no hidden limits.** A person chooses how often and how long. The page shows every schedule with its next time, its last result, what it can cost at most, and a button to cancel it. The limits per model still hold ([ADR 17](0017-model-limits.md)). We first stopped a repeated one after 30 assessments, but that ends it just when the cluster is unstable.
 - **One setting, `--temporal-address`, turns it on.** Without it, the agent never contacts Temporal. If Temporal does not answer, the agent logs a warning and works without it.
 - **Each sub-agent does its own steps**, on a task queue of its own: `investigation` or `reflection`. So the reflector still never reaches the cluster.
 - **A workflow is named after what it is about.** After a restart, the agent joins the one that is running. It uses a finding from the last hour again, unless a person asks or there is a new kind of warning.
@@ -47,8 +46,9 @@ Chat and voice are not workflows: someone waits for the answer, and asks again i
 - A step that was cut off in the middle runs again, so one model call can be paid for twice. Tools can be repeated, because they only read.
 - The result of a step can have at most 2 MB. A larger tool result fails, and the model is told so.
 - The library is made for an older ADK, so `internal/reasoning` adds one missing method to its model.
-- The answer of a status is on the chat page, also if that was closed meanwhile, until the next status or for a day. Nobody is told while the page is closed.
+- The page shows schedules that ended for a day. Nobody is told while it is closed.
+- The model in the chat reads text that anyone can write to, which could make it add a schedule. The page shows it, and the limits per model hold. The tools are not at `/mcp`.
 - An assessment is one step. If the agent restarts in the middle of it, its 2 or 3 model calls are made again.
-- Schedules of Temporal could also repeat a status. But they are another kind of object, with its own way to cancel it and to find its results.
-- A status that is due while the agent is off comes up to an hour late, with its real time. After a start, it waits a minute, until the agent knows again what is broken.
+- The Schedules of Temporal itself could also repeat a status. But each time is then a workflow of its own, and what the last one saw has to be passed on in another way.
+- If the agent is off when a schedule is due, it runs when the agent is back. Times that were missed are not made up for. After a start, it waits a minute, until the agent knows again what is broken.
 - Temporal sees all prompts and tool results, and keeps them for a day. Ours is a development server in one pod without a login. A NetworkPolicy only lets the agent and the web gateway reach it.

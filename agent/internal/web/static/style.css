@@ -94,8 +94,12 @@ input { padding: 8px 12px; border: 1px solid var(--muted); border-radius: 2px; b
 :is(#patterns, #earlier) .prose { margin: 0; padding: 4px 12px 12px; background: var(--panel); }
 
 #chat h1 { margin: 0; }
-#messages, #status, #chat form { max-width: 800px; }
-#status { margin-top: 24px; padding: 12px; background: var(--panel); }
+#messages, #chat form, #schedules > * { max-width: 800px; }
+#schedules form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 24px 0; }
+#schedules input[type="number"] { width: 90px; }
+#schedules form .note { flex-basis: 100%; margin: 0; }
+#scheduled section { margin: 0 0 16px; padding: 12px; background: var(--panel); }
+#scheduled button { margin-top: 8px; }
 #messages { margin: 24px 0; }
 .answer > * + * { margin-top: 8px; }
 .message.answer { white-space: normal; }

@@ -37,10 +37,11 @@ type Memory interface {
 	Facts(ctx context.Context, issue memory.Entry) (string, error)
 }
 
-// Statuses knows the status of the clusters that was asked for at a later time.
-type Statuses interface {
-	Last(context.Context) (*durable.Status, error) // nil if there is none
-	Cancel(context.Context) error
+// Schedules has the clusters assessed at a later time.
+type Schedules interface {
+	Add(ctx context.Context, minutes int, repeat bool, hours int) (durable.Schedule, error)
+	List(context.Context) ([]durable.Schedule, error)
+	Cancel(ctx context.Context, id string) error
 }
 
 // issue is a record with the service on the map that it belongs to, or nil.
@@ -64,6 +65,13 @@ type chatRequest struct {
 	Rate     int // of the audio, in samples a second
 }
 
+// scheduleRequest adds a schedule, or cancels the one with ID.
+type scheduleRequest struct {
+	ID             string
+	Minutes, Hours int
+	Repeat         bool
+}
+
 const gone = "this issue no longer exists"
 
 // about returns what the user is looking at, or nil, and false if it is gone.
@@ -85,9 +93,9 @@ func (c chatRequest) withResource(log zerolog.Logger) zerolog.Logger {
 }
 
 // Handler serves the page and its API. serviceMap can be nil, and so can saved if there is
-// no memory, statuses if they cannot be scheduled, and talk if there is no voice. It has no login, so it only answers requests
+// no memory, schedules without Temporal, and talk if there is no voice. It has no login, so it only answers requests
 // made to localhost or a name below it, such as triage.localhost.
-func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, saved Memory, statuses Statuses, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
+func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicemap.Map, saved Memory, schedules Schedules, answer AnswerFunc, talk TalkFunc, log zerolog.Logger) http.Handler {
 	log = log.With().Str("component", "web").Logger()
 	files, err := fs.Sub(static, "static")
 	if err != nil {
@@ -144,30 +152,42 @@ func Handler(records *store.Store, counter *usage.Counter, serviceMap *servicema
 		}
 		writeJSON(w, facts)
 	})
-	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, req *http.Request) {
-		var last *durable.Status
-		if statuses != nil {
-			var err error
-			if last, err = statuses.Last(req.Context()); err != nil {
-				log.Warn().Err(err).Msg("cannot read the status")
-				http.Error(w, "Temporal does not answer", http.StatusBadGateway)
+	mux.HandleFunc("GET /api/schedules", func(w http.ResponseWriter, req *http.Request) {
+		if schedules == nil {
+			writeJSON(w, nil)
+			return
+		}
+		all, err := schedules.List(req.Context())
+		if err != nil {
+			log.Warn().Err(err).Msg("cannot read the schedules")
+			http.Error(w, "Temporal does not answer", http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, all)
+	})
+	// change handles a request to change the schedules.
+	change := func(f func(context.Context, scheduleRequest) error) http.HandlerFunc {
+		return func(w http.ResponseWriter, req *http.Request) {
+			var in scheduleRequest
+			if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4<<10)).Decode(&in); err != nil || schedules == nil {
+				http.Error(w, "invalid request", http.StatusBadRequest)
 				return
 			}
+			if err := f(req.Context(), in); err != nil {
+				log.Warn().Err(err).Msg("cannot change the schedules")
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
 		}
-		writeJSON(w, last)
-	})
-	mux.HandleFunc("POST /api/status/cancel", func(w http.ResponseWriter, req *http.Request) {
-		if statuses == nil {
-			http.Error(w, "there is none", http.StatusNotFound)
-			return
-		}
-		if err := statuses.Cancel(req.Context()); err != nil {
-			log.Warn().Err(err).Msg("cannot cancel the status")
-			http.Error(w, "could not cancel it", http.StatusBadGateway)
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
-	})
+	}
+	mux.HandleFunc("POST /api/schedules", change(func(ctx context.Context, in scheduleRequest) error {
+		_, err := schedules.Add(ctx, in.Minutes, in.Repeat, in.Hours)
+		return err
+	}))
+	mux.HandleFunc("POST /api/schedules/cancel", change(func(ctx context.Context, in scheduleRequest) error {
+		return schedules.Cancel(ctx, in.ID)
+	}))
 	mux.HandleFunc("POST /api/investigate", func(w http.ResponseWriter, req *http.Request) {
 		var res store.Resource
 		if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4<<10)).Decode(&res); err != nil {
