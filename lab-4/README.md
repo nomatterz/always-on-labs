@@ -19,7 +19,9 @@ Two labs in one: the memory with x-ray, and AX with Agent Substrate.
 
 ### The sandboxes
 
-![The watcher makes a sandbox for each investigation and each reflection, which reach models, tools and x-ray only through an AX gateway](../docs/images/sandbox.svg)
+![The watcher makes a new sandbox for each agent. All calls of the agents, to the model, the tools and x-ray, have to pass the AX gateway](../docs/images/sandbox.svg)
+
+The agents do the work: they think with the model, call the tools and search the memory. **The AX gateway is only the door** of the sandbox. Every call has to pass it. It lets through what is on the list for this kind of agent, and adds the real keys, which the agent never sees. The chat is an agent of the same kind as the investigator, but keeps one sandbox, which sleeps between questions.
 
 **AX** runs the tasks, and is what our agent talks to. **Agent Substrate**, the layer below, starts, suspends and resumes the sandboxes.
 
