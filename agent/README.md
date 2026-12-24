@@ -9,7 +9,7 @@ An always-on agent that watches Kubernetes clusters, picks out the warnings that
 1. **Watch.** It receives the Warning events of the clusters and keeps one record per resource.
 2. **Decide.** A decision model and fixed rules set the severity. It is a system one model: made for quick, cheap decisions, not for reasoning.
 3. **Investigate.** For high severity, a reasoning model looks for the cause at once, and for the others when you click "Investigate".
-4. **Reflect.** From time to time the reasoning model reviews all past and open issues together. It finds patterns, and says what matters most now.
+4. **Reflect.** A second loop looks back at the whole system. It reviews all past and open issues together and looks after the memory: it finds patterns, corrects or merges old ones, and drops facts that are no longer needed. At the end it says what matters most now. It never looks for the cause of a single problem.
 
 Why: [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) for this flow, [ADR 20](../docs/adr/0020-memory-in-x-ray.md) for the memory, and [all others](../docs/adr/README.md).
 

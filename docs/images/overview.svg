@@ -29,8 +29,8 @@
 <text x="685.0" y="92" class="s">a reasoning model looks for</text>
 <text x="685.0" y="110" class="s">the cause, 3 at once</text>
 <rect x="576" y="138" width="218" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="685.0" y="163" class="t">3. Reflect</text>
-<text x="685.0" y="182" class="s">a reasoning model finds</text>
-<text x="685.0" y="200" class="s">patterns in past problems</text>
+<text x="685.0" y="182" class="s">looks back at all problems,</text>
+<text x="685.0" y="200" class="s">and looks after the memory</text>
 <rect x="850" y="48" width="130" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="915.0" y="73" class="t">Tools</text>
 <text x="915.0" y="92" class="s">Kubernetes,</text>
 <text x="915.0" y="110" class="s">GitHub, traces</text>

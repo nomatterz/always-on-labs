@@ -11,7 +11,7 @@ We built our own agent instead of starting the ready one, to learn how each part
 | A watcher | It gets Warning events from Kubernetes as they happen, and never asks for them | It reacts within seconds, and costs nothing while all is well |
 | A severity for each problem | A small decision model answers four yes/no questions, and rules in code decide | Only severe problems reach the expensive model |
 | Investigations | A reasoning model with read-only tools of three MCP servers: Kubernetes, GitHub, and Tempo for traces | A cause with evidence, and a suggested fix |
-| Reflection | The model looks at all problems together from time to time | One line that says what matters most now |
+| Reflection | A second loop looks back at the whole system, not at one problem. From [lab 4](../lab-4/README.md) on, it looks after the memory | It sees what single investigations cannot: what problems have in common, what keeps coming back, and what matters most now |
 | A service map | Measured from real traffic with eBPF | It knows who else is affected |
 
 How these work together: [the agent](../agent/README.md#how-it-works). Why: [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md).
