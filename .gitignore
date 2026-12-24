@@ -1,4 +1,30 @@
+# Secrets and access
 .env
-agent.kubeconfig
+.env.*
+*.kubeconfig
+
+# Go: programs
 bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go: tests, coverage and profiles
+*.test
+*.out
+*.prof
+*.coverprofile
+coverage.*
+
+# Go: workspace and dependencies
+go.work
+go.work.sum
+vendor/
+
+# Editors and system
+.idea/
+.vscode/
+*.swp
 .DS_Store
