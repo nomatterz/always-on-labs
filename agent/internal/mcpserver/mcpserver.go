@@ -160,6 +160,7 @@ type statusInput struct {
 type statusOutput struct {
 	Due   time.Time  `json:"due"`
 	Until *time.Time `json:"until,omitempty"`
+	Limit int        `json:"ends_early_after_assessments,omitempty"` // to protect the quota of the model
 }
 
 // AddStatuses adds the only tools that do not just read.
@@ -175,7 +176,7 @@ func AddStatuses(server *mcp.Server, statuses Statuses) {
 		}
 		out := statusOutput{Due: st.Due}
 		if in.Repeat {
-			out.Until = &st.Until
+			out.Until, out.Limit = &st.Until, st.Limit
 		}
 		return nil, out, nil
 	})

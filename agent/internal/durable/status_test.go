@@ -164,7 +164,7 @@ func TestRepeatedStatusEnds(t *testing.T) {
 	if _, err := s.schedule(t.Context(), time.Second, time.Second, 3*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if got := waitForStatus(t, s, func(s *Status) bool { return s.Over }); got.LimitReached {
+	if got := waitForStatus(t, s, func(s *Status) bool { return s.Over }); got.Assessed >= got.Limit {
 		t.Error("ended early")
 	}
 }
@@ -179,7 +179,7 @@ func TestRepeatedStatusStopsAfterTooManyAssessments(t *testing.T) {
 	}, activity.RegisterOptions{Name: assess})
 	env.OnUpsertMemo(mock.Anything).Return(nil)
 	now := env.Now()
-	env.ExecuteWorkflow(assessLater, Status{Due: now, Every: time.Minute, Until: now.Add(maxTime)})
+	env.ExecuteWorkflow(assessLater, Status{Due: now, Every: time.Minute, Until: now.Add(maxTime), Limit: maxAssessments})
 	if err := env.GetWorkflowError(); err != nil || assessments != maxAssessments {
 		t.Errorf("assessed %d times, %v, want %d", assessments, err, maxAssessments)
 	}

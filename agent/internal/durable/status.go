@@ -41,15 +41,16 @@ type Statuses struct {
 
 // Status is the latest one that was asked for.
 type Status struct {
-	Due          time.Time     // the next time, or the last one if it is over
-	Every        time.Duration // 0 if it is not repeated
-	Until        time.Time     // when a repeated one ends
-	Waiting      bool          // for Due
-	Over         bool
-	Finding      *store.Finding `json:",omitempty"` // the last one
-	Checked      time.Time      // the last time, also if nothing had changed since Finding
-	Problem      string         `json:",omitempty"` // why the last time brought nothing
-	LimitReached bool           // it ended early, as so much changed
+	Due      time.Time     // the next time, or the last one if it is over
+	Every    time.Duration // 0 if it is not repeated
+	Until    time.Time     // when a repeated one ends
+	Waiting  bool          // for Due
+	Over     bool
+	Finding  *store.Finding `json:",omitempty"` // the last one
+	Checked  time.Time      // the last time, also if nothing had changed since Finding
+	Problem  string         `json:",omitempty"` // why the last time brought nothing
+	Assessed int            // how often a repeated one called the model
+	Limit    int            // of Assessed, after which it ends early
 }
 
 // checked is the result of a step.
@@ -104,7 +105,7 @@ func assessLater(ctx workflow.Context, st Status) error {
 		RetryPolicy:            &temporal.RetryPolicy{InitialInterval: 10 * time.Second, MaximumInterval: 5 * time.Minute},
 	})
 	var before *string
-	for left := maxAssessments; ; {
+	for {
 		if err := workflow.Sleep(ctx, st.Due.Sub(workflow.Now(ctx))); err != nil {
 			return err
 		}
@@ -121,14 +122,13 @@ func assessLater(ctx workflow.Context, st Status) error {
 			st.Finding, before = now.Finding, &now.Issues
 		}
 		if err != nil || now.Finding != nil {
-			left--
+			st.Assessed++
 		}
 		next := st.Due.Add(st.Every)
 		for st.Every > 0 && !next.After(st.Checked) { // those missed while the agent was off
 			next = next.Add(st.Every)
 		}
-		st.LimitReached = st.Every > 0 && left == 0
-		st.Over = st.Every == 0 || left == 0 || next.After(st.Until)
+		st.Over = st.Every == 0 || st.Assessed >= st.Limit || next.After(st.Until)
 		if !st.Over {
 			st.Due = next
 		}
@@ -162,6 +162,9 @@ func (s *Statuses) schedule(ctx context.Context, in, every, length time.Duration
 	defer cancel()
 	now := time.Now()
 	st := Status{Due: now.Add(in), Every: every, Until: now.Add(length), Waiting: true}
+	if every > 0 {
+		st.Limit = maxAssessments
+	}
 	_, err := s.client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 		ID: status, TaskQueue: status, Memo: map[string]any{stateKey: st},
 		WorkflowExecutionTimeout:                 max(in, length) + time.Hour, // if the agent is off for longer, nobody needs it any more

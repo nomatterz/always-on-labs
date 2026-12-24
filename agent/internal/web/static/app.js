@@ -703,8 +703,8 @@ function showStatus(s) {
   $("#status").hidden = !s || s.Over && !repeated && !s.Problem;
   if (!s) return true;
   const parts = [repeated ? `Status every ${minutes(s.Every / 1e9)} until ${at(s.Until)}` : "Status at " + at(s.Due)];
-  if (s.Over) parts.push(!repeated ? "failed" : s.LimitReached ? "ended early, because so much changed" : "is over");
-  else if (s.Waiting) parts.push(repeated ? "next at " + at(s.Due) : "is scheduled");
+  if (s.Over) parts.push(!repeated ? "failed" : s.Assessed >= s.Limit ? `ended early after ${s.Limit} assessments, to protect the quota of the model` : "is over");
+  else if (s.Waiting) parts.push(repeated ? `next at ${at(s.Due)}, assessed ${s.Assessed} of at most ${s.Limit} times` : "is scheduled");
   else parts.push(s.Problem ? "is late and will be tried again" : "is on its way");
   const nodes = [el("strong", "", parts[0]), (repeated ? ": " : " ") + parts[1] + "."];
   if (s.Problem) nodes.push(" " + (s.Waiting ? "The last one failed: " : "") + s.Problem);
