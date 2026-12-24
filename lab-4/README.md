@@ -10,8 +10,8 @@ Two labs in one: the memory with x-ray, and AX with Agent Substrate.
 |---|---|---|
 | Facts in x-ray | Code looks up what is wrong and what changed, and saves it. It never saves what a model concluded | An investigation starts with these facts and earlier problems, and can search for more over the MCP server of x-ray. A wrong conclusion cannot mislead the next one |
 | Reflection looks after the memory | It looks back at all past problems, turns them into patterns, such as "fails after each wrong image", and drops old facts. Code checks each change | The memory stays short and useful, and the next investigation learns from the past ones |
-| A sandbox for each investigation | The watcher makes it in AX, and suspends it after its one job | Each starts clean, and 3 run at the same time |
-| Keys outside of the sandbox | The gateway of AX adds them to the requests | A model that reads text from logs cannot leak them |
+| A sandbox for each sub-agent | For each investigation and each reflection, the watcher starts a ReAct agent in a new sandbox in AX, and suspends it after its one job | Each starts clean, and 3 investigations run at the same time |
+| Keys outside of the sandbox | The gateway of AX adds them to the requests | An agent that reads text from logs cannot leak them |
 
 ### The memory
 

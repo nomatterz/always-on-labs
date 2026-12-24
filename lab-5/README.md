@@ -6,7 +6,7 @@
 
 | What | How | What it brings |
 |---|---|---|
-| Investigations and reflections as workflows | Each call of a model or a tool is a step, which Temporal keeps | After a restart, the work goes on, and no finished call is paid for again |
+| Investigations and reflections as workflows | The loop of the agent is the workflow. Each time that it thinks (a model call) or acts (a tool call) is a step, which Temporal keeps | After a restart, the work goes on, and no finished call is paid for again |
 | Schedules | "Status in 5 minutes" or "status every 10 minutes", in the chat or on a page | The clusters are assessed at that time, also if the agent restarts before. A repeated one only calls the model if something changed |
 | A gateway for the agent | It reaches everything through [agentgateway](../platform/README.md#gateways) | One place that sees and limits what the agent calls |
 

@@ -7,9 +7,9 @@ An always-on agent that watches Kubernetes clusters, picks out the warnings that
 ![Watch, decide, investigate, reflect: how a warning becomes a finding](../docs/images/pipeline.svg)
 
 1. **Watch.** It receives the Warning events of the clusters and keeps one record per resource.
-2. **Decide.** A decision model and fixed rules set the severity. It is a system one model: made for quick, cheap decisions, not for reasoning.
-3. **Investigate.** For high severity, a reasoning model looks for the cause at once, and for the others when you click "Investigate".
-4. **Reflect.** A second loop looks back at the whole system. It reviews all past and open issues together and looks after the memory: it finds patterns, corrects or merges old ones, and drops facts that are no longer needed. At the end it says what matters most now. It never looks for the cause of a single problem.
+2. **Decide.** A decision model and fixed rules set the severity. It is a system one model: made for quick, cheap decisions, not for reasoning. This is a single call, not an agent.
+3. **Investigate.** For high severity, a ReAct agent looks for the cause at once, and for the others when you click "Investigate". In a loop, a reasoning model thinks, calls a tool, looks at the result, and decides what to do next, until it submits a finding. By default, it has at most 8 model calls and 10 tool calls.
+4. **Reflect.** A second ReAct agent looks back at the whole system. It reviews all past and open issues together and looks after the memory: it finds patterns, corrects or merges old ones, and drops facts that are no longer needed. At the end it says what matters most now. It never looks for the cause of a single problem.
 
 Why: [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) for this flow, [ADR 20](../docs/adr/0020-memory-in-x-ray.md) for the memory, and [all others](../docs/adr/README.md).
 
@@ -23,7 +23,7 @@ Each package in `internal` has one job:
 | `store` | Keeps the issues, in memory | |
 | `decision` | Asks the decision model, and sets the severity | Any model with OpenAI's Decisions API |
 | `pipeline` | Decides what happens when | |
-| `reasoning` | Investigates, reflects and answers the chat. The only one that uses ADK | Any model with an OpenAI-compatible API |
+| `reasoning` | The ReAct agents: they investigate, reflect and answer the chat. The only one that uses ADK | Any model with an OpenAI-compatible API |
 | `durable` | Runs this work in Temporal | Can be off |
 | `sandbox` | Makes and suspends sandboxes. The only one that uses AX | Can be off |
 | `jobs` | Hands work to the reasoner in a sandbox | |
@@ -36,7 +36,7 @@ Each package in `internal` has one job:
 
 ## Its tools
 
-The reasoning model looks at everything over MCP. All these tools only read, except those that add or cancel a schedule:
+The agents look at everything over MCP. All these tools only read, except those that add or cancel a schedule:
 
 | MCP server | For | Runs | Used by |
 |---|---|---|---|

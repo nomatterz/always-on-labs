@@ -4,7 +4,7 @@
 <defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
 <rect x=".5" y=".5" width="999" height="391" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
 <rect x="210" y="16" width="250" height="214" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="335.0" y="35" class="f">a pod, always on</text>
-<rect x="560" y="16" width="250" height="214" rx="14" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="685" y="35" class="f">a new sandbox for each</text>
+<rect x="560" y="16" width="250" height="214" rx="14" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="685" y="35" class="f">a new sandbox for each agent</text>
 <path d="M170 86 L226 86" class="a" marker-end="url(#e)"/>
 <path d="M170 176 L226 176" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
 <path d="M444 72 L576 72" class="a" marker-end="url(#e)"/>
@@ -26,10 +26,10 @@
 <text x="335.0" y="182" class="s">cause and fix, chat,</text>
 <text x="335.0" y="200" class="s">schedules</text>
 <rect x="576" y="48" width="218" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="685.0" y="73" class="t">2. Investigate</text>
-<text x="685.0" y="92" class="s">a reasoning model looks for</text>
+<text x="685.0" y="92" class="s">a ReAct agent looks for</text>
 <text x="685.0" y="110" class="s">the cause, 3 at once</text>
 <rect x="576" y="138" width="218" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="685.0" y="163" class="t">3. Reflect</text>
-<text x="685.0" y="182" class="s">looks back at all problems,</text>
+<text x="685.0" y="182" class="s">a ReAct agent finds patterns,</text>
 <text x="685.0" y="200" class="s">and looks after the memory</text>
 <rect x="850" y="48" width="130" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="915.0" y="73" class="t">Tools</text>
 <text x="915.0" y="92" class="s">Kubernetes,</text>

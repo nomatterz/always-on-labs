@@ -22,7 +22,7 @@ We read its [code](https://github.com/triageagent-dev/alwayson) and the report o
 | Part | In both |
 |---|---|
 | Always-on pod | Watches events, uses a small decision model, starts sub-agents, holds the timers |
-| Sub-agents | A new AX sandbox for each job, suspended afterwards; the 10 newest are kept to look at |
+| Sub-agents | ReAct agents built with ADK. A new AX sandbox for each job, suspended afterwards; the 10 newest are kept to look at |
 | Temporal | The agent loop is the workflow, each call of a model or a tool is a step, each job has its own queue. The same question joins the job that is running |
 | Memory | x-ray. Reflection looks back at past problems and finds patterns |
 | Access | The sandbox has no real keys, and reaches other services through agentgateway |

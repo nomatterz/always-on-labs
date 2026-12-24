@@ -26,10 +26,10 @@
 <text x="115.0" y="265" class="s">severity, context,</text>
 <text x="115.0" y="283" class="s">queues, web page</text>
 <rect x="376" y="107" width="174" height="102" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="463.0" y="145" class="t">Investigator</text>
-<text x="463.0" y="164" class="s">an AX task:</text>
+<text x="463.0" y="164" class="s">a ReAct agent:</text>
 <text x="463.0" y="182" class="s">investigations, chat</text>
 <rect x="376" y="277" width="174" height="102" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="463.0" y="306" class="t">Reflector</text>
-<text x="463.0" y="325" class="s">an AX task:</text>
+<text x="463.0" y="325" class="s">a ReAct agent:</text>
 <text x="463.0" y="343" class="s">reviews and organizes</text>
 <text x="463.0" y="361" class="s">the memory</text>
 <text x="285" y="134" class="l" text-anchor="middle">1. makes it (AX)</text>

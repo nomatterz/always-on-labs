@@ -5,7 +5,7 @@
 
 ## Context
 
-Most Warnings do not deserve an investigation. Running a reasoning model with tools on each one is slow and expensive.
+Most Warnings do not deserve an investigation. Running a reasoning agent with tools on each one is slow and expensive.
 
 ## Decision
 
@@ -14,8 +14,8 @@ Each part has one job:
 | Part | Its job | Starts when |
 |---|---|---|
 | **Watcher** | Turns warnings into issues, and gives each a severity with a **decision model** and fixed rules | a warning arrives |
-| **Investigator** | Looks for the cause of one issue, with a **reasoning model** and read-only tools | an issue of **high severity** changes, or a person clicks "Investigate" |
-| **Reflection loop** | Reviews and organizes the memory, finds patterns, and says what matters most now | every 30 minutes, and earlier for a new issue of high severity |
+| **Investigator** | Looks for the cause of one issue. It is a **ReAct agent**: a reasoning model thinks, calls a read-only tool, looks at the result and goes on, until it submits a finding | an issue of **high severity** changes, or a person clicks "Investigate" |
+| **Reflection loop** | Also a ReAct agent, with other tools. Reviews and organizes the memory, finds patterns, and says what matters most now | every 30 minutes, and earlier for a new issue of high severity |
 | **Person** | Decides whether anything else needs an investigation | |
 
 The parts do not call each other. The store reports each issue that changed (`Store.OnChange`), and the investigator decides whether to act and reads the rest from the store. So the store only keeps data, the rule for when to investigate is in one place, and an event that comes twice does no harm.

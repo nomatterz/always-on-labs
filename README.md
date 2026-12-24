@@ -1,8 +1,8 @@
 # always-on-labs
 
-An always-on agent in Go that watches Kubernetes clusters, picks out the problems that matter, and finds their cause. It only reads, and never changes the cluster.
+An always-on agent in Go that watches Kubernetes clusters, picks out the problems that matter, and finds their cause. For each severe problem it starts a sub-agent in a sandbox. It only reads, and never changes the cluster.
 
-![Warnings go to a pod that is always on and decides how severe they are. For a severe problem, it makes a sandbox in which a reasoning model looks for the cause. x-ray is the memory, and Temporal keeps each finished step](docs/images/overview.svg)
+![Warnings go to a pod that is always on and decides how severe they are. For a severe problem, it makes a sandbox in which a ReAct agent looks for the cause. x-ray is the memory, and Temporal keeps each finished step](docs/images/overview.svg)
 
 ## The labs
 
@@ -11,7 +11,7 @@ All labs build on this one agent. Each page says what we added, what it brings, 
 | Lab | What we added |
 |---|---|
 | [Lab 2](lab-2/README.md) | The agent itself, with MCP servers for Kubernetes, GitHub and traces |
-| [Lab 4](lab-4/README.md) | A memory in x-ray, and a sandbox in AX for each investigation |
+| [Lab 4](lab-4/README.md) | A memory in x-ray, and a sandbox in AX for each sub-agent |
 | [Lab 5](lab-5/README.md) | Workflows in Temporal: work goes on after a restart, and can be scheduled |
 
 ## Run it
