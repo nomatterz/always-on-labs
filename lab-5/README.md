@@ -23,6 +23,7 @@ Start the [platform](../platform/README.md) with `make all`, and put your keys i
 | Status in 5 minutes | `make ui`, then ask in the chat: "give me a status in 5 minutes" | It is on the page "Schedules", and 5 minutes later the answer is there and in the chat |
 | The same again and again | "status every 10 minutes", or the form on that page | The next time, and a new answer when the open issues changed. It goes on until you cancel it or for as long as you say |
 | Turn it off | `make watcher` | No new workflows |
+| Without sandboxes | `make full TEMPORAL=1`, or `make full` without Temporal | The same agent in one pod |
 
 `go test ./internal/durable` shows the same without a cluster and without paid model calls: it starts its own Temporal, stops the agent in the middle of an investigation, and checks that the pod is read only once.
 
@@ -34,7 +35,7 @@ We used it as the reference for the design and did not run it.
 
 | In the demo | In our agent |
 |---|---|
-| Sub-agents `rca` and `reflection`, each with its own task queue | The same: `investigator` and `reflector` |
+| Sub-agents `rca` and `reflection`, each with its own task queue | The same: a sandbox and a queue for each investigation and each reflection |
 | The agent loop is the workflow, each call of a model or a tool is a step | The same |
 | The same question joins the job that is running | The same, and a finding that is less than an hour old is used again |
 | `reasoning` sub-agent, which turns patterns into knowledge | No, our reflection already writes the patterns |

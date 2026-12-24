@@ -1,18 +1,24 @@
-# Added to the Deployment by make watcher: the pod only watches, and two AX
-# tasks investigate, reflect and answer the chat. make full takes it back.
+# Added to the Deployment by make watcher: the pod only watches, and makes a sandbox for each
+# investigation and reflection, and one for the chat. make full takes it back.
 spec:
   template:
+    metadata:
+      annotations: {sandboxes: "VERSION"} # a new version restarts the pod
     spec:
       containers:
         - name: agent
           env:
             - {name: MODE, value: watcher}
             - {name: AX_SERVER, value: "ax.agentgateway-system.svc.cluster.local:80"}
-            - {name: AX_INVESTIGATION_TASK, value: default/investigator-VERSION}
-            - {name: AX_REFLECTION_TASK, value: default/reflector-VERSION}
+            - {name: AX_TEMPLATES, value: /etc/sandboxes}
             - {name: REFLECTION_INTERVAL, value: 3h} # each pass is large, and shares the free quota with the investigations
             - {name: GITHUB_TOKEN, value: ""} # only the reasoner uses it
-            - {name: TEMPORAL_ADDRESS, value: "TEMPORAL"} # empty without make durable
+            - {name: TEMPORAL_ADDRESS, value: "TEMPORAL"} # empty without Temporal
             - name: JOBS_TOKEN
               valueFrom:
                 secretKeyRef: {name: jobs, key: token}
+          volumeMounts:
+            - {name: sandboxes, mountPath: /etc/sandboxes}
+      volumes:
+        - name: sandboxes
+          configMap: {name: sandboxes} # deploy/ax/sandboxes, filled in by task.sh

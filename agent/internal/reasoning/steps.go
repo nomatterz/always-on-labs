@@ -25,11 +25,15 @@ func (r *Reasoner) steps() googleadk.Config {
 	}
 	for name, tools := range r.toolsets() {
 		if *tools != nil {
-			c.MCPToolsets[name] = func(context.Context) (tool.Toolset, error) { return *tools, nil }
+			c.MCPToolsets[name] = func(context.Context) (tool.Toolset, error) { return shared{*tools}, nil }
 		}
 	}
 	return c
 }
+
+// shared is a toolset that others go on using when a worker ends. It hides Close, which the worker
+// would call.
+type shared struct{ tool.Toolset }
 
 // toolsets are those of investigations and reflections.
 func (r *Reasoner) toolsets() map[string]*tool.Toolset {

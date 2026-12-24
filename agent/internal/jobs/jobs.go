@@ -4,7 +4,6 @@
 package jobs
 
 import (
-	"context"
 	"encoding/json"
 	"time"
 
@@ -15,24 +14,24 @@ import (
 )
 
 const (
-	nextPath, progressPath, resultPath = "/jobs/next/", "/jobs/progress/", "/jobs/result/" // and the name of a lane
+	nextPath, progressPath, resultPath = "/jobs/next/", "/jobs/progress/", "/jobs/result/" // and the lane of the sandbox
 
 	// ToolsPath is where the watcher serves what it knows, over MCP.
 	ToolsPath = "/jobs/mcp"
+
+	laneArg = "--lane=" // flag of the reasoner
 
 	pollTime  = 20 * time.Second // how long the watcher keeps a request for a job open
 	maxResult = 1 << 20
 )
 
-// Each lane has one job at a time, so that a person does not wait for an investigation.
+// Kinds of jobs. Each investigation and each reflection gets a sandbox of its own, and the chat one
+// that sleeps between the questions.
 const (
 	investigation = "investigation"
 	reflection    = "reflection"
 	chat          = "chat"
 )
-
-// Lanes is a list of all.
-var Lanes = []string{investigation, reflection, chat}
 
 // job is to answer Chat, to investigate a record or to reflect.
 type job struct {
@@ -48,16 +47,6 @@ type job struct {
 	Reflect *store.ReflectionInput `json:",omitempty"`
 }
 
-func (j job) lane() string {
-	switch {
-	case len(j.Chat) > 0:
-		return chat
-	case j.Reflect != nil:
-		return reflection
-	}
-	return investigation
-}
-
 // progress is what a chat has so far. For other jobs it only asks whether they are still wanted.
 type progress struct {
 	ID             int64
@@ -69,10 +58,4 @@ type result struct {
 	Value         json.RawMessage        `json:",omitempty"` // a store.Finding or store.Reflection
 	Error         string                 `json:",omitempty"`
 	Before, After map[string]usage.Model // what the reasoner counted since its last result
-}
-
-// Sandbox runs the reasoner only while there is work. Both calls can be repeated.
-type Sandbox interface {
-	Resume(context.Context) error
-	Suspend(context.Context) error
 }

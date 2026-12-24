@@ -9,8 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
-	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -29,8 +27,8 @@ import (
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
 )
 
-// Each kind of workflow has a task queue of the same name, so that a sandbox only gets the
-// work that it is allowed to do.
+// Kinds of workflows. Each workflow has a task queue of its own with the name of the workflow, so
+// that its steps are done by the one that waits for it, and by nobody if nobody does.
 const (
 	investigation = "investigation"
 	reflection    = "reflection"
@@ -40,7 +38,6 @@ const (
 	timeLimit  = 15 * time.Minute // for a workflow, as its problem can be over and nobody waits for it
 	reuseFor   = time.Hour        // a finding, as in the pipeline
 	answerTime = 5 * time.Second  // for Temporal, before the work is done without it
-	retryEvery = 10 * time.Second // to connect
 	aboutKey   = "about"          // in the memo of a workflow
 )
 
@@ -48,62 +45,27 @@ const (
 type Durable struct {
 	client   client.Client
 	reasoner *reasoning.Reasoner
-	kinds    []string
 	log      zerolog.Logger
 }
 
-// New returns a Durable for the Temporal server at address, which does not have to run yet. It
-// does the steps of these kinds of workflows; it ignores a kind that it does not know.
-func New(address string, reasoner *reasoning.Reasoner, kinds []string, log zerolog.Logger) (*Durable, error) {
+// New returns a Durable for the Temporal server at address, which does not have to run yet.
+func New(address string, reasoner *reasoning.Reasoner, log zerolog.Logger) (*Durable, error) {
 	log = log.With().Str("component", "durable").Logger()
 	c, err := newClient(address, log)
-	if err != nil {
-		return nil, err
-	}
-	return &Durable{client: c, reasoner: reasoner, kinds: kinds, log: log}, nil
+	return &Durable{client: c, reasoner: reasoner, log: log}, err
 }
 
 func newClient(address string, log zerolog.Logger) (client.Client, error) {
 	return client.NewLazyClient(client.Options{HostPort: address, Logger: sdklog.NewStructuredLogger(slog.New(zerolog.NewSlogHandler(log.Level(zerolog.WarnLevel))))})
 }
 
-// Run does the steps of the workflows until ctx is done. It waits for a server that is down.
-func (d *Durable) Run(ctx context.Context) {
-	defer d.client.Close()
-	var running sync.WaitGroup
-	for kind, run := range map[string]any{investigation: d.investigate, reflection: d.reflect} {
-		if slices.Contains(d.kinds, kind) {
-			running.Go(func() { work(ctx, d.log, kind, func() (worker.Worker, error) { return d.start(kind, run) }) })
-		}
-	}
-	running.Wait()
-}
-
-// work runs a worker for queue until ctx is done.
-func work(ctx context.Context, log zerolog.Logger, queue string, start func() (worker.Worker, error)) {
-	for {
-		w, err := start()
-		if err == nil {
-			log.Info().Str("queue", queue).Msg("connected to Temporal")
-			<-ctx.Done()
-			w.Stop()
-			return
-		}
-		log.Warn().Err(err).Str("queue", queue).Msg("cannot connect to Temporal, will retry")
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(retryEvery):
-		}
-	}
-}
-
-func (d *Durable) start(kind string, run any) (worker.Worker, error) {
+// start returns a running worker for the workflow with id.
+func (d *Durable) start(id, kind string, run any) (worker.Worker, error) {
 	steps, err := d.reasoner.Steps()
 	if err != nil {
 		return nil, err
 	}
-	w := worker.New(d.client, kind, worker.Options{
+	w := worker.New(d.client, id, worker.Options{
 		Plugins:           []worker.Plugin{steps},
 		WorkerStopTimeout: 15 * time.Second, // for a paid answer of the model that is on its way
 		// A workflow of another version of this program can have other steps. It fails, and
@@ -144,12 +106,13 @@ func (d *Durable) Investigate(ctx context.Context, rec store.Record) (f store.Fi
 	}
 	in := input{store.Send(rec), propagation.MapCarrier{}}
 	propagation.TraceContext{}.Inject(ctx, in.Trace)
-	run, err := d.startOrJoin(ctx, investigation, investigation+"/"+rec.Resource.Group().String(), reasons, since, in)
+	id := investigation + "/" + rec.Resource.Group().String()
+	run, err := d.startOrJoin(ctx, investigation, id, reasons, since, in)
 	if err != nil {
 		d.log.Warn().Err(err).Msg("Temporal does not answer, investigating without it")
 		return d.reasoner.Investigate(ctx, rec)
 	}
-	return f, d.wait(ctx, run, &f)
+	return f, d.finish(ctx, run, investigation, d.investigate, &f)
 }
 
 // Reflect organizes the memory and says what matters most now. It goes on with a pass over the
@@ -164,7 +127,7 @@ func (d *Durable) Reflect(ctx context.Context, in store.ReflectionInput) (r stor
 		d.log.Warn().Err(err).Msg("Temporal does not answer, reflecting without it")
 		return d.reasoner.Reflect(ctx, in)
 	}
-	return r, d.wait(ctx, run, &r)
+	return r, d.finish(ctx, run, reflection, d.reflect, &r)
 }
 
 // startOrJoin returns the workflow with id if it is about the same, and still runs or has
@@ -188,14 +151,20 @@ func (d *Durable) startOrJoin(ctx context.Context, kind, id, about string, since
 		}
 	}
 	return d.client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
-		ID: id, TaskQueue: kind, WorkflowExecutionTimeout: timeLimit, Memo: map[string]any{aboutKey: about},
+		ID: id, TaskQueue: id, WorkflowExecutionTimeout: timeLimit, Memo: map[string]any{aboutKey: about},
 		WorkflowIDConflictPolicy: enums.WORKFLOW_ID_CONFLICT_POLICY_TERMINATE_EXISTING, // it is about something else
 	}, kind, in)
 }
 
-// wait stores the result of run. The workflow goes on if ctx ends first, and can be joined later.
-func (d *Durable) wait(ctx context.Context, run client.WorkflowRun, result any) error {
-	err := run.Get(ctx, result)
+// finish does the steps of run and stores its result. If ctx ends first, the workflow keeps what is
+// done, and the next one to finish it goes on from there.
+func (d *Durable) finish(ctx context.Context, run client.WorkflowRun, kind string, f, result any) error {
+	w, err := d.start(run.GetID(), kind, f)
+	if err != nil {
+		return err
+	}
+	defer w.Stop()
+	err = run.Get(ctx, result)
 	if ctx.Err() != nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), answerTime)
 		defer cancel()
@@ -203,7 +172,7 @@ func (d *Durable) wait(ctx context.Context, run client.WorkflowRun, result any) 
 		if problem != "" {
 			problem = ": " + problem
 		}
-		return errors.New("not finished yet, it goes on in Temporal" + problem)
+		return errors.New("not finished yet, the next try goes on with it" + problem)
 	}
 	return short(err)
 }

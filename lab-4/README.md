@@ -24,7 +24,7 @@ To check that the agent reaches x-ray, Kubernetes and GitHub, ask the chat one q
 
 ## The sandboxes
 
-![The watcher wakes the investigator or the reflector, each in its sandbox, which reach models, tools and x-ray only through an AX gateway](../docs/images/sandbox.svg)
+![The watcher makes a sandbox for each investigation and each reflection, which reach models, tools and x-ray only through an AX gateway](../docs/images/sandbox.svg)
 
 **AX** runs the tasks, and is what our agent talks to. **Agent Substrate** is the layer below, which starts, suspends and resumes the sandboxes.
 
@@ -32,9 +32,9 @@ To check that the agent reaches x-ray, Kubernetes and GitHub, ask the chat one q
 |---|---|---|
 | A sample sandbox | *platform:* `make sample` | The kernel of gVisor instead of that of the node, and a file from the sandbox |
 | AX Studio | *platform:* `make studio` | All tasks at http://127.0.0.1:8088 |
-| The agent manages actors | `make watcher`, then `make break` | The task `investigator` runs within seconds, and sleeps again after a minute without work |
+| The agent manages actors | `make watcher`, then `make break` | A new task `investigation-...` runs within seconds, and is suspended when it has the cause. With a second broken pod, there are two at the same time |
 
-`make full` puts everything back into one pod.
+`make full` runs everything in one pod instead, without sandboxes.
 
 [ADR 11](../docs/adr/0011-lab-4-in-cluster-and-ax.md) says why only the reasoner is in a sandbox.
 

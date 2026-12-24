@@ -64,7 +64,7 @@ So far we have single examples, not measurements. **The first step is a fixed se
 **Investigations**
 
 - Medium severity waits for a person. If people click "Investigate" for most of them, the rules for high severity are too narrow.
-- Several at the same time: AX can run several tasks, but our code hands out one at a time, and the limit of 10 model calls a minute allows about 3 investigations a minute. Raise that limit first.
+- Several at the same time: 3 by default (`--parallel-investigations`), but each sandbox counts the calls per minute alone. To run more, let the watcher share the limit between them.
 - Should the agent ever fix something itself? Today it cannot. A first step could be to propose a pull request that a person merges.
 
 **Running it for real**

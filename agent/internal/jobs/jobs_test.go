@@ -6,14 +6,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/rs/zerolog"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/nomatterz/always-on-labs/agent/internal/sandbox"
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
 	"github.com/nomatterz/always-on-labs/agent/internal/usage"
 )
@@ -26,7 +27,7 @@ var record = store.Record{
 
 func TestReasonerGetsWholeContextOfRecord(t *testing.T) {
 	var got string
-	q := start(t, &sandbox{}, Worker{Investigate: func(_ context.Context, r store.Record) (store.Finding, error) {
+	q := start(t, Worker{Investigate: func(_ context.Context, r store.Record) (store.Finding, error) {
 		got, _ = r.Summary(time.Time{})
 		return store.Finding{}, nil
 	}})
@@ -39,14 +40,14 @@ func TestReasonerGetsWholeContextOfRecord(t *testing.T) {
 }
 
 func TestFindingComesBack(t *testing.T) {
-	q := start(t, &sandbox{}, Worker{Investigate: find})
+	q := start(t, Worker{Investigate: find})
 	if f, err := q.Investigate(deadline(t), record); err != nil || f.Text != "found" {
 		t.Errorf("got %+v, %v", f, err)
 	}
 }
 
 func TestErrorOfReasonerComesBack(t *testing.T) {
-	q := start(t, &sandbox{}, Worker{Investigate: func(context.Context, store.Record) (store.Finding, error) {
+	q := start(t, Worker{Investigate: func(context.Context, store.Record) (store.Finding, error) {
 		return store.Finding{}, errors.New("model is busy")
 	}})
 	if _, err := q.Investigate(deadline(t), record); err == nil || err.Error() != "model is busy" {
@@ -55,7 +56,7 @@ func TestErrorOfReasonerComesBack(t *testing.T) {
 }
 
 func TestIssuesAreReflectedOn(t *testing.T) {
-	q := start(t, &sandbox{}, Worker{Reflect: func(_ context.Context, in store.ReflectionInput) (store.Reflection, error) {
+	q := start(t, Worker{Reflect: func(_ context.Context, in store.ReflectionInput) (store.Reflection, error) {
 		return store.Reflection{Headline: in.Issues[0].Name}, nil
 	}})
 	if r, err := q.Reflect(deadline(t), store.ReflectionInput{Issues: []store.Issue{{Name: "cart"}}}); err != nil || r.Headline != "cart" {
@@ -66,7 +67,7 @@ func TestIssuesAreReflectedOn(t *testing.T) {
 func TestReasonerContinuesTrace(t *testing.T) {
 	want := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}})
 	var got trace.TraceID
-	q := start(t, &sandbox{}, Worker{Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
+	q := start(t, Worker{Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
 		got = trace.SpanContextFromContext(ctx).TraceID()
 		return store.Finding{}, nil
 	}})
@@ -80,7 +81,7 @@ func TestReasonerContinuesTrace(t *testing.T) {
 
 func TestWatcherCountsRequestsOfReasoner(t *testing.T) {
 	counter := &usage.Counter{}
-	q := start(t, &sandbox{}, Worker{Usage: counter, Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
+	q := start(t, Worker{Usage: counter, Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
 		return store.Finding{}, counter.Request(ctx, "model")
 	}})
 	for range 2 {
@@ -95,96 +96,84 @@ func TestWatcherCountsRequestsOfReasoner(t *testing.T) {
 
 func TestWrongTokenGetsNoJob(t *testing.T) {
 	w := httptest.NewRecorder()
-	NewQueue("secret", nil, nil, nil, 0, zerolog.Nop()).Handler(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest("GET", nextPath+chat, nil))
+	newQueue("secret", nil).Handler(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest("GET", nextPath+"any", nil))
 	if w.Code != 401 {
 		t.Errorf("got status %d", w.Code)
 	}
 }
 
-func TestSandboxIsResumedForJob(t *testing.T) {
-	s := &sandbox{}
-	q := start(t, s, Worker{Investigate: find})
-	if _, err := q.Investigate(deadline(t), record); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.list(); !slices.Equal(got, []string{"resume"}) {
-		t.Errorf("got %v", got)
+func TestUnknownLaneGetsNoJob(t *testing.T) {
+	req := httptest.NewRequest("GET", nextPath+"any", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	w := httptest.NewRecorder()
+	newQueue("secret", nil).Handler(http.NotFoundHandler()).ServeHTTP(w, req)
+	if w.Code != 404 {
+		t.Errorf("got status %d", w.Code)
 	}
 }
 
-func TestReflectionLeavesInvestigatorAsleep(t *testing.T) {
-	s := &sandbox{}
-	q := start(t, s, Worker{Reflect: func(context.Context, store.ReflectionInput) (store.Reflection, error) {
-		return store.Reflection{}, nil
+func TestEachInvestigationGetsItsOwnSandbox(t *testing.T) {
+	r := &reasoners{}
+	q := r.start(t, Worker{Investigate: find})
+	for range 2 {
+		if _, err := q.Investigate(deadline(t), record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := r.count(investigation); got != 2 {
+		t.Errorf("made %d sandboxes, want 2", got)
+	}
+}
+
+func TestQuestionsShareSandbox(t *testing.T) {
+	r := &reasoners{}
+	q := r.start(t, Worker{Answer: func(context.Context, []string, *store.Record, []string, func(string, string)) (store.Finding, error) {
+		return store.Finding{}, nil
 	}})
-	if _, err := q.Reflect(deadline(t), store.ReflectionInput{}); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if _, err := q.Answer(deadline(t), nil, []string{"why?"}, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := s.list(); len(got) != 0 {
-		t.Errorf("got %v", got)
+	if got := r.count(chat); got != 1 {
+		t.Errorf("made %d sandboxes, want 1", got)
 	}
 }
 
-func TestSandboxIsSuspendedWhenIdle(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := &sandbox{}
-		q := NewQueue("", nil, s, &sandbox{}, time.Minute, zerolog.Nop())
-		use(q)
-		time.Sleep(time.Minute)
-		synctest.Wait()
-		if got := s.list(); !slices.Equal(got, []string{"resume", "suspend"}) {
-			t.Errorf("got %v", got)
+func TestInvestigationsRunInParallel(t *testing.T) {
+	var both sync.WaitGroup
+	both.Add(2)
+	q := start(t, Worker{Investigate: func(context.Context, store.Record) (store.Finding, error) {
+		both.Done()
+		both.Wait() // for the other one
+		return store.Finding{}, nil
+	}})
+	done := make(chan error)
+	for range 2 {
+		go func() {
+			_, err := q.Investigate(deadline(t), record)
+			done <- err
+		}()
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
 		}
-	})
+	}
 }
 
-func TestSandboxIsNotSuspendedSoonAfterLastJob(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := &sandbox{}
-		q := NewQueue("", nil, s, &sandbox{}, time.Minute, zerolog.Nop())
-		use(q)
-		time.Sleep(30 * time.Second)
-		use(q)
-		time.Sleep(45 * time.Second)
-		synctest.Wait()
-		got := s.list()
-		time.Sleep(time.Minute) // let the timers end
-		if slices.Contains(got, "suspend") {
-			t.Errorf("got %v", got)
-		}
-	})
-}
-
-func TestSilentSandboxIsSuspended(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := &sandbox{}
-		q := NewQueue("", nil, s, &sandbox{}, time.Hour, zerolog.Nop())
-		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-		defer cancel()
-		_, err := q.Investigate(ctx, record)
-		if got := s.list(); err == nil || !slices.Equal(got, []string{"resume", "suspend"}) {
-			t.Errorf("got %v, %v", got, err)
-		}
-		time.Sleep(time.Hour) // let the timer end
-	})
-}
-
-func TestSandboxIsNotSuspendedDuringOtherJob(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := &sandbox{}
-		q := NewQueue("", nil, s, &sandbox{}, time.Minute, zerolog.Nop())
-		_ = q.investigator.resume(t.Context()) // a long job
-		use(q)
-		time.Sleep(time.Hour)
-		synctest.Wait()
-		if got := s.list(); slices.Contains(got, "suspend") {
-			t.Errorf("got %v", got)
-		}
-	})
+func TestStoppedQueueTakesNoJob(t *testing.T) {
+	q := newQueue("", &reasoners{})
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	q.Run(ctx)
+	if _, err := q.Investigate(deadline(t), record); !errors.Is(err, errStopped) {
+		t.Errorf("got %v", err)
+	}
 }
 
 func TestChatIsAnswered(t *testing.T) {
-	q := start(t, &sandbox{}, Worker{Answer: func(_ context.Context, clusters []string, rec *store.Record, messages []string, _ func(string, string)) (store.Finding, error) {
+	q := start(t, Worker{Answer: func(_ context.Context, clusters []string, rec *store.Record, messages []string, _ func(string, string)) (store.Finding, error) {
 		return store.Finding{Text: clusters[0] + " " + rec.Resource.Name + " " + messages[0]}, nil
 	}})
 	q.Clusters = []string{"lab"}
@@ -194,7 +183,7 @@ func TestChatIsAnswered(t *testing.T) {
 }
 
 func TestChatShowsUnfinishedAnswer(t *testing.T) {
-	q := start(t, &sandbox{}, Worker{Answer: func(_ context.Context, _ []string, _ *store.Record, _ []string, progress func(string, string)) (store.Finding, error) {
+	q := start(t, Worker{Answer: func(_ context.Context, _ []string, _ *store.Record, _ []string, progress func(string, string)) (store.Finding, error) {
 		progress("", "pods_get")
 		progress("half", "")
 		return store.Finding{}, nil
@@ -210,7 +199,7 @@ func TestChatShowsUnfinishedAnswer(t *testing.T) {
 
 func TestChatDoesNotWaitForInvestigation(t *testing.T) {
 	investigating, answered := make(chan struct{}), make(chan struct{})
-	q := start(t, &sandbox{}, Worker{
+	q := start(t, Worker{
 		Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
 			close(investigating)
 			select {
@@ -241,7 +230,7 @@ func TestChatDoesNotWaitForInvestigation(t *testing.T) {
 func TestReasonerStopsWhenUserLeaves(t *testing.T) {
 	ctx, leave := context.WithCancel(deadline(t))
 	stopped := make(chan struct{})
-	q := start(t, &sandbox{}, Worker{Answer: func(ctx context.Context, _ []string, _ *store.Record, _ []string, progress func(string, string)) (store.Finding, error) {
+	q := start(t, Worker{Answer: func(ctx context.Context, _ []string, _ *store.Record, _ []string, progress func(string, string)) (store.Finding, error) {
 		defer close(stopped)
 		for ctx.Err() == nil {
 			progress("more", "")
@@ -259,7 +248,7 @@ func TestReasonerStopsWhenUserLeaves(t *testing.T) {
 func TestReasonerStopsWhenWatcherStops(t *testing.T) {
 	ctx, stop := context.WithCancel(deadline(t))
 	stopped := make(chan struct{})
-	q := start(t, &sandbox{}, Worker{Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
+	q := start(t, Worker{Investigate: func(ctx context.Context, _ store.Record) (store.Finding, error) {
 		stop()
 		<-ctx.Done()
 		close(stopped)
@@ -273,83 +262,15 @@ func TestReasonerStopsWhenWatcherStops(t *testing.T) {
 	}
 }
 
-func TestRequestsOfParallelJobsCountOnce(t *testing.T) {
-	counter := &usage.Counter{}
-	r := &reported{counter: counter}
-	watcher := &usage.Counter{}
-	r.begin(watcher.Today())
-	_ = counter.Request(t.Context(), "model")
-	r.begin(watcher.Today())
-	_ = counter.Request(t.Context(), "model")
-	watcher.Add(r.end())
-	watcher.Add(r.end())
-	if n := watcher.Today()["model"].Requests; n != 2 {
-		t.Errorf("counted %d requests", n)
-	}
-}
-
 func TestReasonerReachesToolsOfWatcher(t *testing.T) {
 	req := httptest.NewRequest("POST", ToolsPath, nil)
 	req.Header.Set("Authorization", "Bearer secret")
 	w := httptest.NewRecorder()
 	tools := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
-	NewQueue("secret", nil, nil, nil, 0, zerolog.Nop()).Handler(tools).ServeHTTP(w, req)
+	newQueue("secret", nil).Handler(tools).ServeHTTP(w, req)
 	if w.Code != http.StatusTeapot {
 		t.Errorf("got status %d", w.Code)
 	}
-}
-
-func TestTaskNeedsAtespace(t *testing.T) {
-	if _, err := NewAXTask("localhost:1", "agent"); err == nil {
-		t.Error("got no error")
-	}
-}
-
-// use does what a job does with the sandbox.
-func use(q *Queue) {
-	_ = q.investigator.resume(context.Background())
-	q.investigator.release(false)
-}
-
-type sandbox struct {
-	mu    sync.Mutex
-	calls []string
-}
-
-func (s *sandbox) add(call string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.calls = append(s.calls, call)
-	return nil
-}
-
-func (s *sandbox) list() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.calls)
-}
-
-func (s *sandbox) Resume(context.Context) error  { return s.add("resume") }
-func (s *sandbox) Suspend(context.Context) error { return s.add("suspend") }
-
-// start returns the queue of a watcher for which w works.
-func start(t *testing.T, s Sandbox, w Worker) *Queue {
-	t.Helper()
-	q := NewQueue("secret", &usage.Counter{}, s, &sandbox{}, time.Hour, zerolog.Nop())
-	server := httptest.NewServer(q.Handler(http.NotFoundHandler()))
-	t.Cleanup(server.Close)
-	w.WatcherURL, w.Token, w.Lanes, w.Log = server.URL, "secret", Lanes, zerolog.Nop()
-	ctx, stop := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() {
-		w.Run(ctx)
-		close(done)
-	}()
-	t.Cleanup(func() {
-		stop()
-		<-done
-	})
-	return q
 }
 
 func deadline(t *testing.T) context.Context {
@@ -362,16 +283,106 @@ func find(context.Context, store.Record) (store.Finding, error) {
 	return store.Finding{Text: "found"}, nil
 }
 
-func TestRequestsBetweenJobsAreReported(t *testing.T) {
-	r := &reported{counter: &usage.Counter{}}
-	r.begin(nil)
-	r.end()
-	if err := r.counter.Request(t.Context(), "m"); err != nil { // by a workflow that goes on
-		t.Fatal(err)
+func newQueue(token string, api sandbox.API) *Queue {
+	return NewQueue(token, &usage.Counter{}, sandbox.NewPool(api, zerolog.Nop()), time.Hour, zerolog.Nop())
+}
+
+// reasoners is an API whose sandboxes are goroutines that do what worker does.
+type reasoners struct {
+	worker Worker
+
+	mu    sync.Mutex
+	boxes map[string]*reasoner
+}
+
+type reasoner struct {
+	kind, lane string
+	suspend    func()
+}
+
+// start returns the queue of a watcher for which w works.
+func start(t *testing.T, w Worker) *Queue { return (&reasoners{}).start(t, w) }
+
+func (r *reasoners) start(t *testing.T, w Worker) *Queue {
+	t.Helper()
+	q := newQueue("secret", r)
+	server := httptest.NewServer(q.Handler(http.NotFoundHandler()))
+	t.Cleanup(server.Close)
+	w.WatcherURL, w.Token, w.Log = server.URL, "secret", zerolog.Nop()
+	r.worker, r.boxes = w, map[string]*reasoner{}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		q.Run(ctx)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		stop()
+		<-done
+	})
+	return q
+}
+
+func (r *reasoners) count(kind string) (n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, b := range r.boxes {
+		if b.kind == kind {
+			n++
+		}
 	}
-	r.begin(nil)
-	before, after := r.end()
-	if got := after["m"].Requests - before["m"].Requests; got != 1 {
-		t.Errorf("reported %d requests, want 1", got)
+	return n
+}
+
+func (r *reasoners) Create(_ context.Context, name, kind, arg string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.boxes[name] = &reasoner{kind: kind, lane: strings.TrimPrefix(arg, laneArg)}
+	return nil
+}
+
+func (r *reasoners) Resume(_ context.Context, name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	b := r.boxes[name]
+	if b.suspend != nil {
+		return nil
 	}
+	w := r.worker
+	w.Lane = b.lane
+	if w.Usage == nil {
+		w.Usage = &usage.Counter{}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		w.Run(ctx)
+		close(done)
+	}()
+	b.suspend = func() {
+		stop()
+		<-done
+	}
+	return nil
+}
+
+func (r *reasoners) Suspend(_ context.Context, name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b := r.boxes[name]; b.suspend != nil {
+		b.suspend()
+		b.suspend = nil
+	}
+	return nil
+}
+
+func (r *reasoners) Delete(context.Context, string) error { return nil }
+
+func (r *reasoners) List(context.Context) (all []sandbox.Info, _ error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for name, b := range r.boxes {
+		all = append(all, sandbox.Info{Name: name, Awake: b.suspend != nil})
+	}
+	return all, nil
 }

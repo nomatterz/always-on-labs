@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"github.com/rs/zerolog"
 	"go.opentelemetry.io/otel/propagation"
 
+	"github.com/nomatterz/always-on-labs/agent/internal/sandbox"
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
 	"github.com/nomatterz/always-on-labs/agent/internal/usage"
 )
@@ -23,19 +25,22 @@ type Queue struct {
 
 	token string
 	usage *usage.Counter
-	lanes map[string]*lane
 	log   zerolog.Logger
+	pool  *sandbox.Pool
 
-	investigator, reflector *sleeper
+	chat     *sandbox.Sleeper
+	chatLane *lane
+	chatTurn chan struct{} // holds one value while a question is answered
+
+	working sync.WaitGroup
+
+	mu      sync.Mutex
+	stopped bool             // no new jobs
+	lanes   map[string]*lane // by the secret name that only its sandbox knows
 }
 
-// lane hands over one job at a time.
-//
-// shortcut: one for each kind of work, for one reasoner; add more once jobs have to wait long.
+// lane hands a job to one sandbox.
 type lane struct {
-	worker *sleeper
-	turn   chan struct{} // holds one value while there is a job
-
 	mu       sync.Mutex
 	job      *job          // nil if there is none
 	added    chan struct{} // closed when there is a job
@@ -44,36 +49,46 @@ type lane struct {
 	gone     <-chan struct{} // closed when nobody waits for the job
 }
 
-// NewQueue returns a queue for reasoners that know token. One in the sandbox reflector reflects,
-// and one in the sandbox investigator does the rest. Each is resumed for a job and suspended after
-// idle without one.
-func NewQueue(token string, counter *usage.Counter, investigator, reflector Sandbox, idle time.Duration, log zerolog.Logger) *Queue {
-	log = log.With().Str("component", "jobs").Logger()
-	newSleeper := func(name string, sandbox Sandbox) *sleeper {
-		return &sleeper{idle: idle, log: log.With().Str("sandbox", name).Logger(), changing: make(chan struct{}, 1), sandbox: sandbox}
-	}
-	q := &Queue{token: token, usage: counter, log: log, lanes: map[string]*lane{},
-		investigator: newSleeper("investigator", investigator), reflector: newSleeper("reflector", reflector)}
-	for _, name := range Lanes {
-		worker := q.investigator
-		if name == reflection {
-			worker = q.reflector
-		}
-		q.lanes[name] = &lane{worker: worker, turn: make(chan struct{}, 1), added: make(chan struct{})}
-	}
+// NewQueue returns a queue for reasoners that know token, in sandboxes of pool. The one of the chat
+// sleeps after idle without a question.
+func NewQueue(token string, counter *usage.Counter, pool *sandbox.Pool, idle time.Duration, log zerolog.Logger) *Queue {
+	q := &Queue{token: token, usage: counter, log: log.With().Str("component", "jobs").Logger(), pool: pool, chatTurn: make(chan struct{}, 1), lanes: map[string]*lane{}}
+	name, l := q.open()
+	q.chatLane, q.chat = l, sandbox.NewSleeper(pool.New(chat, laneArg+name), idle)
 	return q
 }
+
+// open returns a new lane and its name.
+func (q *Queue) open() (string, *lane) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	name, l := rand.Text(), &lane{added: make(chan struct{})}
+	q.lanes[name] = l
+	return name, l
+}
+
+// begin reports whether there can be another job. If so, q.working.Done must follow.
+func (q *Queue) begin() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.stopped {
+		q.working.Add(1)
+	}
+	return !q.stopped
+}
+
+var errStopped = errors.New("the agent stops")
 
 // Investigate has the reasoner look for the cause of the warnings in rec.
 func (q *Queue) Investigate(ctx context.Context, rec store.Record) (f store.Finding, err error) {
 	sent := store.Send(rec)
-	err = q.do(ctx, investigation, job{Record: &sent}, nil, &f)
+	err = q.alone(ctx, investigation, job{Record: &sent}, &f)
 	return f, err
 }
 
 // Reflect has the reasoner think about all issues together.
 func (q *Queue) Reflect(ctx context.Context, in store.ReflectionInput) (r store.Reflection, err error) {
-	err = q.do(ctx, reflection, job{Reflect: &in}, nil, &r)
+	err = q.alone(ctx, reflection, job{Reflect: &in}, &r)
 	return r, err
 }
 
@@ -85,25 +100,50 @@ func (q *Queue) Answer(ctx context.Context, rec *store.Record, messages []string
 		sent := store.Send(*rec)
 		j.Record = &sent
 	}
-	err = q.do(ctx, chat, j, progress, &f)
+	if !q.begin() {
+		return f, errStopped
+	}
+	defer q.working.Done()
+	select {
+	case q.chatTurn <- struct{}{}:
+		defer func() { <-q.chatTurn }()
+	case <-ctx.Done():
+		return f, fmt.Errorf("waiting for the question before: %w", ctx.Err())
+	}
+	if err := q.chat.Use(ctx); err != nil {
+		return f, fmt.Errorf("waking the sandbox: %w", err)
+	}
+	defer func() { q.chat.Release(errors.Is(ctx.Err(), context.DeadlineExceeded)) }() // then it may hang
+	err = q.do(ctx, q.chatLane, j, progress, &f)
 	return f, err
 }
 
-// do has the reasoner do j, and stores what it returns in value. ctx must have a deadline.
-// onProgress can be nil.
-func (q *Queue) do(ctx context.Context, laneName string, j job, onProgress func(text, toolCall string), value any) error {
-	l := q.lanes[laneName]
-	select {
-	case l.turn <- struct{}{}:
-		defer func() { <-l.turn }()
-	case <-ctx.Done():
-		return fmt.Errorf("waiting for the job before: %w", ctx.Err())
+// alone has j done in a sandbox of its own, which gets no other job.
+func (q *Queue) alone(ctx context.Context, kind string, j job, value any) error {
+	if !q.begin() {
+		return errStopped
 	}
-	if err := l.worker.resume(ctx); err != nil {
-		return fmt.Errorf("resuming the reasoner: %w", err)
+	name, l := q.open()
+	s := q.pool.New(kind, laneArg+name)
+	defer func() {
+		q.mu.Lock()
+		delete(q.lanes, name)
+		q.mu.Unlock()
+		s.Close()
+		go func() { // the result does not wait for it
+			defer q.working.Done()
+			q.pool.Tidy()
+		}()
+	}()
+	if err := s.Wake(ctx); err != nil {
+		return fmt.Errorf("starting a sandbox: %w", err)
 	}
-	defer func() { l.worker.release(errors.Is(ctx.Err(), context.DeadlineExceeded)) }() // then it may hang
+	return q.do(ctx, l, j, nil, value)
+}
 
+// do has the reasoner in the sandbox of l do j, and stores what it returns in value. ctx must have
+// a deadline. onProgress can be nil.
+func (q *Queue) do(ctx context.Context, l *lane, j job, onProgress func(text, toolCall string), value any) error {
 	j.ID, j.Trace, j.Usage = time.Now().UnixNano(), propagation.MapCarrier{}, q.usage.Today()
 	j.Deadline, _ = ctx.Deadline()
 	propagation.TraceContext{}.Inject(ctx, j.Trace)
@@ -211,7 +251,9 @@ func (q *Queue) Handler(tools http.Handler) http.Handler {
 
 func (q *Queue) inLane(next func(*lane, http.ResponseWriter, *http.Request)) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
+		q.mu.Lock()
 		l := q.lanes[req.PathValue("lane")]
+		q.mu.Unlock()
 		if l == nil {
 			http.NotFound(w, req)
 			return
@@ -229,24 +271,14 @@ func read(w http.ResponseWriter, req *http.Request, into any) bool {
 	return err == nil
 }
 
-// Run suspends the sandboxes once they are idle, and when ctx is done.
+// Run clears up the sandboxes from before a restart, and puts all to sleep when ctx is done.
 func (q *Queue) Run(ctx context.Context) {
-	workers := []*sleeper{q.investigator, q.reflector}
-	for _, w := range workers {
-		w.changing <- struct{}{}
-		w.suspendLater() // it may still run from before a restart
-		<-w.changing
-	}
+	q.pool.Tidy()
 	<-ctx.Done()
-	for _, l := range q.lanes {
-		l.turn <- struct{}{} // the jobs end with ctx too
-	}
-	var suspending sync.WaitGroup
-	for _, w := range workers {
-		suspending.Go(func() {
-			w.changing <- struct{}{}
-			w.suspend()
-		})
-	}
-	suspending.Wait()
+	q.mu.Lock()
+	q.stopped = true
+	q.mu.Unlock()
+	q.working.Wait() // the jobs end with ctx too
+	q.chat.Close()
+	q.pool.Tidy()
 }

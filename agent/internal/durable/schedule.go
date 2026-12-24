@@ -22,11 +22,12 @@ import (
 )
 
 const (
-	status     = "status"    // the kind of workflow, and its queue
-	assess     = "assess"    // its only step
-	stateKey   = "state"     // in its memo
-	settleTime = time.Minute // after a start, until the agent knows again what is broken
-	callsEach  = 3           // of the model for one assessment, as we saw it
+	status     = "status"         // the kind of workflow, and its queue
+	assess     = "assess"         // its only step
+	stateKey   = "state"          // in its memo
+	settleTime = time.Minute      // after a start, until the agent knows again what is broken
+	callsEach  = 3                // of the model for one assessment, as we saw it
+	retryEvery = 10 * time.Second // to connect
 )
 
 // AssessFunc says how the clusters are now.
@@ -109,6 +110,25 @@ func (s *Schedules) Run(ctx context.Context, issues func() string, f AssessFunc)
 		}, activity.RegisterOptions{Name: assess})
 		return w, w.Start()
 	})
+}
+
+// work runs a worker for queue until ctx is done.
+func work(ctx context.Context, log zerolog.Logger, queue string, start func() (worker.Worker, error)) {
+	for {
+		w, err := start()
+		if err == nil {
+			log.Info().Str("queue", queue).Msg("connected to Temporal")
+			<-ctx.Done()
+			w.Stop()
+			return
+		}
+		log.Warn().Err(err).Str("queue", queue).Msg("cannot connect to Temporal, will retry")
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(retryEvery):
+		}
+	}
 }
 
 func assessLater(ctx workflow.Context, p progress) error {

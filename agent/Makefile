@@ -8,7 +8,7 @@ export
 export GITHUB_TOKEN TEXT QUERY QN # also if they are not set
 
 .DEFAULT_GOAL := help
-.PHONY: help build deploy memory watcher durable full ui logs run break substrate fix remember recall forget test
+.PHONY: help build base remembering deploy memory watcher durable full ui logs run break substrate fix remember recall forget test
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / {printf "%-11s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -18,31 +18,43 @@ build: ## Build the image of the agent and remove the previous one
 	docker build -t triage-agent:dev .
 	docker image prune -f --filter label=app=triage-agent
 
-deploy: build ## Build the agent and deploy it with the MCP servers; needs .env
+# TEMPORAL=1 lets the agent keep its steps in Temporal, and schedule a status.
+TEMPORAL_ADDRESS := $(if $(TEMPORAL),temporal.agentgateway-system.svc.cluster.local:80)
+
+base: build # Everything but the agent itself, which stops, and forgets how it was deployed before
 	kind load docker-image triage-agent:dev --name $(CLUSTER)
-	sed 's/kind-lab/$(CONTEXT)/' deploy/*.yaml | $(KUBECTL) apply -f -
+	sed 's/kind-lab/$(CONTEXT)/; s/replicas: 1 /replicas: 0 /' deploy/*.yaml | $(KUBECTL) apply -f -
 	@$(KUBECTL) create secret generic triage-agent --from-env-file .env --dry-run=client -o yaml | $(KUBECTL) apply --server-side -f -
-	$(KUBECTL) rollout restart deployment
+	$(KUBECTL) set env deployment/triage-agent MODE=full TEMPORAL_ADDRESS=$(TEMPORAL_ADDRESS) AX_SERVER- AX_TEMPLATES- JOBS_TOKEN- REFLECTION_INTERVAL- GITHUB_TOKEN- XRAY_MCP_URL- XRAY_TOKEN-
+	$(KUBECTL) rollout restart deployment kubernetes-mcp github-mcp
 	$(KUBECTL) rollout status deployment/kubernetes-mcp --timeout 5m
 	$(KUBECTL) rollout status deployment/github-mcp --timeout 5m
-	$(KUBECTL) rollout status deployment/triage-agent --timeout 5m
 
-memory: deploy ## Deploy it with its memory in x-ray
+remembering: base # Also its memory in x-ray
 	@kubectl --context $(CONTEXT) -n xray get secret agent-triage -o jsonpath='{.data.token}' | base64 -d | \
 		$(KUBECTL) create secret generic xray --from-file=token=/dev/stdin --dry-run=client -o yaml | $(KUBECTL) apply --server-side -f -
 	$(KUBECTL) patch deployment triage-agent --patch-file deploy/xray/agent.yaml
-	$(KUBECTL) rollout status deployment/triage-agent --timeout 5m
 
-watcher: memory ## Deploy it with its memory, and its reasoner in two AX tasks that sleep until needed
+define start
+	$(KUBECTL) scale deployment/triage-agent --replicas 1
+	$(KUBECTL) rollout status deployment/triage-agent --timeout 5m
+endef
+
+deploy: base ## Build the agent and deploy it with the MCP servers, everything in one pod; needs .env
+	$(start)
+
+memory: remembering ## Also with its memory in x-ray
+	$(start)
+
+full: memory ## The same as make memory; with TEMPORAL=1 also in Temporal
+
+watcher: remembering ## With its memory, and a sandbox for each investigation; with TEMPORAL=1 also in Temporal
 	$(MAKE) -C ../platform registry
 	@CLUSTER=$(CLUSTER) sh deploy/ax/task.sh
+	$(start)
 
-durable: export TEMPORAL_ADDRESS := temporal.agentgateway-system.svc.cluster.local:80
-durable: watcher ## Like make watcher, and keep each step in Temporal, to go on after a restart, and schedule a status in the chat; make watcher turns it off
-
-full: ## After make watcher: do everything in one pod again
-	$(KUBECTL) set env deployment/triage-agent MODE=full AX_INVESTIGATION_TASK- AX_REFLECTION_TASK- REFLECTION_INTERVAL- GITHUB_TOKEN-
-	$(KUBECTL) rollout status deployment/triage-agent --timeout 5m
+durable: ## The same as make watcher TEMPORAL=1
+	$(MAKE) watcher TEMPORAL=1
 
 ui: ## Open the web page of the deployed agent
 	open http://triage.localhost

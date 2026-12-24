@@ -28,14 +28,14 @@ GITHUB_TOKEN=...
 
 For `GITHUB_TOKEN`, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to "Public repositories (read-only)" and no other permissions. Without it, the agent has no GitHub tools.
 
-There are four ways to deploy it, each with more than the one before:
+Start with `make deploy`: the agent in one pod, and its two MCP servers. With a memory in x-ray, there are four ways:
 
-| Command | What you get |
-|---|---|
-| `make deploy` | The agent in one pod, and its two MCP servers |
-| `make memory` | Also a memory in x-ray |
-| `make watcher` | Also its reasoner in two sandboxes that sleep until there is work |
-| `make durable` | Also Temporal: it goes on after a restart, and one can schedule a status for later, once or repeated |
+| | Everything in one pod | A sandbox for each investigation |
+|---|---|---|
+| **Without Temporal** | `make full` | `make watcher` |
+| **With Temporal** | `make full TEMPORAL=1` | `make watcher TEMPORAL=1` |
+
+With Temporal, it goes on after a restart, and one can schedule a status. Each command works from any other state.
 
 Then open the page with `make ui`. `make` lists all other commands.
 
@@ -71,7 +71,7 @@ The agent is also a read-only MCP server, at http://triage.localhost/mcp. Its to
 
 ## Settings
 
-`go run ./cmd/agent -h` lists all settings. Each flag can also be set by an env var of the same name in capitals, such as `LOG_LEVEL` for `--log-level`. In the cluster, put env vars in `.env` and deploy again. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there. The models and API keys of the sandboxes are in [deploy/ax/task.yaml](deploy/ax/task.yaml).
+`go run ./cmd/agent -h` lists all settings. Each flag can also be set by an env var of the same name in capitals, such as `LOG_LEVEL` for `--log-level`. In the cluster, put env vars in `.env` and deploy again. A flag wins over an env var, so what is in `args` in [deploy/agent.yaml](deploy/agent.yaml) can only be changed there. The models and API keys of the sandboxes are in [deploy/ax/sandboxes](deploy/ax/sandboxes).
 
 | To change | Set |
 |---|---|
@@ -81,11 +81,12 @@ The agent is also a read-only MCP server, at http://triage.localhost/mcp. Its to
 | Their keys | `--reasoning-api-key-env`, `--decision-api-key-env`: the name of the env var with the key |
 | What is of high severity | `--critical-namespaces`, `--blast-radius` |
 | Whether work goes on after a restart | `--temporal-address`. Empty means off |
+| How many problems are investigated at once | `--parallel-investigations` |
 | The clusters | The `clusters` kubeconfig in [deploy/agent.yaml](deploy/agent.yaml). Move it to a Secret if it will hold tokens |
 | The cost of one investigation or question | `--reasoning-max-tool-calls`, `--reasoning-max-model-calls`, `--reasoning-max-tool-result` |
 | The use of each model | `MODEL_LIMITS`, such as `gemini-3.5-flash-lite=rpm:10,tpm:200000,rpd:500`: requests and tokens per minute, and requests per day. `*` stands for all other models |
 
-The free tier of Gemini has [its own limits](https://aistudio.google.com/rate-limit). On 23 December 2026 it allowed 500 requests a day for `gemini-3.5-flash-lite`, the default, and 20 for `gemini-4-hydrogen`. An investigation takes about 3. The agent forgets its counts and findings when it restarts, so each deployment investigates open problems of high severity again. After `make durable`, it uses findings from the last hour again.
+The free tier of Gemini has [its own limits](https://aistudio.google.com/rate-limit). On 23 December 2026 it allowed 500 requests a day for `gemini-3.5-flash-lite`, the default, and 20 for `gemini-4-hydrogen`. An investigation takes about 3. The agent forgets its counts and findings when it restarts, so each deployment investigates open problems of high severity again. With Temporal, it uses findings from the last hour again.
 
 ## Key limitations
 
@@ -99,4 +100,4 @@ The free tier of Gemini has [its own limits](https://aistudio.google.com/rate-li
 | The web page has no login, so it is only for a local test cluster | [ADR 9](../docs/adr/0009-embedded-web-ui.md) |
 | The map only shows connections used in the last 24 hours | [ADR 14](../docs/adr/0014-service-map.md) |
 | Voice works only with Gemini, in Chrome, and while everything runs in one pod | [ADR 18](../docs/adr/0018-voice.md) |
-| A restart loses its findings, except for the last hour with `make durable`; the memory keeps the facts | [ADR 20](../docs/adr/0020-memory-in-x-ray.md), [ADR 12](../docs/adr/0012-lab-5-temporal-workflows.md) |
+| A restart loses its findings, except for the last hour with Temporal; the memory keeps the facts | [ADR 20](../docs/adr/0020-memory-in-x-ray.md), [ADR 12](../docs/adr/0012-lab-5-temporal-workflows.md) |

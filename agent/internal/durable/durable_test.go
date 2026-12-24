@@ -116,7 +116,6 @@ func TestFindingIsReusedAfterRestart(t *testing.T) {
 		if _, err := d.Investigate(t.Context(), record("Failed")); err != nil {
 			t.Fatal(err)
 		}
-		w.stop()
 	}
 	if got := w.podReads.Load(); got != 1 {
 		t.Errorf("the pod was read %d times, want once", got)
@@ -166,7 +165,6 @@ type world struct {
 	modelDown        atomic.Bool // for requests after the pod was read
 	reads            int         // of the pod, before the model submits
 	failed, podReads atomic.Int32
-	stop             func() // the agent
 
 	mu    sync.Mutex
 	asked []string // the warnings in each request to the model
@@ -231,18 +229,10 @@ func (w *world) start(t *testing.T) *Durable {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := New(w.address, r, []string{investigation, reflection}, zerolog.Nop())
+	d, err := New(w.address, r, zerolog.Nop())
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	var running sync.WaitGroup
-	running.Go(func() { d.Run(ctx) })
-	w.stop = func() {
-		cancel()
-		running.Wait()
-	}
-	t.Cleanup(w.stop)
 	return d
 }
 
@@ -269,7 +259,6 @@ func (w *world) giveUp(t *testing.T, d *Durable) error {
 func (w *world) interrupt(t *testing.T, d *Durable) {
 	t.Helper()
 	_ = w.giveUp(t, d)
-	w.stop()
 	worker.PurgeStickyWorkflowCache() // a new process has none
 	w.modelDown.Store(false)
 }
