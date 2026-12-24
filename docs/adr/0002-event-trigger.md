@@ -25,4 +25,4 @@ A controller uses client-go informers on `events.k8s.io/v1` Events. An informer 
 - Not every resource reports its health: a Service or a StatefulSet has no conditions, and a failed Job stays failed. Their issues "went quiet" after about 15 minutes without warnings, which does not prove a fix.
 - "Healthy" does not prove a fix either: a pod can be ready until it crashes again. The new warning then reopens the issue.
 - Problems that emit no Warning event are not seen.
-- A restart loses findings and counts; only events Kubernetes still keeps are read again.
+- A restart loses findings and counts; only events Kubernetes still keeps are read again. With Temporal, findings of the last hour are used again ([ADR 12](0012-lab-5-temporal-workflows.md)).

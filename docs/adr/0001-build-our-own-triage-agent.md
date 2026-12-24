@@ -32,7 +32,7 @@ We read its [code](https://github.com/triageagent-dev/alwayson) and the report o
 | Mentor | Ours | Why |
 |---|---|---|
 | Investigates when a person asks | At once if it is severe | Nobody has to notice it first |
-| A list of services in a file | A map measured from traffic | It is never outdated ([ADR 14](0014-service-map.md)) |
+| A service map that was prepared beforehand | A map measured from traffic | It is never outdated ([ADR 14](0014-service-map.md)) |
 | Saves the reports of investigations | Saves only facts and patterns | A wrong cause would mislead the next one ([ADR 20](0020-memory-in-x-ray.md)) |
 | Rooms in Matrix | A web page | Fewer parts, the same results ([ADR 9](0009-embedded-web-ui.md)) |
 | A third sub-agent, for knowledge | Reflection does it | Fewer model calls |

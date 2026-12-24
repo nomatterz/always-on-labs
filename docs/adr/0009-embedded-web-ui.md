@@ -21,8 +21,8 @@ The agent serves one small page: plain HTML, CSS and JavaScript, embedded with `
 
 ## Consequences
 
-- One binary and one image contain everything; labs 4 and 5 get the page for free.
+- One binary and one image contain everything.
 - Event, model and tool text is untrusted, so the page inserts it as text, never as HTML.
-- The page has no login, shows cluster data, and its chat spends model tokens. So it is only served on this Mac, at `localhost` or `triage.localhost`. The agent refuses other host names and requests from other websites, and a NetworkPolicy lets in only the gateway. Other pods could still come through the gateway ([ADR 13](0013-platform.md)).
+- The page has no login, shows cluster data, and its chat spends model tokens. So it is only served on this Mac, at `localhost` or `triage.localhost`. The agent refuses other host names and requests from other websites, and a NetworkPolicy lets in only the gateways. Other pods could still come through the one of the web pages ([ADR 13](0013-platform.md)).
 - The table shows the resource, such as a pod, and not its service. An Event does not name the service.
-- Chats live in the browser tab and are lost when it is closed.
+- Chats live in the browser tab and are lost when it is closed. The results of schedules come back for a day, as Temporal keeps them.
