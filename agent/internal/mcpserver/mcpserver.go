@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nomatterz/always-on-labs/agent/internal/decision"
+	"github.com/nomatterz/always-on-labs/agent/internal/durable"
 	"github.com/nomatterz/always-on-labs/agent/internal/servicemap"
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
 	"github.com/nomatterz/always-on-labs/agent/internal/usage"
@@ -144,26 +145,70 @@ func New(records *store.Store, counter *usage.Counter, m *servicemap.Map) *mcp.S
 	return server
 }
 
-type statusInput struct {
-	Minutes int `json:"minutes" jsonschema:"from now, 1 to 60"`
+// Schedules has the clusters assessed at a later time.
+type Schedules interface {
+	Add(ctx context.Context, minutes int, repeat bool, hours int) (durable.Schedule, error)
+	List(context.Context) ([]durable.Schedule, error)
+	Cancel(ctx context.Context, id string) error
 }
 
-type statusOutput struct {
-	Due time.Time `json:"due"`
+type scheduleInput struct {
+	Minutes int  `json:"minutes" jsonschema:"from now, and between two if repeated"`
+	Repeat  bool `json:"repeat,omitempty" jsonschema:"again and again, such as for every 10 minutes"`
+	Hours   int  `json:"hours,omitempty" jsonschema:"until a repeated one ends; if left out, it goes on until it is cancelled"`
 }
 
-// AddSchedule adds the only tool that does not just read: it asks for a status of the clusters later.
-func AddSchedule(server *mcp.Server, schedule func(ctx context.Context, minutes int) (time.Time, error)) {
+type cancelInput struct {
+	ID string `json:"id" jsonschema:"from get_schedules"`
+}
+
+// schedule is a durable.Schedule without its last result, which can be long.
+type schedule struct {
+	ID       string        `json:"id"`
+	State    durable.State `json:"state"`
+	Due      time.Time     `json:"due"`
+	Minutes  float64       `json:"every_minutes,omitempty"`
+	Until    time.Time     `json:"until,omitzero"`
+	MaxCalls int           `json:"model_calls_at_most" jsonschema:"in all or on one day, if something changes each time"`
+}
+
+func short(s durable.Schedule) schedule {
+	return schedule{s.ID, s.State, s.Due, s.Every.Minutes(), s.Until, s.MaxCalls}
+}
+
+// AddSchedules adds tools for schedules, the only ones that do not just read.
+func AddSchedules(server *mcp.Server, schedules Schedules) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "schedule_status",
-		Description: "Has the state of the clusters assessed in some minutes from now. The result appears on the chat page by itself. " +
-			"Use it only if the engineer asks for a status at a later time.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in statusInput) (*mcp.CallToolResult, any, error) {
-		due, err := schedule(ctx, in.Minutes)
+		Description: "Has the state of the clusters assessed in some minutes from now, once or repeatedly. The result appears in the chat by itself. " +
+			"A repeated one only calls the model if the open issues changed. Use it only if the engineer asks for a status at a later time.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleInput) (*mcp.CallToolResult, any, error) {
+		added, err := schedules.Add(ctx, in.Minutes, in.Repeat, in.Hours)
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, statusOutput{due}, nil
+		return nil, short(added), nil
+	})
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "get_schedules",
+		Description: "Lists the scheduled statuses, those that go on first.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		all, err := schedules.List(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		out := []schedule{}
+		for _, one := range all {
+			out = append(out, short(one))
+		}
+		return nil, map[string]any{"schedules": out}, nil
+	})
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "cancel_schedule",
+		Description: "Ends a scheduled status. Use it only if the engineer asks for that.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in cancelInput) (*mcp.CallToolResult, any, error) {
+		return nil, map[string]any{"cancelled": in.ID}, schedules.Cancel(ctx, in.ID)
 	})
 }
 

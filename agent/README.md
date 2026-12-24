@@ -35,7 +35,7 @@ There are four ways to deploy it, each with more than the one before:
 | `make deploy` | The agent in one pod, and its two MCP servers |
 | `make memory` | Also a memory in x-ray |
 | `make watcher` | Also its reasoner in two sandboxes that sleep until there is work |
-| `make durable` | Also Temporal: it goes on after a restart, and the chat can schedule a status for later |
+| `make durable` | Also Temporal: it goes on after a restart, and one can schedule a status for later, once or repeated |
 
 Then open the page with `make ui`. `make` lists all other commands.
 
@@ -49,6 +49,7 @@ http://triage.localhost only works on this Mac.
 | **Issues** | Whether things get better or worse, and what matters most now |
 | **Events** | The last 500 warning events, and what the agent did about each |
 | **Map** | Which service calls which, measured from real traffic |
+| **Schedules** | When the agent assesses the clusters because somebody asked for it, and what it found. One can add and cancel them. Needs Temporal |
 | **Chat** | Answers questions such as "what is broken right now?", also spoken |
 | **Usage** | Requests and tokens of each model, next to their limits |
 
@@ -66,7 +67,7 @@ Every prompt, tool call and token of the agent is at http://phoenix.localhost, i
 
 ## For other agents
 
-The agent is also a read-only MCP server, at http://triage.localhost/mcp. Its tools are `get_issues`, `get_events`, `get_health`, `get_services`, `get_dependencies`, `get_usage` and `get_version`. Only our own chat can also schedule a status.
+The agent is also a read-only MCP server, at http://triage.localhost/mcp. Its tools are `get_issues`, `get_events`, `get_health`, `get_services`, `get_dependencies`, `get_usage` and `get_version`. Only our own chat can also change schedules.
 
 ## Settings
 
