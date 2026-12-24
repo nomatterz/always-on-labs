@@ -10,7 +10,7 @@ All labs build on this one agent. Each page says what we added, what it brings, 
 
 | Lab | What we added |
 |---|---|
-| [Lab 2](lab-2/README.md) | The agent itself, with the Kubernetes and GitHub MCP servers |
+| [Lab 2](lab-2/README.md) | The agent itself, with MCP servers for Kubernetes, GitHub and traces |
 | [Lab 4](lab-4/README.md) | A memory in x-ray, and a sandbox in AX for each investigation |
 | [Lab 5](lab-5/README.md) | Workflows in Temporal: work goes on after a restart, and can be scheduled |
 

@@ -34,6 +34,18 @@ Each package in `internal` has one job:
 | `web`, `voice`, `mcpserver` | The page, speech, and the tools for other agents | |
 | `tracing` | Records what the agent did, for Phoenix | |
 
+## Its tools
+
+The reasoning model looks at everything over MCP. All these tools only read, except those that add or cancel a schedule:
+
+| MCP server | For | Runs | Used by |
+|---|---|---|---|
+| [Kubernetes](deploy/kubernetes-mcp.yaml) | Objects, events and logs of the cluster | Its own pod | Investigations, chat |
+| [GitHub](deploy/github-mcp.yaml) | Which versions of a software were released | Its own pod | Investigations, chat |
+| Tempo | Which calls of a service fail. Only one of its tools, as the others return whole traces ([ADR 15](../docs/adr/0015-traces-for-investigations.md)) | Built into Tempo | Investigations, chat |
+| x-ray | Earlier problems, and which services belong together. Two tools, which only search | Built into x-ray | All three |
+| The agent itself | The issues that it knows now, and the schedules | In the agent | Chat |
+
 ## Run
 
 Start the [platform](../platform/README.md) first. Then put your keys in `agent/.env`, which Git ignores:
@@ -45,7 +57,7 @@ GITHUB_TOKEN=...
 
 For `GITHUB_TOKEN`, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to "Public repositories (read-only)" and no other permissions. Without it, the agent has no GitHub tools.
 
-Start with `make deploy`: the agent in one pod, and its two MCP servers. With a memory in x-ray, there are four ways:
+Start with `make deploy`: the agent in one pod, and the MCP servers for Kubernetes and GitHub. With a memory in x-ray, there are four ways:
 
 | | Everything in one pod | A sandbox for each investigation |
 |---|---|---|
