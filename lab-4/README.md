@@ -46,7 +46,6 @@ Start the [platform](../platform/README.md#start), and run `make watcher` in [ag
 | Start a sample sandbox | Started, inspected, suspended and resumed | *platform:* `make sample` |
 | Extra: the agent manages actors | It makes, suspends and deletes them | `make break`: a task `investigation-...` runs within seconds |
 | Extra: the agent schedules tasks, such as "cluster report in 5 min" | Came with [lab 5](../lab-5/README.md) | |
-| Optional: codelab on Agent Substrate | Not part of this repo | |
 
 A question that needs all three:
 
