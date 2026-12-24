@@ -7,7 +7,8 @@ What we are not sure about, and what we would try next. What is decided is in th
 3. [What should the memory keep?](#3-what-should-the-memory-keep)
 4. [Where do we need Agent Substrate?](#4-where-do-we-need-agent-substrate)
 5. [What is Temporal worth here?](#5-what-is-temporal-worth-here)
-6. [How do we know that a change helps?](#6-how-do-we-know-that-a-change-helps)
+6. [What else can agentgateway do for us?](#6-what-else-can-agentgateway-do-for-us)
+7. [How do we know that a change helps?](#7-how-do-we-know-that-a-change-helps)
 
 ## 1. How severe is a problem?
 
@@ -98,7 +99,30 @@ It would be worth more for work that is long, has several parts, or waits for so
 
 We would start with the first one, as it also answers "what helped the last time?" for the memory.
 
-## 6. How do we know that a change helps?
+## 6. What else can agentgateway do for us?
+
+**Today:** the agent reaches everything through a gateway of its own ([platform](platform/README.md#gateways)). We only use it to route the calls, to log them, and to keep others out.
+
+The version that we run can do more. We have not tried any of this yet:
+
+| What it can do | What it would solve |
+|---|---|
+| **Limit requests and tokens** | Sandboxes do not share our limit of model calls per minute, so several at once can exceed it. One limit at the gateway would hold for all |
+| **Rules for each MCP tool:** who may call which one | Our code decides now which tools an agent gets. A rule outside of the agent holds even if the agent is taken over |
+| **Check what goes to a model and comes back**, also for MCP | Logs can contain passwords, or text that tries to give the agent orders |
+| **Another model if the first one fails** | Our model is overloaded from time to time (error 503), and then an investigation has to wait |
+| **One address for several MCP servers** | The agent would know one address instead of four |
+| **Logins with a key or a token** | Temporal and the Kubernetes MCP server have no login. Only network rules protect them |
+
+**What we have to find out**
+
+- The decision model uses an API of Google that a gateway for language models may not know.
+- Which limits belong in the gateway, and which in the agent? The agent knows why it calls a model, and the gateway sees all calls.
+- The gateway of AX also checks addresses and adds keys. Do we need both?
+
+We would start with the limit, as it solves a problem that we have.
+
+## 7. How do we know that a change helps?
 
 We have single examples, not measurements. So the first step for all of the above is **a fixed set of failures** that a script can cause and undo, each with its known cause: a wrong image, too little memory, a dependency that is down, a failing probe, and some harmless ones.
 
@@ -108,7 +132,6 @@ Then we can compare with numbers: right causes, right severities, model calls an
 
 - **Nobody is told** about a problem while the page is closed.
 - **The page has no login**, and what the agent reads goes to the model provider.
-- **Sandboxes do not share the limit of model calls per minute**, so several at once can exceed it.
 - **After an update of the agent**, a running workflow starts again.
 - **Not tested yet:** the installation on an empty cluster from start to finish, several clusters at once, and another model provider than Gemini.
 - **Limits in the code** are marked with `shortcut:` and say when to change them: `grep -rn 'shortcut:' agent`.

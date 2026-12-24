@@ -14,8 +14,8 @@
 <text x="618.0" y="94" class="s">Beyla, VictoriaMetrics,</text>
 <text x="618.0" y="112" class="s">Tempo, Grafana, Phoenix</text>
 <rect x="740.0" y="42" width="228.0" height="92" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="854.0" y="75" class="t">agentgateway-system</text>
-<text x="854.0" y="94" class="s">web pages</text>
-<text x="854.0" y="112" class="s">*.localhost</text>
+<text x="854.0" y="94" class="s">the gateways: web pages,</text>
+<text x="854.0" y="112" class="s">calls of the agent</text>
 <rect x="34" y="172" width="16" height="16" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="58" y="185" class="l">added in lab 2</text>
 <rect x="190" y="172" width="16" height="16" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="214" y="185" class="l">was there before</text>
 
