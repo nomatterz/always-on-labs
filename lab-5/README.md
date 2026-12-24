@@ -20,8 +20,8 @@ Start the [platform](../platform/README.md) with `make all`, and put your keys i
 |---|---|---|
 | A Temporal workflow | `make durable`, then `make break` | A workflow `investigation/...` at http://temporal.localhost, with each call of the model and the tools as a step |
 | It survives a restart | `kubectl --context kind-lab -n triage delete pod -l app=triage-agent` while it runs | The same workflow with the same run ID, and its finished steps are not repeated |
-| Status in 5 minutes | `make ui`, then ask in the chat: "give me a status in 5 minutes" | "Status at ... is scheduled" with a button to cancel it, and at that time the answer as a part of the chat. |
-| The same again and again | "status every 10 minutes for 2 hours". To stop it, use the button or ask for that | The next time, and a new answer only when the open issues changed |
+| Status in 5 minutes | `make ui`, then ask in the chat: "give me a status in 5 minutes" | It is on the page "Schedules", and 5 minutes later the answer is there and in the chat |
+| The same again and again | "status every 10 minutes", or the form on that page | The next time, and a new answer when the open issues changed. It goes on until you cancel it or for as long as you say |
 | Turn it off | `make watcher` | No new workflows |
 
 `go test ./internal/durable` shows the same without a cluster and without paid model calls: it starts its own Temporal, stops the agent in the middle of an investigation, and checks that the pod is read only once.

@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http/httptest"
 	"testing"
@@ -168,41 +169,56 @@ func call(t *testing.T, tool string, arguments map[string]any) *mcp.CallToolResu
 }
 
 func TestStatusIsScheduled(t *testing.T) {
-	var got statusOutput
-	decode(t, callStatuses(t, "schedule_status", map[string]any{"minutes": 12}), &got)
-	if want := start.Add(12 * time.Minute); !got.Due.Equal(want) || got.Until != nil {
+	var got schedule
+	decode(t, callSchedules(t, "schedule_status", map[string]any{"minutes": 12}), &got)
+	if want := start.Add(12 * time.Minute); !got.Due.Equal(want) {
 		t.Errorf("got %+v, want one at %s", got, want)
 	}
 }
 
-func TestStatusIsRepeated(t *testing.T) {
-	var got statusOutput
-	decode(t, callStatuses(t, "schedule_status", map[string]any{"minutes": 12, "repeat": true, "hours": 2}), &got)
-	if want := start.Add(2 * time.Hour); got.Until == nil || !got.Until.Equal(want) {
-		t.Errorf("got %+v, want until %s", got, want)
+func TestSchedulesAreListed(t *testing.T) {
+	var got struct{ Schedules []schedule }
+	decode(t, callSchedules(t, "get_schedules", nil), &got)
+	if len(got.Schedules) != 1 || got.Schedules[0].ID != "status/1" {
+		t.Errorf("got %+v", got)
 	}
 }
 
-func TestStatusIsCancelled(t *testing.T) {
-	if res := callStatuses(t, "cancel_status", nil); res.IsError {
+func TestScheduleIsCancelled(t *testing.T) {
+	if res := callSchedules(t, "cancel_schedule", map[string]any{"id": "status/1"}); res.IsError {
 		t.Errorf("got %+v", res.Content)
+	}
+}
+
+func TestUnknownScheduleIsNotCancelled(t *testing.T) {
+	if res := callSchedules(t, "cancel_schedule", map[string]any{"id": "status/2"}); !res.IsError {
+		t.Error("got no error")
 	}
 }
 
 var start = time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
 
-type fakeStatuses struct{}
+type fakeSchedules struct{}
 
-func (fakeStatuses) Schedule(_ context.Context, minutes int, _ bool, hours int) (durable.Status, error) {
-	return durable.Status{Due: start.Add(time.Duration(minutes) * time.Minute), Until: start.Add(time.Duration(hours) * time.Hour)}, nil
+func (fakeSchedules) Add(_ context.Context, minutes int, _ bool, _ int) (durable.Schedule, error) {
+	return durable.Schedule{Due: start.Add(time.Duration(minutes) * time.Minute)}, nil
 }
 
-func (fakeStatuses) Cancel(context.Context) error { return nil }
+func (fakeSchedules) List(context.Context) ([]durable.Schedule, error) {
+	return []durable.Schedule{{ID: "status/1"}}, nil
+}
 
-func callStatuses(t *testing.T, tool string, args map[string]any) *mcp.CallToolResult {
+func (fakeSchedules) Cancel(_ context.Context, id string) error {
+	if id != "status/1" {
+		return errors.New("no such schedule")
+	}
+	return nil
+}
+
+func callSchedules(t *testing.T, tool string, args map[string]any) *mcp.CallToolResult {
 	t.Helper()
 	server := New(store.New(time.Hour), nil, nil)
-	AddStatuses(server, fakeStatuses{})
+	AddSchedules(server, fakeSchedules{})
 	web := httptest.NewServer(Handler(server))
 	defer web.Close()
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: web.URL}, nil)

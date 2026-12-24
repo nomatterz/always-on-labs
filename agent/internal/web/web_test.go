@@ -56,12 +56,20 @@ func TestOtherSitesCannotStartInvestigation(t *testing.T) {
 	expect(t, req, 403, "")
 }
 
-func TestStatusIsShown(t *testing.T) {
-	expect(t, request("GET", "/api/status", ""), 200, `"Text":"all is fine"`)
+func TestSchedulesAreListed(t *testing.T) {
+	expect(t, request("GET", "/api/schedules", ""), 200, `"ID":"status/1"`)
 }
 
-func TestStatusIsCancelled(t *testing.T) {
-	expect(t, request("POST", "/api/status/cancel", ""), 202, "")
+func TestScheduleIsAdded(t *testing.T) {
+	expect(t, request("POST", "/api/schedules", `{"Minutes":5}`), 202, "")
+}
+
+func TestReasonAgainstScheduleIsShown(t *testing.T) {
+	expect(t, request("POST", "/api/schedules", `{"Minutes":0}`), 400, "too early")
+}
+
+func TestScheduleIsCancelled(t *testing.T) {
+	expect(t, request("POST", "/api/schedules/cancel", `{"ID":"status/1"}`), 202, "")
 }
 
 func TestChatReturnsAnswer(t *testing.T) {
@@ -203,7 +211,7 @@ func expect(t *testing.T, req *http.Request, status int, body string) {
 		return store.Finding{Text: "answer to " + chat[0]}, nil
 	}
 	w := httptest.NewRecorder()
-	Handler(records, &usage.Counter{}, serviceMap, fakeMemory{}, fakeStatuses{}, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
+	Handler(records, &usage.Counter{}, serviceMap, fakeMemory{}, fakeSchedules{}, answer, nil, zerolog.Nop()).ServeHTTP(w, req)
 	if w.Code != status || !strings.Contains(w.Body.String(), body) {
 		t.Errorf("got %d %s, want %d with %q", w.Code, w.Body, status, body)
 	}
@@ -231,10 +239,17 @@ func TestPageShowsEvents(t *testing.T) {
 	expect(t, request("GET", "/api/issues", ""), 200, `"Events":[{"Cluster":"a","Namespace":"default","Kind":"Pod","Name":"web","Reason":"BackOff"`)
 }
 
-type fakeStatuses struct{}
+type fakeSchedules struct{}
 
-func (fakeStatuses) Last(context.Context) (*durable.Status, error) {
-	return &durable.Status{Finding: &store.Finding{Text: "all is fine"}}, nil
+func (fakeSchedules) Add(_ context.Context, minutes int, _ bool, _ int) (durable.Schedule, error) {
+	if minutes < 1 {
+		return durable.Schedule{}, errors.New("too early")
+	}
+	return durable.Schedule{}, nil
 }
 
-func (fakeStatuses) Cancel(context.Context) error { return nil }
+func (fakeSchedules) List(context.Context) ([]durable.Schedule, error) {
+	return []durable.Schedule{{ID: "status/1"}}, nil
+}
+
+func (fakeSchedules) Cancel(context.Context, string) error { return nil }
