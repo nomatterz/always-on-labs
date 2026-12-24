@@ -1,28 +1,39 @@
-# Lab 2: a cluster triage agent
+# Lab 2: the agent
 
-We built our own agent instead of starting the ready one. Its code and description are in [agent](../agent/README.md).
+We built our own agent instead of starting the ready one, to learn how each part works.
 
 ![Lab 2 added the namespace triage, with the agent and its Kubernetes and GitHub MCP servers](../docs/images/lab-2.svg)
 
-## Run it
+## What we added
 
-1. In [platform](../platform/README.md): `make tools` and `make all`
-2. In [agent](../agent/README.md#run): put your keys in `.env`, then `make deploy` and `make ui`
-
-## Check it
-
-Run these in `agent`:
-
-| Requirement | Command | What you should see on the page |
+| What | How | What it brings |
 |---|---|---|
-| An agent that watches the cluster | `make break` | The pod `broken` appears within seconds, and its cause soon after |
-| Kubernetes and GitHub MCP servers | `make substrate` | The finding for `ate-controller`, with the calls to both servers under "What the agent looked at" |
-| Find the correct image version | the same | It names a [version that was released](https://github.com/agent-substrate/substrate/releases) |
+| A watcher | It gets Warning events from Kubernetes as they happen, and never asks for them | It reacts within seconds, and costs nothing while all is well |
+| A severity for each problem | A small decision model answers four yes/no questions, and rules in code decide | Only severe problems reach the expensive model |
+| Investigations | A reasoning model with read-only tools of two MCP servers: Kubernetes and GitHub | A cause with evidence, and a suggested fix |
+| Reflection | The model looks at all problems together from time to time | One line that says what matters most now |
+| A service map | Measured from real traffic with eBPF | It knows who else is affected |
 
-`make fix` deletes both examples.
+How these work together: [the agent](../agent/README.md#how-it-works). Why: [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md).
 
-## The correct image version
+## Requirements
 
-Substrate's `atecontroller` runs with a version that does not exist. In our run, the agent found that `v1.0.2` was never released, and suggested `v1.0.1` or `v1.1.0` (from an earlier version of the page):
+Start the [platform](../platform/README.md#start) and run `make deploy` in [agent](../agent/README.md#run). These also run in `agent`; `make fix` cleans up.
 
-![The finding for ate-controller: version v1.0.2 was never released, use v1.0.1 or v1.1.0](../docs/images/finding.jpg)
+| Requirement | Done | Check it |
+|---|---|---|
+| Set up an environment, and build an agent or start the ready one | Our own agent, on a local cluster | `make break`: the pod `broken` is on the page within seconds, and its cause soon after |
+| Add the Kubernetes and GitHub MCP servers | Both run in the cluster, read-only: [Kubernetes](../agent/deploy/kubernetes-mcp.yaml), [GitHub](../agent/deploy/github-mcp.yaml) | `make substrate`: the finding lists the calls to both |
+| Find the correct image version of `atecontroller` | See below | The same |
+
+The answer of the agent for `atecontroller`:
+
+> **Root cause:** The Deployment uses image tag v1.0.2 for container ate-controller, but version v1.0.2 was never released (latest stable release is v1.0.1, followed by v1.1.0).
+>
+> **Suggested fix:** Update the Deployment ate-controller image tag to v1.0.1 or v1.1.0.
+
+## How we tested
+
+- **Automated:** `make test` in `agent`, with fake models, so it costs nothing.
+- **In the cluster:** wrong images, a container without enough memory, a failing readiness probe and a failing Job, in our own pods and in a demo shop of about 20 services.
+- **The four questions:** on 12 cases with known answers, they got 12 right. One broad question, "does it need attention?", got 7 of 12 on a similar set.

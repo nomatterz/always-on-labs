@@ -1,0 +1,114 @@
+# Open items
+
+What we are not sure about, and what we would try next. What is decided is in the [ADRs](docs/adr/README.md).
+
+1. [How severe is a problem?](#1-how-severe-is-a-problem)
+2. [Where else can problems come from?](#2-where-else-can-problems-come-from)
+3. [What should the memory keep?](#3-what-should-the-memory-keep)
+4. [Where do we need Agent Substrate?](#4-where-do-we-need-agent-substrate)
+5. [What is Temporal worth here?](#5-what-is-temporal-worth-here)
+6. [How do we know that a change helps?](#6-how-do-we-know-that-a-change-helps)
+
+## 1. How severe is a problem?
+
+**Today:** a decision model answers four yes/no questions, and rules make a severity of them. High is investigated at once, the rest when a person clicks ([ADR 6](docs/adr/0006-two-stage-model-pipeline.md)).
+
+**What bothers us**
+
+- **The answer changes.** The same pod was "high" and then "medium" a few minutes later, because the model was not sure whether it affects others.
+- **A wrong "low" is easy to miss.** Nobody looks at it, and its facts are gone after 12 hours.
+- **Medium waits for a person.** If nobody opens the page, nothing happens.
+- **Critical namespaces are a list** that somebody has to keep up to date.
+
+**Ideas**
+
+| Idea | Why |
+|---|---|
+| Measure the harm instead of asking for it: how many calls to the service fail now? | The service map already has these numbers |
+| Raise the severity if a problem lasts or comes back | Time and the memory tell more than one warning |
+| Keep a severity for some minutes before it can go down | It stops the changes |
+| Let a person say "this was wrong", and collect these cases | We get real examples to test with |
+
+## 2. Where else can problems come from?
+
+**Today:** only Warning events of Kubernetes. A service that runs but answers with errors is not noticed.
+
+| Source | What it would add | What is hard |
+|---|---|---|
+| Failure rates of the service map | Problems without any warning. We already measure them | What is normal for each service? |
+| Alerts of the monitoring | Rules that people already trust | The same problem comes twice, as an alert and as a warning |
+| Failed CI runs and deployments | The change that caused the problem | It has nothing to do with a pod or a namespace |
+| Logs | Errors inside of an application | Far too many for a model |
+
+A new source needs four things: what it is about, what happened, when, and **how we know that it is over**. Kubernetes tells us the last one, but most others do not. Our code uses cluster, namespace, kind and name everywhere, so a more general name for a thing comes first.
+
+## 3. What should the memory keep?
+
+**Today:** facts of each problem. After 12 hours, reflection turns them into a pattern or drops them ([ADR 20](docs/adr/0020-memory-in-x-ray.md)).
+
+**Which model for reflection?** With `gemini-3.5-flash-lite`, one pass dropped the facts of 20 old problems and saved no new pattern. `gemini-4-hydrogen` had found that three services failed right after a wrong image. But it has 20 free calls a day instead of 500, so we use the first one. Reflection runs rarely, so a better model may be worth its price.
+
+**Stronger rules for deleting.** Now code only checks the age. Dropped facts are gone for good. We think about:
+
+- at most a few in one pass, so that one bad pass cannot do much harm;
+- only facts that are in a pattern, or that a person released;
+- a week in a "trash" before they are really gone.
+
+**A better order.** Now there is one entry for each problem. Perhaps these help an investigation more:
+
+| By | It would answer |
+|---|---|
+| Service, as a timeline | "What happened to checkout this month?" |
+| Kind of failure, across services | "Who else ran out of memory after an update?" |
+| **What was changed right before it was over** | "What helped the last time?" This is a fact, not an opinion of a model, and we do not save it yet |
+
+**Also open:** when is a pattern too old? Should a person confirm a pattern or a cause, so that we can trust it more?
+
+## 4. Where do we need Agent Substrate?
+
+**Today:** the watcher is a normal pod, and each investigation and reflection gets a sandbox ([ADR 11](docs/adr/0011-lab-4-in-cluster-and-ax.md)).
+
+| Where | Do we need it? |
+|---|---|
+| The watcher | **No.** It must see every event, so it can never sleep |
+| An investigation | **For safety, yes.** The model reads logs that anyone can write to, so it should have no keys and start clean each time. **For saving resources, hardly:** it only takes some seconds |
+| Reflection | **Not really.** It reads only our own memory. We use it to have one way for both |
+| The chat | **For safety, yes**, and it sleeps most of the time |
+| Later: an agent that runs commands or repairs something | **Yes.** This is where a sandbox matters most |
+| Later: an agent that waits hours for a person | **Yes.** Then sleeping saves something |
+
+**What it costs:** two more systems, AX and Agent Substrate, with a database, certificates that expire when the Mac sleeps, and an API that still changes.
+
+**The question:** for short jobs like ours, would a Kubernetes Job with gVisor be enough? We would lose suspend and resume, and would have to add the keys in another way.
+
+## 5. What is Temporal worth here?
+
+**Today:** investigations, reflections and schedules are workflows ([ADR 12](docs/adr/0012-lab-5-temporal-workflows.md)).
+
+**Our honest view:** these workflows are simple. An investigation has about 10 steps and takes 5 to 30 seconds, so starting it again would not hurt much. Temporal helped most when the model was overloaded, and with schedules, which have to survive a restart.
+
+It would be worth more for work that is long, has several parts, or waits for somebody:
+
+| Workflow | Why it needs Temporal |
+|---|---|
+| **One workflow for each incident:** find the cause, suggest a fix, wait until a person applied it, check that it helped | It takes hours, and must not forget where it is |
+| **Several investigations of one incident:** one for each affected service, then one answer | Parts run at the same time and can fail alone |
+| **Ask before a repair:** open a pull request, wait for the approval, watch the rollout, undo it if it got worse | It waits for people, and must undo steps in the right order |
+| **Investigate step by step:** look at the cheap sources first, and only go on if the cause is not clear | It saves model calls, and shows a first hypothesis early |
+
+We would start with the first one, as it also answers "what helped the last time?" for the memory.
+
+## 6. How do we know that a change helps?
+
+We have single examples, not measurements. So the first step for all of the above is **a fixed set of failures** that a script can cause and undo, each with its known cause: a wrong image, too little memory, a dependency that is down, a failing probe, and some harmless ones.
+
+Then we can compare with numbers: right causes, right severities, model calls and tokens.
+
+## Smaller things
+
+- **Nobody is told** about a problem while the page is closed.
+- **The page has no login**, and what the agent reads goes to the model provider.
+- **Sandboxes do not share the limit of model calls per minute**, so several at once can exceed it.
+- **After an update of the agent**, a running workflow starts again.
+- **Not tested yet:** the installation on an empty cluster from start to finish, several clusters at once, and another model provider than Gemini.
+- **Limits in the code** are marked with `shortcut:` and say when to change them: `grep -rn 'shortcut:' agent`.

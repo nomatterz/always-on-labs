@@ -20,8 +20,6 @@ Each part has one job:
 
 The parts do not call each other. The store reports each issue that changed (`Store.OnChange`), and the investigator decides whether to act and reads the rest from the store. So the store only keeps data, the rule for when to investigate is in one place, and an event that comes twice does no harm.
 
-[logic.html](../../agent/logic.html) shows the whole flow with all numbers.
-
 ### Severity
 
 The decision model gets four narrow questions in one request: is the problem **ongoing**, is the resource **broken**, was there serious **harm**, and is it **critical**, which means that it reaches users or other services. For the last one it gets the place of the service on the [service map](0014-service-map.md). An issue needs attention if it is ongoing and broken, or if there was harm. In a small test with 12 labelled cases this got 12 right, while one broad "does it need attention?" got 7 of 12 on a similar set.
@@ -62,7 +60,7 @@ A new issue of high severity starts a pass once the warnings have settled for 45
 
 - Cheap calls filter the noise, and expensive ones are spent on real problems.
 - An issue is rated again only when it gets a new reason or its count has doubled, and investigated again only when it gets a new reason.
-- Only a person can correct a wrong "low", or have a medium problem investigated. If nobody has the page open, nobody notices, as the agent does not send messages yet ([next steps](../next-steps.md)).
+- Only a person can correct a wrong "low", or have a medium problem investigated. If nobody has the page open, nobody notices, as the agent does not send messages yet ([open items](../../OPEN_ITEMS.md)).
 - A critical problem stays critical until it stops, because the failing calls on the map lag by a minute or two.
 - Copies are recognised by the pod name without its generated ending, because an Event does not name the owner. So pods can be grouped wrongly, and two copies can fail for different reasons with the same warning. The chat can look at any single copy.
 - Low limits can end an investigation before the cause is found. The issue then says so, and keeps what was found.

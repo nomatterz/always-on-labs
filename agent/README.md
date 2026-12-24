@@ -11,11 +11,28 @@ An always-on agent that watches Kubernetes clusters, picks out the warnings that
 3. **Investigate.** For high severity, a reasoning model looks for the cause at once, and for the others when you click "Investigate".
 4. **Reflect.** From time to time the reasoning model reviews all past and open issues together. It finds patterns, and says what matters most now.
 
-The [decision records](../docs/adr/README.md) say why. For more detail, open these in a browser:
+Why: [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) for this flow, [ADR 20](../docs/adr/0020-memory-in-x-ray.md) for the memory, and [all others](../docs/adr/README.md).
 
-- [logic.html](logic.html): the full flow with all rules
-- [memory.html](memory.html): what it remembers, and how that helps
-- [interfaces.html](interfaces.html): the parts that can be replaced
+## The code
+
+Each package in `internal` has one job:
+
+| Package | Job | Can be replaced |
+|---|---|---|
+| `watcher` | Gets warnings from Kubernetes | |
+| `store` | Keeps the issues, in memory | |
+| `decision` | Asks the decision model, and sets the severity | Any model with OpenAI's Decisions API |
+| `pipeline` | Decides what happens when | |
+| `reasoning` | Investigates, reflects and answers the chat. The only one that uses ADK | Any model with an OpenAI-compatible API |
+| `durable` | Runs this work in Temporal | Can be off |
+| `sandbox` | Makes and suspends sandboxes. The only one that uses AX | Can be off |
+| `jobs` | Hands work to the reasoner in a sandbox | |
+| `memory`, `xray` | Saves facts and patterns, and gives them to investigations | Can be off |
+| `lookup` | Asks Kubernetes what is wrong with an object | |
+| `servicemap` | Knows which service calls which | Any source of connections |
+| `usage` | Counts model calls, and keeps the limits | |
+| `web`, `voice`, `mcpserver` | The page, speech, and the tools for other agents | |
+| `tracing` | Records what the agent did, for Phoenix | |
 
 ## Run
 

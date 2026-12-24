@@ -27,8 +27,6 @@ Our code saves facts, and the reflection loop turns them into patterns. Causes a
 - **Each agent has its own memory,** called a tenant, and a token that opens no other one. The agent refuses a `--xray-mcp-url` that is not the endpoint of a tenant, such as the one for admins.
 - **x-ray is optional.** While it is down, the agent works without it.
 
-[memory.html](../../agent/memory.html) shows the entries and what the model gets.
-
 ## Alternatives
 
 - **Save findings too:** saves model calls after a restart, but keeps wrong conclusions.

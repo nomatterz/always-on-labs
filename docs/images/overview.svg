@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 392" role="img">
+<title>The agent, and which lab added which part</title>
+<style>text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#0f172a}.t{font-size:15.5px;font-weight:600;text-anchor:middle}.s{font-size:13px;fill:#334155;text-anchor:middle}.l{font-size:13px;fill:#475569}.f{font-size:13px;fill:#475569;text-anchor:middle}.a{fill:none;stroke:#475569;stroke-width:1.6;stroke-linejoin:round}</style>
+<defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker></defs>
+<rect x=".5" y=".5" width="999" height="391" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+<rect x="210" y="16" width="250" height="214" rx="14" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="335.0" y="35" class="f">a pod, always on</text>
+<rect x="560" y="16" width="250" height="214" rx="14" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="685" y="35" class="f">a new sandbox for each</text>
+<path d="M170 86 L226 86" class="a" marker-end="url(#e)"/>
+<path d="M170 176 L226 176" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
+<path d="M444 72 L576 72" class="a" marker-end="url(#e)"/>
+<path d="M576 106 L510 106 L510 162 L444 162" class="a" marker-end="url(#e)"/>
+<path d="M576 196 L444 196" class="a" marker-end="url(#e)"/>
+<path d="M794 72 L850 72" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
+<path d="M794 190 L850 190" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
+<path d="M850 156 L828 156 L828 106 L794 106" class="a" marker-end="url(#e)"/>
+<path d="M335 230 L335 268" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
+<path d="M685 230 L685 268" class="a" marker-end="url(#e)" marker-start="url(#e)"/>
+<rect x="20" y="48" width="150" height="76" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="95.0" y="82" class="t">Kubernetes</text>
+<text x="95.0" y="101" class="s">warnings</text>
+<rect x="20" y="138" width="150" height="76" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="95.0" y="172" class="t">You</text>
+<text x="95.0" y="191" class="s">read, ask, schedule</text>
+<rect x="226" y="48" width="218" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="335.0" y="73" class="t">1. Watch and decide</text>
+<text x="335.0" y="92" class="s">a decision model and rules:</text>
+<text x="335.0" y="110" class="s">how severe is it?</text>
+<rect x="226" y="138" width="218" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="335.0" y="163" class="t">Web page</text>
+<text x="335.0" y="182" class="s">cause and fix, chat,</text>
+<text x="335.0" y="200" class="s">schedules</text>
+<rect x="576" y="48" width="218" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="685.0" y="73" class="t">2. Investigate</text>
+<text x="685.0" y="92" class="s">a reasoning model looks for</text>
+<text x="685.0" y="110" class="s">the cause, 3 at once</text>
+<rect x="576" y="138" width="218" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="685.0" y="163" class="t">3. Reflect</text>
+<text x="685.0" y="182" class="s">a reasoning model finds</text>
+<text x="685.0" y="200" class="s">patterns in past problems</text>
+<rect x="850" y="48" width="130" height="76" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="915.0" y="73" class="t">Tools</text>
+<text x="915.0" y="92" class="s">Kubernetes,</text>
+<text x="915.0" y="110" class="s">GitHub, traces</text>
+<rect x="850" y="138" width="130" height="76" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="915.0" y="172" class="t">x-ray</text>
+<text x="915.0" y="191" class="s">the memory</text>
+<text x="510" y="62" class="l" text-anchor="middle">severe: at once</text>
+<text x="518" y="138" class="l" text-anchor="start">cause</text>
+<text x="510" y="213" class="l" text-anchor="middle">what matters</text>
+<rect x="210" y="268" width="600" height="54" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="510.0" y="291" class="t">Temporal</text>
+<text x="510.0" y="310" class="s">keeps each finished step, and starts what is scheduled</text>
+<rect x="34" y="350" width="16" height="16" rx="4" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="58" y="363" class="l">lab 2: the agent</text>
+<rect x="184" y="350" width="16" height="16" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/><text x="208" y="363" class="l">lab 4: memory and sandboxes</text>
+<rect x="416" y="350" width="16" height="16" rx="4" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="440" y="363" class="l">lab 5: workflows</text>
+</svg>
