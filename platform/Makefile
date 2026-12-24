@@ -11,8 +11,10 @@ help: ## Show this help
 
 all: up gateway deploy xray ax temporal shop ## Create the cluster and everything in it
 
-tools: axtools ## Install kind, kubectl, Helm, Docker CLI and colima and Go (Homebrew), ax and AX Studio
-	brew install kind kubernetes-cli helm docker colima go
+tools: axtools ## Install kind, kubectl, Helm, Docker CLI with buildx, colima and Go (Homebrew), ax and AX Studio
+	brew install kind kubernetes-cli helm docker docker-buildx colima go
+	mkdir -p $(HOME)/.docker/cli-plugins
+	ln -sf $$(brew --prefix docker-buildx)/bin/docker-buildx $(HOME)/.docker/cli-plugins/docker-buildx # where the Docker CLI looks for it
 
 axtools: # Used by tools: puts them into ~/.ax/bin
 	sh axtools.sh v0.4.0 $(AX)

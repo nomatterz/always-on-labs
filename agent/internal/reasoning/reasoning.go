@@ -11,10 +11,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/auth"
 	"google.golang.org/adk/v2/model"
-	"google.golang.org/adk/v2/model/gemini"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/mcptoolset"
-	"google.golang.org/genai"
 
 	"github.com/nomatterz/always-on-labs/agent/internal/usage"
 )
@@ -111,7 +109,7 @@ func New(ctx context.Context, c Config) (*Reasoner, error) {
 		voiceMaxDuration: c.VoiceMaxDuration,
 	}
 	if c.VoiceModel != "" && c.VoiceAPIKey != "" {
-		r.voice, err = gemini.NewModel(ctx, c.VoiceModel, &genai.ClientConfig{APIKey: c.VoiceAPIKey, Backend: genai.BackendGeminiAPI})
+		r.voice, err = newVoiceModel(ctx, c.VoiceModel, c.VoiceAPIKey)
 		if err != nil {
 			return nil, err
 		}

@@ -1,3 +1,7 @@
-# Only what the image needs, so .env never reaches it.
+# Only what the build needs, so .env never reaches it.
 *
-!bin/agent
+!go.mod
+!go.sum
+!cmd
+!internal
+**/*_test.go

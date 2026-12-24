@@ -13,9 +13,8 @@ export GITHUB_TOKEN TEXT QUERY QN # also if they are not set
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / {printf "%-11s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: ## Build the image of the agent and remove the previous one
-	CGO_ENABLED=0 GOOS=linux go build -trimpath -buildvcs=false -ldflags="-s -w" -o bin/agent ./cmd/agent
-	docker build -t triage-agent:dev .
+build: ## Build the image of the agent; for ARM and Intel: make build PLATFORMS=linux/arm64,linux/amd64
+	docker buildx build --provenance=false $(if $(PLATFORMS),--platform $(PLATFORMS)) -t triage-agent:dev .
 	docker image prune -f --filter label=app=triage-agent
 
 # TEMPORAL=1 lets the agent keep its steps in Temporal, and schedule a status.

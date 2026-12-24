@@ -13,7 +13,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/model"
-	"google.golang.org/adk/v2/model/gemini"
 	"google.golang.org/genai"
 
 	"github.com/nomatterz/always-on-labs/agent/internal/store"
@@ -179,9 +178,8 @@ func liveReasoner(t *testing.T, received *string, replies ...string) *Reasoner {
 	t.Cleanup(srv.Close)
 	r, _, _ := newReasoner(t, 5, 5, answer)
 	r.model = whole{r.model}
-	live, err := gemini.NewModel(t.Context(), "gemini-3.8-live", &genai.ClientConfig{
-		APIKey: "key", Backend: genai.BackendGeminiAPI, HTTPOptions: genai.HTTPOptions{BaseURL: strings.Replace(srv.URL, "http", "ws", 1)},
-	})
+	t.Setenv("GOOGLE_GEMINI_BASE_URL", srv.URL) // without TLS, like our gateway
+	live, err := newVoiceModel(t.Context(), "gemini-3.8-live", "key")
 	if err != nil {
 		t.Fatal(err)
 	}

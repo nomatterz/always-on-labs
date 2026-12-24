@@ -7,15 +7,44 @@ An always-on agent that watches Kubernetes clusters, picks out the warnings that
 ![Watch, decide, investigate, reflect: how a warning becomes a finding](../docs/images/pipeline.svg)
 
 1. **Watch.** It receives the Warning events of the clusters and keeps one record per resource.
-2. **Decide.** A decision model and fixed rules set the severity. It is a system one model: made for quick, cheap decisions, not for reasoning.
-3. **Investigate.** For high severity, a reasoning model looks for the cause at once, and for the others when you click "Investigate".
-4. **Reflect.** From time to time the reasoning model reviews all past and open issues together. It finds patterns, and says what matters most now.
+2. **Decide.** A decision model and fixed rules set the severity. It is a system one model: made for quick, cheap decisions, not for reasoning. This is a single call, not an agent.
+3. **Investigate.** For high severity, a ReAct agent looks for the cause at once, and for the others when you click "Investigate". In a loop, a reasoning model thinks, calls a tool, looks at the result, and decides what to do next, until it submits a finding. By default, it has at most 8 model calls and 10 tool calls.
+4. **Reflect.** A second ReAct agent looks back at the whole system. It reviews all past and open issues together and looks after the memory: it finds patterns, corrects or merges old ones, and drops facts that are no longer needed. At the end it says what matters most now. It never looks for the cause of a single problem.
 
-The [decision records](../docs/adr/README.md) say why. For more detail, open these in a browser:
+Why: [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md) for this flow, [ADR 20](../docs/adr/0020-memory-in-x-ray.md) for the memory, and [all others](../docs/adr/README.md).
 
-- [logic.html](logic.html): the full flow with all rules
-- [memory.html](memory.html): what it remembers, and how that helps
-- [interfaces.html](interfaces.html): the parts that can be replaced
+## The code
+
+Each package in `internal` has one job:
+
+| Package | Job | Can be replaced |
+|---|---|---|
+| `watcher` | Gets warnings from Kubernetes | |
+| `store` | Keeps the issues, in memory | |
+| `decision` | Asks the decision model, and sets the severity | Any model with OpenAI's Decisions API |
+| `pipeline` | Decides what happens when | |
+| `reasoning` | The ReAct agents: they investigate, reflect and answer the chat. The only one that uses ADK | Any model with an OpenAI-compatible API |
+| `durable` | Runs this work in Temporal | Can be off |
+| `sandbox` | Makes and suspends sandboxes. The only one that uses AX | Can be off |
+| `jobs` | Hands work to the reasoner in a sandbox | |
+| `memory`, `xray` | Saves facts and patterns, and gives them to investigations | Can be off |
+| `lookup` | Asks Kubernetes what is wrong with an object | |
+| `servicemap` | Knows which service calls which | Any source of connections |
+| `usage` | Counts model calls, and keeps the limits | |
+| `web`, `voice`, `mcpserver` | The page, speech, and the tools for other agents | |
+| `tracing` | Records what the agent did, for Phoenix | |
+
+## Its tools
+
+The agents look at everything over MCP. All these tools only read, except those that add or cancel a schedule:
+
+| MCP server | For | Runs | Used by |
+|---|---|---|---|
+| [Kubernetes](deploy/kubernetes-mcp.yaml) | Objects, events and logs of the cluster | Its own pod | Investigations, chat |
+| [GitHub](deploy/github-mcp.yaml) | Which versions of a software were released | Its own pod | Investigations, chat |
+| Tempo | Which calls of a service fail. Only one of its tools, as the others return whole traces ([ADR 15](../docs/adr/0015-traces-for-investigations.md)) | Built into Tempo | Investigations, chat |
+| x-ray | Earlier problems, and which services belong together. Two tools, which only search | Built into x-ray | All three |
+| The agent itself | The issues that it knows now, and the schedules | In the agent | Chat |
 
 ## Run
 
@@ -28,7 +57,7 @@ GITHUB_TOKEN=...
 
 For `GITHUB_TOKEN`, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to "Public repositories (read-only)" and no other permissions. Without it, the agent has no GitHub tools.
 
-Start with `make deploy`: the agent in one pod, and its two MCP servers. With a memory in x-ray, there are four ways:
+Start with `make deploy`: the agent in one pod, and the MCP servers for Kubernetes and GitHub. With a memory in x-ray, there are four ways:
 
 | | Everything in one pod | A sandbox for each investigation |
 |---|---|---|
@@ -36,6 +65,8 @@ Start with `make deploy`: the agent in one pod, and its two MCP servers. With a 
 | **With Temporal** | `make full TEMPORAL=1` | `make watcher TEMPORAL=1` |
 
 With Temporal, it goes on after a restart, and one can schedule a status. Each command works from any other state.
+
+`make build PLATFORMS=linux/arm64,linux/amd64` builds the image for ARM and Intel. Docker does all of it, so Go is not needed.
 
 Then open the page with `make ui`. `make` lists all other commands.
 

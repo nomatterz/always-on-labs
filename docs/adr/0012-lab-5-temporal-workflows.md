@@ -1,4 +1,4 @@
-# 12. Lab 5: investigations, reflections and a later status as Temporal workflows
+# 12. Lab 5: investigations, reflections and schedules as Temporal workflows
 
 - Status: Accepted
 - Date: 2026-12-24
@@ -28,7 +28,7 @@ The course demo, the mentor's agent, solves this with Temporal. We use it as the
 | Reflection | Yes | One pass is large, so doing it again costs the most tokens |
 | Loop, which starts a pass every 10 minutes | No | Our reflection wakes when issues change. What it still has to do is in the memory, so a restart does not lose it |
 | Reasoning, which turns patterns into knowledge | No | Our reflection already writes patterns that investigations use |
-| Watch, which checks a problem every 5 minutes | As a status, only if asked for | Kubernetes tells the agent at once when a problem is over ([ADR 2](0002-event-trigger.md)), so it needs no watch of its own |
+| Watch, which checks a problem every 5 minutes | As a status, only if asked for | Our code already checks each open problem once a minute, without a model ([ADR 2](0002-event-trigger.md)), so it needs no watch of its own |
 
 Chat and voice are not workflows: someone waits for the answer, and asks again if it fails.
 

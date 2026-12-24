@@ -27,8 +27,6 @@ Our code saves facts, and the reflection loop turns them into patterns. Causes a
 - **Each agent has its own memory,** called a tenant, and a token that opens no other one. The agent refuses a `--xray-mcp-url` that is not the endpoint of a tenant, such as the one for admins.
 - **x-ray is optional.** While it is down, the agent works without it.
 
-[memory.html](../../agent/memory.html) shows the entries and what the model gets.
-
 ## Alternatives
 
 - **Save findings too:** saves model calls after a restart, but keeps wrong conclusions.
@@ -38,10 +36,10 @@ Our code saves facts, and the reflection loop turns them into patterns. Causes a
 
 ## Consequences
 
-- After a restart, open problems of high severity are investigated again. An issue that overlaps a saved one continues it, as Kubernetes only has the events of the last hour.
+- After a restart, open problems of high severity are investigated again, but with Temporal, findings of the last hour are used ([ADR 12](0012-lab-5-temporal-workflows.md)). An issue that overlaps a saved one continues it, as Kubernetes only has the events of the last hour.
 - After a rollout, the old and the new version of a pod can have warnings at the same time. They are one entry, as they are the same workload.
 - The workload is guessed from the name of the pod.
-- Dropped facts are gone for good. A pattern that a weak model worded badly is all that is left of them, besides the line on the list.
+- Dropped facts are gone for good. A light model once dropped those of 20 old problems in one pass, and we are not sure yet how to limit that ([open items](../../OPEN_ITEMS.md#3-what-should-the-memory-keep)). A pattern that a weak model worded badly is all that is left of them, besides the line on the list.
 - A wrong "low" from the decision model loses the facts about that issue.
 - To look up objects, the agent can read all that the role `view` allows, which excludes Secrets, and nodes. It never saves environment variables, which can contain secrets.
 - Messages from Kubernetes can contain text from outside. The model is told that they are data.

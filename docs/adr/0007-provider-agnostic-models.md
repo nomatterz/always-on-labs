@@ -30,5 +30,5 @@ Chat models are not used for decisions: this step was designed for system one mo
 - ADK marks its OpenAI client as experimental, so we pin the ADK version and test before upgrading.
 - Only features common to compatible endpoints are used. The chosen reasoning model must support tool calls; quality will vary, especially with small local models.
 - The Decisions API returns a choice with probabilities and confidence, not a written explanation. The shared verdict type must not require one.
-- Both implementations, and one non-Google endpoint, should be tested so that switching stays real.
-- In an AX Task, the egress rules must also allow the new provider's host ([ADR 11](0011-lab-4-in-cluster-and-ax.md)).
+- **Not tested yet:** a real endpoint of another provider. So far, `openai` only ran against fake ones.
+- In the cluster, a new provider also needs a route in the gateway of the agent ([ADR 13](0013-platform.md)), and for sandboxes a line in their AX Gateway ([ADR 11](0011-lab-4-in-cluster-and-ax.md)).

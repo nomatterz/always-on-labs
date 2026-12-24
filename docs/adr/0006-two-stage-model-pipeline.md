@@ -5,7 +5,7 @@
 
 ## Context
 
-Most Warnings do not deserve an investigation. Running a reasoning model with tools on each one is slow and expensive.
+Most Warnings do not deserve an investigation. Running a reasoning agent with tools on each one is slow and expensive.
 
 ## Decision
 
@@ -14,13 +14,11 @@ Each part has one job:
 | Part | Its job | Starts when |
 |---|---|---|
 | **Watcher** | Turns warnings into issues, and gives each a severity with a **decision model** and fixed rules | a warning arrives |
-| **Investigator** | Looks for the cause of one issue, with a **reasoning model** and read-only tools | an issue of **high severity** changes, or a person clicks "Investigate" |
-| **Reflection loop** | Reviews and organizes the memory, finds patterns, and says what matters most now | every 30 minutes, and earlier for a new issue of high severity |
+| **Investigator** | Looks for the cause of one issue. It is a **ReAct agent**: a reasoning model thinks, calls a read-only tool, looks at the result and goes on, until it submits a finding | an issue of **high severity** changes, or a person clicks "Investigate" |
+| **Reflection loop** | Also a ReAct agent, with other tools. Reviews and organizes the memory, finds patterns, and says what matters most now | every 30 minutes, or 3 hours with sandboxes, to save free model calls. Earlier for a new issue of high severity |
 | **Person** | Decides whether anything else needs an investigation | |
 
 The parts do not call each other. The store reports each issue that changed (`Store.OnChange`), and the investigator decides whether to act and reads the rest from the store. So the store only keeps data, the rule for when to investigate is in one place, and an event that comes twice does no harm.
-
-[logic.html](../../agent/logic.html) shows the whole flow with all numbers.
 
 ### Severity
 
@@ -37,6 +35,7 @@ If the decision model fails four times in a row, the problem counts as ongoing a
 ### Investigation
 
 - Copies of the same pod share a finding for an hour, so 40 failing replicas cost one investigation.
+- Up to 3 problems are investigated at the same time (`--parallel-investigations`).
 - Right before it starts, our code asks Kubernetes about the object. If it is gone or healthy again, no model is called, unless a person asked. Otherwise the agent would investigate long deleted pods after each restart, as Kubernetes keeps events for an hour.
 - The model ends with `submit_finding`: root cause, evidence and a suggested fix. An empty root cause means that none was found, so code does not have to look for words in a text.
 - `--reasoning-max-tool-calls` and `--reasoning-max-model-calls` limit each investigation, reflection and chat question.
@@ -62,7 +61,7 @@ A new issue of high severity starts a pass once the warnings have settled for 45
 
 - Cheap calls filter the noise, and expensive ones are spent on real problems.
 - An issue is rated again only when it gets a new reason or its count has doubled, and investigated again only when it gets a new reason.
-- Only a person can correct a wrong "low", or have a medium problem investigated. If nobody has the page open, nobody notices, as the agent does not send messages yet ([next steps](../next-steps.md)).
+- Only a person can correct a wrong "low", or have a medium problem investigated. If nobody has the page open, nobody notices, as the agent does not send messages yet ([open items](../../OPEN_ITEMS.md)).
 - A critical problem stays critical until it stops, because the failing calls on the map lag by a minute or two.
 - Copies are recognised by the pod name without its generated ending, because an Event does not name the owner. So pods can be grouped wrongly, and two copies can fail for different reasons with the same warning. The chat can look at any single copy.
 - Low limits can end an investigation before the cause is found. The issue then says so, and keeps what was found.

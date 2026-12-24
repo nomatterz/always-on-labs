@@ -19,7 +19,7 @@
 <rect x="540" y="24" width="180" height="60" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="630.0" y="50" class="t">Read-only tools</text>
 <text x="630.0" y="69" class="s">Kubernetes, GitHub, Tempo</text>
 <rect x="810" y="24" width="170" height="60" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="895.0" y="50" class="t">Chat and voice</text>
-<text x="895.0" y="69" class="s">you ask, a model answers</text>
+<text x="895.0" y="69" class="s">you ask, an agent answers</text>
 <rect x="20" y="160" width="170" height="84" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/><text x="105.0" y="189" class="t">1. Watch</text>
 <text x="105.0" y="208" class="s">all Warning events,</text>
 <text x="105.0" y="226" class="s">one record per resource</text>
@@ -27,13 +27,13 @@
 <text x="360.0" y="208" class="s">decision model</text>
 <text x="360.0" y="226" class="s">and rules: severity</text>
 <rect x="540" y="160" width="180" height="84" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="630.0" y="189" class="t">3. Investigate</text>
-<text x="630.0" y="208" class="s">reasoning model</text>
+<text x="630.0" y="208" class="s">a ReAct agent</text>
 <text x="630.0" y="226" class="s">looks for the cause</text>
 <rect x="810" y="160" width="170" height="84" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/><text x="895.0" y="189" class="t">Web page</text>
 <text x="895.0" y="208" class="s">and MCP server</text>
 <text x="895.0" y="226" class="s">for other agents</text>
 <rect x="540" y="322" width="180" height="74" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/><text x="630.0" y="346" class="t">4. Reflect</text>
-<text x="630.0" y="365" class="s">reasoning model,</text>
+<text x="630.0" y="365" class="s">a ReAct agent</text>
 <text x="630.0" y="383" class="s">finds patterns</text>
 <text x="370" y="126" class="l" text-anchor="start">who depends on it?</text>
 <text x="495" y="178" class="l" text-anchor="middle">high:</text>

@@ -5,7 +5,7 @@
 
 ## Context
 
-One agent should cover several clusters, and the same code must run on a laptop (lab 2) and inside a cluster (labs 4 and 5).
+One agent should cover several clusters, and the same code must run on a laptop, for development, and inside a cluster.
 
 ## Decision
 
