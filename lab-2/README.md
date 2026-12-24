@@ -14,7 +14,11 @@ We built our own agent instead of starting the ready one, to learn how each part
 | Reflection | A second ReAct agent looks back at the whole system, not at one problem. From [lab 4](../lab-4/README.md) on, it looks after the memory | It sees what single investigations cannot: what problems have in common, what keeps coming back, and what matters most now |
 | A service map | Measured from real traffic with eBPF | It knows who else is affected |
 
-How these work together: [the agent](../agent/README.md#how-it-works). Why: [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md).
+### From a warning to its cause
+
+![Watch, decide, investigate, reflect: how a warning becomes a finding](../docs/images/pipeline.svg)
+
+Why like this: [ADR 6](../docs/adr/0006-two-stage-model-pipeline.md). More about each step: [the agent](../agent/README.md#how-it-works).
 
 ## Requirements
 
@@ -34,6 +38,43 @@ The answer of the agent for `atecontroller`:
 
 ## How we tested
 
-- **Automated:** `make test` in `agent`, with fake models, so it costs nothing.
-- **In the cluster:** wrong images, a container without enough memory, a failing readiness probe and a failing Job, in our own pods and in a demo shop of about 20 services.
-- **The four questions:** on 12 cases with known answers, they got 12 right. One broad question, "does it need attention?", got 7 of 12 on a similar set.
+In the cluster with a real model, mostly one run each, so these are examples and not measurements.
+
+### How severe is it?
+
+| What we tried | What happened | What we did |
+|---|---|---|
+| Ask the decision model one broad question: "does it need attention?" | 7 of 12 cases with known answers were right | Four narrow questions instead: 12 of 12 on a similar set |
+| Ask it whether a service is critical, for 8 services | It was at least 84% sure for the essential ones, and at most 69% for the others | It counts only from 75% on |
+| Break the payment service of the shop | The problem was "high", and dropped a little later, as the measured failures lag by a minute or two | A critical problem stays critical until it is over |
+| Also show it the patterns of past problems | Its other answers changed: one pod went from 88% to 17% "broken" | Only the investigation gets the patterns |
+
+### What is the cause?
+
+| What we tried | What happened | What we did |
+|---|---|---|
+| The task of the lab: a version of `atecontroller` that does not exist | The right cause. In a later run, the finding was empty: GitHub had returned 356 KB, about 105,000 tokens | The agent gets the start of a large result and searches the rest. The next call went from 116,000 to 18,000 tokens ([ADR 19](../docs/adr/0019-large-tool-results.md)) |
+| A wrong image for the checkout service | The right cause after 18 seconds | |
+| A failing Job | The right cause after 3 calls | |
+| Repair a service | The problem stayed open: Kubernetes warns when something breaks, but does not say when it works again | The agent looks up open problems once a minute, and closes them |
+| Take down a service while the model is overloaded and its quota runs out | No cause was found | The agent keeps its own limits for each model, and tries again later ([ADR 17](../docs/adr/0017-model-limits.md)) |
+
+### Who depends on whom?
+
+| What we tried | What happened | What we did |
+|---|---|---|
+| Measure the service map of the demo shop | 34 of 35 documented connections, and no wrong one | |
+| Services that were connected before the measuring started | Their calls were missing | Restarting the services fixed it |
+
+### Automated
+
+`make test` in `agent` needs no cluster and costs nothing: it uses fake models. Each test checks one behavior, such as:
+
+- The model cannot lower the severity that a fixed rule sets.
+- 40 copies of a pod with the same problem are investigated once.
+- A pod that was deleted is not investigated.
+- If GitHub does not answer, the investigation goes on without it.
+
+### Not tested
+
+A failing node or disk, several clusters at once, and our own limit per day.

@@ -54,9 +54,9 @@ A question that needs all three:
 
 ## How we tested
 
-In the cluster, mostly one run each, so these are examples and not measurements.
+In the cluster with a real model, mostly one run each, so these are examples and not measurements.
 
-### How Agent Substrate behaves, and what we made of it
+### How does Agent Substrate behave?
 
 | What we tried | What happened | What we did |
 |---|---|---|
@@ -70,13 +70,32 @@ In the cluster, mostly one run each, so these are examples and not measurements.
 
 Where we think a sandbox is worth it, and where not: [open items](../OPEN_ITEMS.md#4-where-do-we-need-agent-substrate).
 
-### Memory and access
+### Does the memory help?
 
-| Test | Result |
-|---|---|
-| A service with a wrong image | Right cause, and the image that worked before. The model made no call to Kubernetes, as our code had already given it the facts and three earlier problems |
-| A service that is not ready, before we looked up facts first | **Wrong cause** after 6 calls. To know that it happened before was not enough, so now the facts come along |
-| Another pod calls the MCP servers | Refused: only the agent and its sandboxes may enter their gateway |
+| What we tried | What happened | What we did |
+|---|---|---|
+| A service that is not ready. The agent only knew that it had happened before | **The wrong cause** after 6 calls | Our code now looks up the facts first, and gives them to the agent |
+| A service with a wrong image, with these facts and three earlier problems | The right cause, and the image that worked before, without a call to Kubernetes | |
+| Reflection with a light model, and with a stronger one | The light one wrote "fails repeatedly". The stronger one saw that three services failed right after a wrong image | We use the light one, as it has 500 free calls a day instead of 20. Still [open](../OPEN_ITEMS.md#3-what-should-the-memory-keep) |
+
+### Who can reach what?
+
+| What we tried | What happened | What we did |
+|---|---|---|
+| Another pod calls the MCP servers | Refused | Only the agent and its sandboxes may enter their gateway |
+
+### Automated
+
+`make test` in `agent`, with fake sandboxes and a fake memory. Each test checks one behavior, such as:
+
+- Each investigation gets a sandbox of its own, and several run at the same time.
+- Sandboxes from before a restart are put to sleep, and only the newest 10 are kept.
+- The conclusion of a model is never saved.
+- Facts younger than 12 hours cannot be dropped, whatever the model wants.
+
+### Not tested
+
+More sandboxes than fit on the workers, and a memory with thousands of problems.
 
 ## Common failures
 
