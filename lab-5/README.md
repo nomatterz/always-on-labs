@@ -34,10 +34,41 @@ Start the [platform](../platform/README.md#start), and run `make watcher TEMPORA
 
 ## How we tested
 
-| Test in the cluster | Result |
-|---|---|
-| The agent is killed in the middle of an investigation | A new sandbox finished the same workflow run, after the steps that were done |
-| The agent is restarted while a status is scheduled | The status came |
-| The model is overloaded (error 503) | Without Temporal, the investigation started again after half a minute. With Temporal, only the failed step is tried again |
+We did not run the demo. Instead, we tested Temporal with our own agent. In the cluster, with a real model, mostly one run each:
 
-`go test ./internal/durable` in `agent` checks the same with a real Temporal and a fake model. It needs no cluster and costs nothing.
+### Work goes on
+
+| What we tried | What happened | What we did |
+|---|---|---|
+| Kill the agent in the middle of an investigation | A new sandbox finished the same workflow run. The finished steps were not repeated | |
+| Restart the agent after an investigation | It used the finding again, without a model call | |
+| The quota of the model is used up (error 429) | The finished steps stayed, and the next one was tried again and again. But the workflow was open for an hour, also when its problem was long over | It ends after 15 minutes now |
+| The model is overloaded (error 503), without Temporal | The whole investigation started again after half a minute | With Temporal, only the failed step is tried again |
+
+### Schedules
+
+| What we tried | What happened | What we did |
+|---|---|---|
+| "Give me a status in 2 minutes" in the chat | The answer came 4 seconds after its time | |
+| Restart the agent while a status is scheduled | It came on time. Restarted only seconds before, it came a minute late | The agent waits a minute after its start, until it knows again what is broken. Otherwise it could say "all is fine" |
+| "Status every 2 minutes for 1 hour", then "cancel it" | Both understood by the chat, and shown on the page | |
+
+### With and without
+
+All four ways to run it work: in one pod or in sandboxes, each with and without Temporal.
+
+### Automated
+
+`go test ./internal/durable` in `agent` needs no cluster and costs nothing: a real Temporal, and a fake model. Each test checks one behavior, such as:
+
+- After a restart, the pod is not read a second time.
+- After a restart, the agent asks the model exactly the same. This found a mistake: "1 minute ago" became "1 minute and 12 seconds ago", as we took the time from the clock and not from the workflow.
+- After an update with other steps, the investigation starts again instead of going wrong.
+- If Temporal does not answer, the agent works without it.
+- Several investigations can run one after the other in one pod. This found a mistake: the first one closed the connection to the Kubernetes tools, which the next one still needed. In sandboxes, we would never have seen it.
+
+### Found while cleaning up
+
+A workflow that nobody waited for any more could go on, and its model calls were missing in our count. So our daily limit did not see them. Now each workflow has a queue of its own, and only the one that waits for it does its steps.
+
+**Not tested:** a restart of Temporal itself, and in the cluster, a repeated status while nothing changes.
